@@ -7,7 +7,8 @@
 # `rustc --version` string — `1.100.1 (20ddd0171 2026-11-25)` — so an
 # equality test against the bare pin could never hold: the #1681/#1851/
 # #2159 false "behind" tracker), prints one verdict row, and exits:
-#   0 — fresh (in sync; or nothing to probe: no channel pin)
+#   0 — fresh (in sync; or nothing to probe: no channel pin, or a
+#       channel that is not a bare version — #2166)
 #   1 — behind (the caller owns the GitHub tracker flow)
 #   2 — probe error (missing/unparseable files — could-not-check is
 #       never misread as behind)
@@ -56,12 +57,16 @@ probe() { # probe <rust-toolchain.toml> <channel-rust-stable.toml>
     echo "no exact channel pin in $tc — nothing to probe" >&2
     return 0
   fi
+  pinned="$(normalise "$pinned")"
+  if [[ ! $pinned =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "channel '$pinned' is not a bare version — nothing to probe" >&2
+    return 0
+  fi
   latest="$(latest_from "$channel")"
   if [[ -z $latest ]]; then
     echo "toolchain-freshness: no [pkg.rust] version in $channel" >&2
     return 2
   fi
-  pinned="$(normalise "$pinned")"
   latest="$(normalise "$latest")"
   if [[ $pinned == "$latest" ]]; then
     echo "pinned=$pinned latest-stable=$latest verdict=fresh"
@@ -98,6 +103,8 @@ self_test() {
   printf 'channel = "1.100.1"\n' >"$tmp/pin-1.100.1.toml"
   printf 'channel = "1.100.0"\n' >"$tmp/pin-1.100.0.toml"
   printf 'profile = "minimal"\n' >"$tmp/no-pin.toml"
+  printf 'channel = "stable"\n' >"$tmp/pin-stable.toml"
+  printf 'channel = "1.100"\n' >"$tmp/pin-two-part.toml"
   printf '[pkg.rust]\nversion = "1.100.1 (20ddd0171 2026-11-25)"\n' >"$tmp/channel-full.toml"
   printf '[pkg.rust]\nversion = "1.100.1"\n' >"$tmp/channel-bare.toml"
   printf '[pkg.clippy]\nversion = "1.100.1 (20ddd0171 2026-11-25)"\n' >"$tmp/channel-no-rust.toml"
@@ -116,6 +123,14 @@ self_test() {
   # 5. Missing [pkg.rust] version: could-not-check is exit 2, never
   # misread as behind (the lane-watch exit-code law).
   check 5-could-not-check-is-never-behind "$tmp/pin-1.100.1.toml" "$tmp/channel-no-rust.toml" 2 ""
+  # 6. (#2166, the RED leg on the un-guarded tree: exit 1
+  # verdict=behind) A channel NAME — a normal rust-toolchain.toml
+  # idiom — exits 0 quietly: the lane-watch.yml comment's promised
+  # contract; the probe cannot know latest-stable for a moving
+  # channel.
+  check 6-named-channel-quiet-exit-0 "$tmp/pin-stable.toml" "$tmp/channel-full.toml" 0 ""
+  # 7. A partial semver (two components) is equally not a bare version.
+  check 7-two-component-pin-quiet-exit-0 "$tmp/pin-two-part.toml" "$tmp/channel-full.toml" 0 ""
 
   if (( fails == 0 )); then
     echo "toolchain-freshness self-test: ALL PASS"
