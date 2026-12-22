@@ -126,16 +126,26 @@ jobs:
         # is ~1 s, no build.
         run: python3 -B scripts/layout_review.py --self-test
 
-      - name: Install shellcheck (#1671 retry)
-        # #2207: the Shellcheck step's inline apt block moved onto the
-        # shared composite. No probe: the install stays unconditional —
-        # byte-equal to the inline block it replaces (today's ubuntu-latest
-        # image ships shellcheck 0.11.0-2, so the install is a no-op after
-        # apt update; adding a probe would change when the package gets
-        # installed — out of this chunk's scope — follow-up issue #2226).
-        uses: ./.github/actions/install-apt-packages
-        with:
-          packages: shellcheck
+      - name: Install pinned shellcheck 0.11.0 (pipx)
+        # #2240 (decision 18): one ShellCheck version on both sides. CI
+        # stops relying on the runner image's apt package (0.11.0-2 on
+        # today's ubuntu-26.04 image — whatever the next image ships)
+        # and installs the same pinned PyPI wheel the documented local
+        # uvx spelling resolves: shellcheck-py==0.11.0.1 (manylinux
+        # x86_64 wheel, entry point `shellcheck`). pipx is preinstalled
+        # on the runner image (uv is not); the per-package venv also
+        # sidesteps PEP 668. The version assert keeps the resolution
+        # loud: if a future image's PATH stops preferring ~/.local/bin,
+        # this step fails on the version line instead of silently
+        # linting with a drifted binary. One bounded retry carries the
+        # #1671 discipline over to the PyPI fetch. #2226's
+        # skip-when-shipped probe has nothing left to skip — the apt
+        # install is gone; #2226 is resolved by this chunk.
+        run: |
+          pipx install 'shellcheck-py==0.11.0.1' \
+            || { sleep 15; pipx install --force 'shellcheck-py==0.11.0.1'; }
+          command -v shellcheck
+          shellcheck --version | grep -Fx 'version: 0.11.0'
 
       - name: Shellcheck (scripts + git hooks)
         # The authoritative shellcheck run (#1676): the dev-side
@@ -145,7 +155,11 @@ jobs:
         # gate/harness script, .githooks/pre-commit the hook itself.
         # tests/scripts/*.sh lints the #1675 fixture scripts — they RUN in
         # this job, so they lint in the same step (#2145). Provisioning
-        # lives in the step above (#2207).
+        # is the pinned pipx install above (#2240): CI pins ShellCheck
+        # 0.11.0, and the documented local stand-in pins the same wheel
+        # through uvx — `uvx --from 'shellcheck-py==0.11.0.1' shellcheck`
+        # (docs/testing_strategy.org §15). Info-level findings fail here
+        # (no severity filter — the PR #2236 SC2030/SC2031 round).
         run: |
           shellcheck --version
           shellcheck -x scripts/*.sh tests/scripts/*.sh .githooks/*
