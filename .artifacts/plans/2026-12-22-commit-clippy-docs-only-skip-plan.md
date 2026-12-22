@@ -268,6 +268,12 @@ and 3 never edit it; a plan correction is its own `docs(plan):` commit.
 
 ### Proof protocol
 
+0. **Planner-measured baseline** (this session, tree at `d8c1f993b`,
+   script unchanged): `bash tests/scripts/commit-clippy-mode-test.sh` →
+   `commit-clippy-mode fixture: 7/7 ok`, exit 0;
+   `bash tests/scripts/target-dir-for-branch-test.sh` →
+   `target-dir-for-branch fixture: 9/9 ok`, exit 0. The RED/GREEN deltas
+   below are measured against exactly this baseline.
 1. **RED** (task 1): the fixture's first failing row quoted verbatim on the
    unchanged script (`FAIL: 4b: …`), with the note that 4c/6 share the same
    unchanged `gated` path. The neighbour fixture is not reddened at this
