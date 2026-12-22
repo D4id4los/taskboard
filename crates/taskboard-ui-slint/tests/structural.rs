@@ -26,6 +26,8 @@ mod clip_slot_census;
 mod colour_assembly_structural;
 #[path = "inventory/colour_seed_shapes.rs"]
 mod colour_seed_shapes;
+#[path = "inventory/fielded_popover_mask_census.rs"]
+mod fielded_popover_mask_census;
 #[path = "inventory/icon_mapping.rs"]
 mod icon_mapping;
 #[path = "inventory/inventory_common.rs"]

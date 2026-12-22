@@ -59,7 +59,7 @@ struct NamedChain {
     contexts: Vec<ContextId>,
 }
 
-fn shell_modal_chains() -> [(&'static str, KeymapShell); 10] {
+fn shell_modal_chains() -> [(&'static str, KeymapShell); 11] {
     [
         (
             "notification-surface",
@@ -107,6 +107,13 @@ fn shell_modal_chains() -> [(&'static str, KeymapShell); 10] {
             "habit-create",
             KeymapShell {
                 habit_create: true,
+                ..KeymapShell::default()
+            },
+        ),
+        (
+            "series-pause",
+            KeymapShell {
+                series_pause: true,
                 ..KeymapShell::default()
             },
         ),

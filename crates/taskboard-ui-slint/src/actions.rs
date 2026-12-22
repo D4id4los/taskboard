@@ -112,6 +112,16 @@ pub enum ContextId {
     /// binds nothing — every stroke the form's own arms/stops do not
     /// claim starves behind the mask.
     HabitCreate,
+    /// The series pause editor (#2154, operator ruling 2026-12-21 —
+    /// the fielded-popover type rule): a total mask like
+    /// `HabitQuota` — the modal context while the recur row's inline
+    /// editor holds (the adapter-owned `recur_pause_open` flag, not
+    /// a window property). The editor is presentation state, so its
+    /// dismissal stays the pre-resolver doorway arm
+    /// (`keyscope::series_pause_dismisses`) and the head binds
+    /// nothing — every stroke the editor's own arms/stops do not
+    /// claim starves behind the mask.
+    SeriesPause,
     /// The full habit editor (#1780): a total mask like `HabitHistory` —
     /// the modal context while the habit variant mounts as the
     /// `TaskDetail` root (`subject_habit` holds); raw Escape / Emacs
@@ -195,6 +205,7 @@ impl ContextId {
             Self::TimerSetter => "timer-setter",
             Self::HabitPause => "habit-pause",
             Self::HabitCreate => "habit-create",
+            Self::SeriesPause => "series-pause",
             Self::HabitEditor => "habit-editor",
             Self::BoardColorPick => "board-color-pick",
             Self::UndoPicker => "undo-picker",

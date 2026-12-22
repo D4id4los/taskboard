@@ -206,13 +206,12 @@ pub(in crate::adapter) fn install_recur_seams(window: &AppWindow, adapter: &Rc<R
 
     });
     install_seam!(window: window.on_task_recur_pause_cancelled, adapter: adapter; // slint: task-recur-pause-cancelled
-    bind mut (a, window), args (), {        a.recur_pause_open = false;
-    a.pause_draft = None;
-    a.pause_start_draft = None;
-    a.refresh_forced(&window);
-    // The disarm tail (#1801): the focused field's unmount fires no
-    // loss event, so the D20 reset + the focus handback run here.
-    a.settle_popover_disarm_facts(&window);
+    bind mut (a, window), args (), {
+    // The close path is the extracted disarm funnel (#2154): the
+    // doorway Escape arm converges on the SAME body (byte-equal
+    // cancel behavior — the flag and drafts clear, the refresh
+    // lands, the disarm settle tail #1801 runs).
+    a.disarm_series_pause(&window);
 
     });
     install_seam!(window: window.on_task_recur_resume_clicked, adapter: adapter; // slint: task-recur-resume-clicked

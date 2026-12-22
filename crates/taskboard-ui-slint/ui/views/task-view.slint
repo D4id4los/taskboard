@@ -23,6 +23,7 @@ import { DueDayModel } from "../compositions/date-picker.slint";
 import { TimeSlotRow } from "../widgets/time-field.slint";
 import { FieldValidity } from "../widgets/text-field.slint";
 import { DatePickerFacts } from "../menu-facts.slint";
+import { MaskWalkFacts } from "../mask-walk-facts.slint";
 import { TooltipState } from "../widgets/tooltip.slint";
 import { LabeledValueRow, RowMode } from "../widgets/labeled-value-row.slint";
 import { ToggleStrip } from "../widgets/toggle-strip.slint";
@@ -1943,6 +1944,56 @@ export component TaskView inherits FocusScope {
                 }
                 if (root.task.recur-pause-open): HorizontalLayout {
                     spacing: Theme.space-2;
+                    // The walk clamp's panel half (#2154, the
+                    // HabitQuotaEditor idiom — #854's letter): the
+                    // panel OWNS the extent law — its ordered stop
+                    // list is the walk's extent. Order (the stop
+                    // ladder): 0 the Starts field, 1 the Through
+                    // field (the ruled autofocus IS the mount
+                    // posture — its focus gain pushes cursor 1; NO
+                    // init grab), 2 the commit button, 3 the cancel
+                    // button. There is no overlay host — the extent
+                    // law rides the panel half directly (the create
+                    // form's spelling); the #2074 lesson holds (the
+                    // panel arms the extent; nothing else writes it
+                    // while the editor holds).
+                    out property <int> watch-extent: 4;
+                    changed watch-extent => {
+                        MaskWalkFacts.extent = self.watch-extent;
+                    }
+                    init => {
+                        MaskWalkFacts.extent = self.watch-extent;
+                        // The mount stop's cursor (the measured note):
+                        // the ruled autofocus IS the mount posture —
+                        // the Through field holds focus from its own
+                        // init — but a focus gained during init never
+                        // fires the stop's `changed focused` push (the
+                        // initial-value law), so the cursor would sit
+                        // on a stale 0 and every walk step would
+                        // re-grab the already-focused stop 1 forever.
+                        // The mount posture IS stop 1: arm the cursor
+                        // here, once per instantiation.
+                        MaskWalkFacts.cursor = 1;
+                    }
+                    // The consumption edge (the labels idiom's
+                    // shape): the adapter's clamped stop arrives
+                    // through the `mask-focus` seam and maps to the
+                    // stop's own grab — never a blanket panel-scope
+                    // re-grab.
+                    property <int> watch-mask-nonce: MaskWalkFacts.nonce;
+                    changed watch-mask-nonce => {
+                        if (MaskWalkFacts.armed) {
+                            if (MaskWalkFacts.focus-index == 0) {
+                                pause-start-field.grab-focus();
+                            } else if (MaskWalkFacts.focus-index == 1) {
+                                pause-field.grab-focus();
+                            } else if (MaskWalkFacts.focus-index == 2) {
+                                series-pause-commit.grab();
+                            } else if (MaskWalkFacts.focus-index == 3) {
+                                series-pause-cancel.grab();
+                            }
+                        }
+                    }
                     // The ruled lead-in (operator ruling 2026-12-16,
                     // the Decision 15 amendment): the noun the surface
                     // already speaks — the row's own affordance and
@@ -1987,6 +2038,12 @@ export component TaskView inherits FocusScope {
                         edited(text) => {
                             root.recur-pause-start-edited(text);
                         }
+                        // The cursor push (the quota idiom's
+                        // in-element spelling): every stop publishes
+                        // the cursor its own focus gain means.
+                        changed focused => {
+                            if (self.focused) { MaskWalkFacts.cursor = 0; }
+                        }
                     }
                     RoleText {
                         role: Typography.caption;
@@ -2009,20 +2066,31 @@ export component TaskView inherits FocusScope {
                         accepted(text) => {
                             root.recur-pause-accepted(text);
                         }
+                        // The cursor push: stop 1 — the ruled mount
+                        // posture's own focus gain publishes it.
+                        changed focused => {
+                            if (self.focused) { MaskWalkFacts.cursor = 1; }
+                        }
                     }
-                    IconButton {
+                    series-pause-commit := IconButton {
                         icon: IconKind.check;
                         tone: Tone.success;
                         label: "Pause through the typed date";
                         clicked => {
                             root.recur-pause-accepted(pause-field.text);
                         }
+                        changed focused => {
+                            if (self.focused) { MaskWalkFacts.cursor = 2; }
+                        }
                     }
-                    IconButton {
+                    series-pause-cancel := IconButton {
                         icon: IconKind.remove;
                         tone: Tone.neutral;
                         label: "Cancel pause";
                         clicked => root.recur-pause-cancelled();
+                        changed focused => {
+                            if (self.focused) { MaskWalkFacts.cursor = 3; }
+                        }
                     }
                 }
                 if (!root.task.recur-pause-open): HorizontalLayout {

@@ -109,6 +109,14 @@ pub struct KeymapShell {
     /// zero-row head masks every stroke the form's own arms/stops do
     /// not claim while the form holds.
     pub habit_create: bool,
+    /// The series pause editor is open (#2154, operator ruling
+    /// 2026-12-21 — the fielded-popover type rule): mirrors the
+    /// adapter's own `recur_pause_open` field (the self-healing
+    /// pull, the quota mirror's twin — no window getter exists) so
+    /// the scope stack flips to `[SeriesPause, ViInsert, Global]`
+    /// and the zero-row head masks every stroke the editor's own
+    /// arms/stops do not claim while the editor holds.
+    pub series_pause: bool,
     /// The full habit editor is mounted (#1780): mirrors
     /// `view == TaskDetail && subject_habit().is_some()` so the scope
     /// stack flips to `[HabitEditor, ViInsert, Global]` and the editor's

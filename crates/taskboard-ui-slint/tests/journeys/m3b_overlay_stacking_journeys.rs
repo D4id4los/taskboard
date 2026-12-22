@@ -24,7 +24,8 @@ use crate::board_drag_and_timers_journeys::{click_popover_label, click_popover_s
 use crate::habit_surface_journeys::{us7_habit_row_index, us7_open_palette};
 use crate::journeys_support::{
     click_field_centre, local_midnight, mask_facts, open_setter, point_of, press_preset,
-    state_habit, step_shift_tab, step_tab, tab_to, walk_open, window_end_utc,
+    run_series_pause_journey, state_habit, step_shift_tab, step_tab, tab_to, walk_open,
+    window_end_utc,
 };
 use crate::support;
 use slint::ComponentHandle as _;
@@ -1811,6 +1812,203 @@ fn us4_s2_the_create_walk_stays_inside_the_form() {
             cursor >= 0 && cursor < walked_extent,
             "the cursor sat inside the ladder after the backwards hop"
         );
+    });
+}
+
+/// US-4/S2 (operator ruling 2026-12-21, #2154 — the fielded-popover
+/// type rule): while the series pause editor holds, NO key resolves
+/// against the detail beneath it. The bare Space that today routes
+/// `TaskComplete` over the subject task (the detail's Space row
+/// resolves once the walk cursor's seat — the subject — answers the
+/// verb) must be inert: the drained lane stays empty, the view never
+/// flips, and the stroke lands on the focused cancel button — which
+/// writes nothing (the destructive-role dismissal law) and closes
+/// the editor.
+#[test]
+fn us4_s2_bare_space_over_the_armed_series_pause_never_completes_the_beneath_task() {
+    run_series_pause_journey(|harness| {
+        tab_to(harness, "Cancel pause");
+
+        // The beneath-facing stroke: inert under the mask — the
+        // focused cancel button takes it (cancel writes nothing).
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Space").expect("Space parses"));
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[]);
+        assert!(
+            !harness.handle.window().get_task_model().recur_pause_open,
+            "the editor's own cancel took the stroke (the Unhandled \
+             tail yields to the focused button) and closed it"
+        );
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::TaskDetail,
+            "the bare Space never completes the subject task beneath \
+             the open series pause editor"
+        );
+    });
+}
+
+/// US-4/S2 (operator ruling 2026-12-21, #2154): the Return twin —
+/// the bare Return that today routes `TaskTitleEdit` (the title
+/// editor mounts UNDERNEATH the open editor) must be inert: the
+/// drained lane stays empty, no title editor mounts, the pause
+/// editor closes by its own cancel.
+#[test]
+fn us4_s2_bare_return_over_the_armed_series_pause_never_edits_the_beneath_title() {
+    run_series_pause_journey(|harness| {
+        tab_to(harness, "Cancel pause");
+
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Return").expect("Return parses"));
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[]);
+        assert!(
+            !harness.handle.window().get_task_model().recur_pause_open,
+            "the editor's own cancel took the Return and closed it"
+        );
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::TaskDetail,
+            "the bare Return never opens the title editor beneath the \
+             open series pause editor"
+        );
+    });
+}
+
+/// US-4/S2 (operator ruling 2026-12-21, #2154): bare Escape
+/// DISMISSES the armed series pause editor (cancel semantics —
+/// cancel writes nothing). Today NO dismissal arm exists: the
+/// Global `TaskMoveCancel` Escape row resolves beneath (the walk
+/// cancel runs) and the editor STAYS open — the leak this leg
+/// flips.
+#[test]
+fn us4_s2_bare_escape_dismisses_the_armed_series_pause() {
+    run_series_pause_journey(|harness| {
+        // The doorway stroke: the editor's own dismissal.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[]);
+        assert!(
+            !harness.handle.window().get_task_model().recur_pause_open,
+            "bare Escape dismisses the armed series pause editor (the \
+             doorway arm — cancel writes nothing)"
+        );
+    });
+}
+
+/// US-4/S2 (operator ruling 2026-12-21, #2154): the menu chord is
+/// INERT over the armed series pause editor — nothing mounts, the
+/// editor keeps the keyboard, and bare Escape dismisses it first.
+/// Today the editor arms NO mask (and it is NOT an
+/// `IndependentPopover` — the chord's takeover never settles it),
+/// so the menu chord OPENS and STACKS the menu over the still-open
+/// editor — the stacking face this leg flips.
+#[test]
+fn us4_s2_the_menu_chord_over_the_armed_series_pause_is_inert() {
+    run_series_pause_journey(|harness| {
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+m").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            !menu_open(harness),
+            "the menu chord never resolves over the armed series \
+             pause editor (the SeriesPause total mask truncates the \
+             chain — the #2154 ruling)"
+        );
+        assert!(
+            harness.handle.window().get_task_model().recur_pause_open,
+            "the editor stays armed (the chord did not close it)"
+        );
+        harness.assert_commands(&[]);
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_task_model().recur_pause_open,
+            "bare Escape dismisses the armed series pause editor (the \
+             doorway arm)"
+        );
+        assert!(!menu_open(harness));
+    });
+}
+
+/// US-4/S2 (operator ruling 2026-12-21, #2154): the series pause
+/// editor's OWN walk — the bare Tab pair is the editor's mask walk
+/// (the contained clamp, the setter/quota idiom), not the native
+/// traversal: five raw hops stay inside the editor's four-stop
+/// ladder (0 the Starts field, 1 the Through field, 2 the commit
+/// button, 3 the cancel button), the mask facts read the armed
+/// four-stop extent with the cursor following each landing, and
+/// Shift+Tab walks backwards. Today the walk IS the native
+/// traversal: the hop leaks out of the editor into the detail's
+/// controls and the mask facts read nothing armed.
+#[test]
+fn us4_s2_the_series_pause_walk_stays_inside_the_editor() {
+    run_series_pause_journey(|harness| {
+        // Five raw Tab hops: every landing stays inside the ladder
+        // and the cursor follows it. The landing's typed focus fact:
+        // stops 0/1 are the date fields (the text-focus oracle — a
+        // field's focus lands on the inner text input whose
+        // accessible label is empty), stops 2/3 the buttons (the
+        // accessible label).
+        for _ in 0..5 {
+            step_tab(harness);
+            let (armed, extent, cursor) = mask_facts(harness);
+            assert!(
+                armed && extent == 4,
+                "the armed panel pushed the editor's four-stop extent \
+                 (armed={armed} extent={extent})"
+            );
+            if cursor == 0 || cursor == 1 {
+                assert_eq!(
+                    harness.text_focus_count(),
+                    1,
+                    "stop {cursor} is a field stop — it holds the text \
+                     focus (the detail's controls are not stops)"
+                );
+            } else {
+                let label = harness
+                    .driver
+                    .focused_label()
+                    .unwrap_or_else(|| panic!("a stop holds focus after the hop"));
+                let expected = if cursor == 2 {
+                    "Pause through the typed date"
+                } else {
+                    "Cancel pause"
+                };
+                assert_eq!(
+                    label.as_str(),
+                    expected,
+                    "the walk landed on the mapped stop {cursor}"
+                );
+            }
+        }
+
+        // One Shift+Tab walks backwards.
+        step_shift_tab(harness);
+        let (armed, extent, cursor) = mask_facts(harness);
+        assert!(armed && extent == 4, "the armed walk extent holds");
+        if cursor == 0 || cursor == 1 {
+            assert_eq!(
+                harness.text_focus_count(),
+                1,
+                "the backwards hop landed on the field stop {cursor}"
+            );
+        } else {
+            let label = harness
+                .driver
+                .focused_label()
+                .unwrap_or_else(|| panic!("a stop holds focus after the backwards hop"));
+            let expected = if cursor == 2 {
+                "Pause through the typed date"
+            } else {
+                "Cancel pause"
+            };
+            assert_eq!(
+                label.as_str(),
+                expected,
+                "the backwards hop landed on the mapped stop {cursor}"
+            );
+        }
     });
 }
 

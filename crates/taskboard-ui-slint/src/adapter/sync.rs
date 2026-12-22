@@ -748,11 +748,57 @@ impl Adapter {
     /// containment mechanism, #2150 option 1). The setter's arm
     /// (#2090) keeps its own place in the ladder (its dismissal
     /// neighbour's order).
-    fn popover_walk_arms(window: &AppWindow, stroke: crate::keymap::Stroke) -> bool {
+    /// The fielded popovers' doorway dismissal arms (the create
+    /// form and the habit pause editor #2150, the series pause
+    /// editor #2154 — the fielded-popover type rule's members),
+    /// extracted from [`Self::special_scope_arms`] so the family
+    /// appends HERE without growing the arm ladder past the house's
+    /// function-length law. Each member's bare Escape is an explicit
+    /// decline routed to its disarm funnel ahead of the resolver
+    /// (the panel is presentation state; nothing commits — the
+    /// destructive-role dismissal law); the pause editor's and the
+    /// series pause editor's own dismissals keep the twins' focus
+    /// handback inside their funnels' settle tails. The setter's
+    /// arm keeps its own place in the ladder (its walk neighbour's
+    /// order). Order: series → create → pause (the ladder's
+    /// historical order among the three).
+    fn popover_dismissal_arms(
+        &mut self,
+        window: &AppWindow,
+        stroke: crate::keymap::Stroke,
+    ) -> bool {
+        if crate::keyscope::series_pause_dismisses(self.recur_pause_open, stroke) {
+            self.disarm_series_pause(window);
+            return true;
+        }
+        if crate::keyscope::habit_create_dismisses(window.get_habits_create_open(), stroke) {
+            self.disarm_habit_create(window);
+            return true;
+        }
+        if crate::keyscope::habit_pause_dismisses(window.get_habits_pause_open(), stroke) {
+            self.disarm_habit_pause(window);
+            // The own dismissal hands the keyboard back (#1821): the
+            // THROUGH field's focus died with the inline mount, so
+            // the view-scope refocus is the whole delta when the
+            // origin half is empty — exactly the take-over close's
+            // route.
+            if !self.exit_focus_handoff(window) {
+                window.invoke_refocus_view();
+            }
+            return true;
+        }
+        false
+    }
+
+    fn popover_walk_arms(&self, window: &AppWindow, stroke: crate::keymap::Stroke) -> bool {
         for open in [
             window.get_habits_quota_open(),
             window.get_habits_pause_open(),
             window.get_habits_create_open(),
+            // The series pause editor's open bit is the adapter's
+            // own field (#2154 — no window getter exists, the
+            // `export_dialog` mirror precedent).
+            self.recur_pause_open,
         ] {
             if crate::keyscope::popover_walks(open, stroke) {
                 Self::step_mask_walk(window, stroke.shift);
@@ -828,36 +874,11 @@ impl Adapter {
             Self::step_mask_walk(window, stroke.shift);
             return Some(true);
         }
-        // The habit create form's dismissal arm (round-7 D-7.2, the
-        // timer setter's twin): bare Escape ahead of the resolver —
-        // the armed form is presentation state; nothing commits.
-        // (A Today-context Escape binding would statically shadow
-        // Global TaskMoveCancel on the whole view — the funnel exists
-        // for exactly this shape.)
-        if crate::keyscope::habit_create_dismisses(window.get_habits_create_open(), stroke) {
-            self.disarm_habit_create(window);
-            return Some(true);
-        }
-        // The pause editor's dismissal arm (D3a W-7, #1208): the
-        // create form's exact twin — bare Escape ahead of the
-        // resolver. The editor's date field holds the keyboard's
-        // insert phase while mounted (the D20 pull), so the global
-        // escape/cancel preset is physically unreachable from this
-        // surface — the funnel is the action layer's existing shape
-        // for exactly this (no second Escape *binding*: the keymap
-        // is untouched, the C-5 collision rule holds). The dismissal
-        // resolves into the landed habits-pause-cancelled funnel —
-        // cancel writes nothing (the destructive-role dismissal law).
-        if crate::keyscope::habit_pause_dismisses(window.get_habits_pause_open(), stroke) {
-            self.disarm_habit_pause(window);
-            // The own dismissal hands the keyboard back (#1821): the
-            // THROUGH field's focus died with the inline mount (the
-            // editor is no census site — the origin half is always
-            // empty here, so the view-scope refocus is the whole
-            // delta, exactly its take-over close's route).
-            if !self.exit_focus_handoff(window) {
-                window.invoke_refocus_view();
-            }
+        // The fielded popovers' doorway dismissal arms (the helper):
+        // bare Escape ahead of the resolver while any of the family
+        // holds — nothing commits (the destructive-role dismissal
+        // law: cancel writes nothing).
+        if self.popover_dismissal_arms(window, stroke) {
             return Some(true);
         }
         // The quota popover's walk arm (#2102, the setter walk arm's
@@ -873,7 +894,7 @@ impl Adapter {
         // popover.
         // The masked popovers' walk arms (the helper): while any of
         // the family holds, its bare Tab pair IS its mask walk.
-        if Self::popover_walk_arms(window, stroke) {
+        if self.popover_walk_arms(window, stroke) {
             return Some(true);
         }
         // The due editor's Down arm (special case B, r2 D25, round-3
@@ -1006,6 +1027,21 @@ impl Adapter {
         self.habit_pause_open = false;
         self.habit_pause_target = None;
         window.set_habits_pause_open(false);
+        self.refresh_forced(window);
+        self.settle_popover_disarm_facts(window);
+    }
+
+    /// The series pause editor's disarm funnel (#2154, the
+    /// `disarm_habit_pause` twin — the cancel seam's body extracted
+    /// so the doorway arm and the cancel seam converge on ONE
+    /// close path, byte-equal cancel behavior: the flag and the
+    /// drafts clear, the refresh lands, and the disarm settle tail
+    /// (#1801) runs — the focused field's unmount fires no loss
+    /// event, so the D20 reset + the focus handback run here).
+    pub(in crate::adapter) fn disarm_series_pause(&mut self, window: &AppWindow) {
+        self.recur_pause_open = false;
+        self.pause_draft = None;
+        self.pause_start_draft = None;
         self.refresh_forced(window);
         self.settle_popover_disarm_facts(window);
     }
@@ -1891,7 +1927,7 @@ impl Adapter {
     /// machinery is the generic census pass's (the quota's #2102
     /// shape; the sites are not subject-affine — the habit rows are
     /// not task anchors).
-    fn window_flag_site(window: &AppWindow) -> Option<FocusSeam> {
+    fn window_flag_site(&self, window: &AppWindow) -> Option<FocusSeam> {
         if window.get_habits_quota_open() {
             return Some(FocusSeam::HabitQuota);
         }
@@ -1909,6 +1945,12 @@ impl Adapter {
         // the same machinery.
         if window.get_habits_create_open() {
             return Some(FocusSeam::HabitCreate);
+        }
+        // The series pause editor (#2154): the quota's twin census
+        // site — its four-stop walk ladder lives under the same
+        // machinery (the adapter-owned flag, no window getter).
+        if self.recur_pause_open {
+            return Some(FocusSeam::SeriesPause);
         }
         None
     }
@@ -2011,7 +2053,7 @@ impl Adapter {
         // The independent-popover family's census sites (the
         // helper): the quota, the setter, the pause editor and the
         // create form.
-        if let Some(site) = Self::window_flag_site(window) {
+        if let Some(site) = self.window_flag_site(window) {
             return Some(site);
         }
         if self.shell.menu.open {
@@ -2045,6 +2087,7 @@ impl Adapter {
                     | FocusSeam::HabitQuota
                     | FocusSeam::HabitPause
                     | FocusSeam::HabitCreate
+                    | FocusSeam::SeriesPause
                     | FocusSeam::FocusOverlay
                     | FocusSeam::TrackEntries
                     | FocusSeam::DueEditor
@@ -2405,6 +2448,12 @@ impl Adapter {
         // explicit drop in `disarm_habit_create`; the next chain build
         // after any close path reads the dropped flag here.
         self.shell.habit_create = window.get_habits_create_open();
+        // The series pause editor's mirror (#2154, operator ruling
+        // 2026-12-21 — the fielded-popover type rule): the same
+        // self-healing pull reading the adapter's OWN field (the
+        // `export_dialog` adapter-truth precedent — no window getter
+        // exists and none is added).
+        self.shell.series_pause = self.recur_pause_open;
         // The full habit editor's mirror (#1780): the `habit_history`
         // mirror's exact twin — the variant is mounted exactly while
         // the TaskDetail root seats a habit subject.
