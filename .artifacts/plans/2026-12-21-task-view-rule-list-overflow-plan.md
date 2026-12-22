@@ -18,6 +18,12 @@
   rules for the pixel-changing alternative (§8 option 2), the chunk is
   re-planned and becomes merge-HELD with the before/after image
   protocol this plan already carries (§6).
+  **Amended 2026-12-22** (the dispatcher ruling under the operator's
+  "proceed"): the landed chunk re-records **15 geometry sidecars** (the
+  original "two sidecars" account was stale — named elements surface in
+  every atlas sidecar of every cell that renders the task view), still
+  **zero .png** — so the merge class is **HELD for the operator** after
+  all (§5.3, §6, §13).
 
 ## 1. Recorded reality (all numbers measured in this worktree at
 `origin/main` = `9fd15b466`; file:line read, oracle rows from an actual
@@ -329,33 +335,60 @@ the commit body)
    metric rows from §1.1.
 2. Oracle after (same command) → `G3: 1`, only the
    `today-2.0-1500` `'TodayView::grid' … bottom by 10.0` row remains.
-3. Golden account: `git status --short` after the regen shows exactly
-   `crates/taskboard-ui-slint/tests/goldens/task-view-2.0-900.geometry.toml`,
-   `…/task-view-2.0-1500-900.geometry.toml` (the `TaskView::rule-list`
-   row `h = 160.000 → 96.000`, end `938.000 → 874.000`, plus the
-   regen's `capture` date line) — and **zero `.png` entries**.
+3. Golden account (AMENDED 2026-12-22 — the original "exactly the two
+   task-view-2.0-* sidecars" text was stale: the fix names elements
+   (`caption-text`, `body-viewport`, `presets-row`) whose id-carrying
+   rows surface in every atlas sidecar of every cell that renders the
+   task view): `git status --short` after the regen shows **15
+   geometry sidecars, zero `.png` entries** — the 14 task-view cells
+   plus `track-entries-form-1.0-1000` (the surfaces cell renders the
+   task view beneath its form). The two 2.0 cells change the
+   `TaskView::rule-list` row `h = 160.000 → 96.000`, end
+   `938.000 → 874.000`; every changed cell re-ids the anonymous
+   "Reminders" caption row as `RuleList::caption-text` at an identical
+   rect and gains `RuleList::body-viewport` (+ `RuleList::presets-row`
+   except at the 2.0 cells, where the page viewport's fold prunes it);
+   all 15 carry `capture = "2026-12-22"`. Per-cell deltas: §6.
 4. Gate summaries (§7) verbatim.
 
-## 6. Golden account (measured, per-cell)
+## 6. Golden account (measured, per-cell; AMENDED 2026-12-22 — the
+landed account, re-verified by stage-3 review; ruling note in §5.3)
 
-Cells containing the task view: 14 (`tests/atlas/primary.rs:128-151`).
-- **Changed (sidecar only, 2)**: `task-view-2.0-900`,
-  `task-view-2.0-1500-900` — the rule-list row's h/end per §5.3; the
+Cells containing the task view: 14 (`tests/atlas/primary.rs:128-151`)
+plus `track-entries-form-1.0-1000` (the surfaces cell renders the task
+view beneath its form — missed by this plan's original account, caught
+by the dispatcher's verification run).
+- **Rect change (2)**: `task-view-2.0-900`, `task-view-2.0-1500-900` —
+  the `TaskView::rule-list` row `h 160.000 → 96.000`, end
+  `938.000 → 874.000` (floor-bound: caption 30 + presets row 66); the
   cells' PNGs byte-identical (the fold cut at 854 is untouched: the
   chips paint 808..854-visible before and after; the floor-bound rect
   ends at 874, below which nothing paints in either state because the
-  page Flickable already clipped at 854).
-- **Byte-identical (12)**: every other task-view cell — at 0.5/1.0/1.5
-  the binding yields `min(demand, cap) = demand` (cap ≥ demand
-  everywhere: remaining space ≥ 282 physical at the tightest, 1.5-900)
-  so the realized rect equals today's preferred rect; the 700-height
-  row exists only at 0.5/1.0 where space is larger still. Proof: the
-  comparator's byte-identity on all PNGs and the `git status` absence
-  of every other sidecar.
-- **All other goldens byte-identical**: the corpus's other 97 goldens
-  (49 further committed sidecars; 63 sidecars total, measured) are
-  untouched by construction; the corpus oracle's other 2918 findings
-  must be count-identical before/after.
+  page Flickable already clipped at 854). The anonymous "Reminders"
+  caption row re-ids as `RuleList::caption-text` at the identical rect;
+  `RuleList::body-viewport` (Flickable, 808..874) joins;
+  `RuleList::presets-row` does not surface there (the page viewport's
+  fold prunes it). +18/−10 each.
+- **Rects unchanged (12 fitting task-view cells, 0.5/1.0/1.5 tiers)**:
+  at those scales the binding yields `min(demand, cap) = demand` (cap ≥
+  demand everywhere: remaining space ≥ 282 physical at the tightest,
+  1.5-900) so the realized rect equals today's preferred rect; the
+  700-height row exists only at 0.5/1.0 where space is larger still.
+  The same caption re-id at an identical rect;
+  `RuleList::body-viewport` and `RuleList::presets-row` join.
+  +25/−9 each.
+- **track-entries-form-1.0-1000**: rects unchanged; the caption re-id
+  at the identical rect; `RuleList::body-viewport` and
+  `RuleList::presets-row` join. +25/−9.
+- **Zero .png changes (comparator byte-identity); the manifest
+  unchanged.** The named ids are unavoidable: the floor/demand/cap law
+  reads `caption-text.preferred-height`, `body.preferred-height`,
+  `presets-row.preferred-height`, and `body-viewport.content-height`,
+  and id-carrying elements surface in the atlas walk at every cell that
+  renders the task view.
+- **All other goldens byte-identical**: the corpus oracle's other
+  findings are count-identical before/after (3086 → 3084: exactly the
+  two G3 `TaskView::rule-list` rows gone).
 
 ## 7. Exact gate commands (the worktree; every cargo invocation through
 the wrappers; the coverage trio is CI's, never local)
@@ -493,8 +526,10 @@ journey_suites binary). Never run bare cargo. Regenerate goldens ONLY
 through the documented capture path (plan §7: TASKBOARD_REGEN_GOLDENS=1
 under scripts/run-quality-gates.sh) — never by hand; never edit a
 geometry.toml. The measurement protocol (plan §5) is the commit body:
-oracle rows before/after, the golden account (git status showing
-exactly the two sidecars, zero PNGs), gate summaries.
+oracle rows before/after, the golden account (git status showing the 15
+re-recorded geometry sidecars per the amended §5.3/§6 account — named
+elements surface in every cell that renders the task view; zero PNGs),
+gate summaries.
 
 Snapshot (git status + the two sidecars' rule-list rows) before any
 throwaway edit you might revert. Commit with
@@ -526,8 +561,10 @@ protocol (plan §5) is pasted verbatim in the commit body and re-runs
 clean today — re-run the corpus oracle
 (python3 -B scripts/layout_review.py crates/taskboard-ui-slint/tests/goldens --geometry)
 and expect G3: 1 with only the today-2.0-1500 grid row. Re-verify the
-golden account: git status vs origin/main shows exactly the two
-task-view-2.0-* geometry sidecars changed and ZERO .png files. Verify
+golden account: git status vs origin/main shows exactly the 15 geometry
+sidecars of the amended §6 account (the two 2.0 cells change the
+rule-list rect; the other 13 change only the caption re-id and the two
+new named rows at identical rects) and ZERO .png files. Verify
 no test was weakened: the loose-fit probe arm and the gating-mount,
 inventory and journey guards are byte-identical to main; the migrated
 tight arm keeps the >= 100 metric-robust floor at its new locus.
@@ -557,7 +594,10 @@ any findings.
 
 - Title: `fix(ui): the task view's rule list stays inside the window at
   base-scale 2.0 (#1884)`
-- Merge class: **not render-held** (PNGs byte-identical by
-  construction, comparator-proven; the render-review artefact is the
-  sidecar diff). Becomes merge-HELD with the §6 before/after image
-  protocol only if the operator rules for §8 option 2.
+- Merge class: **merge-HELD for the operator** (ruling 2026-12-22: a
+  golden-ledger change — 15 geometry sidecars, zero pixel — is the
+  operator's merge call; the PR body and the hold comment spell out the
+  whole account). The render is byte-identical by construction,
+  comparator-proven; the render-review artefact is the sidecar diff.
+  The §8-option-2 pixel-changing alternative remains re-plan territory
+  with the §6 before/after image protocol.
