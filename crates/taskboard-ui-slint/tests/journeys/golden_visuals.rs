@@ -2789,6 +2789,25 @@ fn stage_daily_series_on_first_task(state: &mut taskboard_domain::AppState) {
 
 /// The fixture board's first task (the walk's landing row): the
 /// lowest-order task of the first stack (the models' display order).
+///
+/// The walked-subject law (#2098; the #1971 victim): this helper is the
+/// ONE sanctioned subject resolver for any `NavFirstItem` walk — the
+/// walk's subject is computed HERE, never minted from `fx.task0`.
+/// Premise: the enriched fixture's dev stack carries the fixed low
+/// UUID `0xC001` (`tests/support/fixture.rs`), sorting before every
+/// `uuid::now_v7()` id, so the lowest live stack is the dev board's
+/// stack and the walk lands on ITS first task — a different task from
+/// `fx.task0` (stack "a"'s first task). A staging that mints on
+/// `fx.task0` edits a row the walk never visits: the golden still
+/// captures, but the staged fact silently leaves the frame (how the
+/// #1971 track-entries golden recorded a frame without its staged
+/// entries). The premise itself is pinned by
+/// `the_enriched_fixture_walk_lands_off_task0` beside this helper, so
+/// a fixture change that flips the ordering fails the suite and forces
+/// re-derivation instead of re-corrupting a golden. The typed
+/// precondition obligation stays with the capture sites: gate the
+/// walked subject (view / row count) before the snapshot (the D-3
+/// law).
 fn state_first_task(state: &taskboard_domain::AppState) -> taskboard_domain::TaskId {
     let mut stacks: Vec<taskboard_domain::StackId> = state
         .stacks
@@ -2805,6 +2824,35 @@ fn state_first_task(state: &taskboard_domain::AppState) -> taskboard_domain::Tas
         .min_by_key(|task| (task.order, task.id))
         .expect("the fixture stack has a task")
         .id
+}
+
+/// The walked-subject premise, pinned (the #2098 law's mechanical
+/// half): with the enriched fixture, `state_first_task` resolves OFF
+/// `fx.task0` — the fixed-UUID dev stack (`0xC001`) sorts before every
+/// `uuid::now_v7()` id, and its first task is the walk's landing row.
+/// A fixture change that silently flips the premise fails HERE, never
+/// as a re-corrupted golden.
+#[test]
+fn the_enriched_fixture_walk_lands_off_task0() {
+    let (fx, state) = fixture::golden_state_enriched_at(fixture::PINNED_NOW);
+    let walked = state_first_task(&state);
+    assert_ne!(
+        walked, fx.task0,
+        "the enriched fixture's walk subject must not be fx.task0 (the #2098 law)"
+    );
+    let mut stacks: Vec<taskboard_domain::StackId> = state
+        .stacks
+        .values()
+        .filter(|stack| !stack.deleted && !stack.archived)
+        .map(|stack| stack.id)
+        .collect();
+    stacks.sort();
+    let lowest = stacks.first().expect("the fixture has a live stack");
+    assert_eq!(
+        *lowest,
+        taskboard_domain::StackId::from_uuid(uuid::Uuid::from_u128(0xC001)),
+        "the lowest live StackId is the fixture's dev stack (0xC001)"
+    );
 }
 
 /// The wave-2 goldens' shared path shape: `<surface>-<scale>-<width>
