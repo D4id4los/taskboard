@@ -396,6 +396,25 @@ Stage 2 lands exactly one code commit:
 the snapshot regeneration note). Allowed files — NOTHING else:
 `src/actions.rs`, `src/surfaces.rs`, `src/keyscope.rs`,
 `src/keymap/presets.rs`, `src/shell.rs`, `src/adapter/sync.rs`,
+`src/adapter/mod.rs` (added 2026-12-22, stages 2+3: the
+compiler-forced join — `set_view_context`'s exhaustive
+`Option<ContextId>` match is E0004-non-exhaustive once
+`ContextId::DateEditor` exists (`error[E0004]: non-exhaustive
+patterns: Some(ContextId::DateEditor) not covered`, reproduced at
+review); the arm joins the non-routable-mask group with the
+`SeriesPause` spelling verbatim — no alternative keeps the compiler's
+totality short of a wildcard arm, a strictly worse spelling),
+`src/keymap/chain_oracle.rs` (added 2026-12-22, stages 2+3: the
+oracle-forced join — `chain_enumeration_covers_every_bound_context`
+panics `bound context date-editor is missing from
+all_reachable_chains()` while the new bound `DateEditor` context is
+unreachable, reproduced at review; the landed spelling is
+`MODAL_FLOW_TAGS` gaining `FlowTag::EditDate` 7→8, the enumeration's
+own completeness law — a first draft's extra `date-editor` row in
+`shell_modal_chains` was REMOVED in stage-3 review as unforced: its
+chain dedupes byte-identically against the tag enumeration and the
+flow-backed twins (palette, focus overlay, track entries, review
+walk) carry no rows),
 `src/keymap/mod.rs` (the mask-list test flip F5 only),
 `tests/journeys/m3b_overlay_stacking_journeys.rs`,
 `tests/inventory/fielded_popover_mask_census.rs`,
@@ -502,6 +521,11 @@ quote each RED):
 
 - B1 revert the `masks()` entry → R1/R2 RED + F2's masks-list
   assertions RED + F4 rows RED + F5 RED (the chord resolves again).
+  MEASURED (stage 2, 2026-12-22): the F4 claim over-states — the
+  F4 pair-table rows are inert data with no masks-reading validator
+  and stay GREEN; the measured REDs are R1/R2 (`:2231`/`:2278`), the
+  census masks-list assertions (side A `:217`, side B `:684`) and F5
+  (`:1749`). Reported honestly; no test weakened.
 - B2 revert the `scope_head()` declaration (EditDate back to `_`) →
   `inventory_flow_tag_classification_matches_scope_head` RED (a
   MaskingModal classed tag declaring empty) + the chain-form pin R3b
@@ -519,7 +543,13 @@ quote each RED):
   (inescapable editor = regression, the proof the row is
   load-bearing).
 - B5 remove the mirror pull (`sync_view_context`) → the boolean-form
-  pin R3a RED (the synthetic-state fallback starves).
+  pin R3a RED (the synthetic-state fallback starves). MEASURED
+  (stage 2, 2026-12-22): the predicted RED does NOT exist — removing
+  the pull keeps every oracle green (the pin constructs the shell
+  directly and the journeys arm via the chain walk; no test drives
+  the production pull, so the synthetic-state fallback's starvation
+  is unobserved). This is the mirror pulls' missing removal oracle,
+  shared by the whole pull family; filed as #2251.
 
 **Docs**: `docs/widget_interactions.org` — the awaiting-members
 sentence (`:843-845`, "the known declared-head members awaiting their
