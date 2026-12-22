@@ -26,8 +26,14 @@ pub(in crate::adapter) fn install_focus_seams(window: &AppWindow, adapter: &Rc<R
     });
 
     // The quick-note mirror (the capture field's discipline).
-    install_seam!(window: window.on_focus_note_edited, adapter: adapter; [bare_mut] // slint: focus-note-edited
-    bind mut (a), args (text), {        a.view_state.set_buffer(text.to_string());
+    install_seam!(window: window.on_focus_note_edited, adapter: adapter; // slint: focus-note-edited
+    bind mut (a, window), args (text), {        a.view_state.set_buffer(text.to_string());
+    // The verbatim mirror echo (#2114): the note mirror tracks the
+    // buffer synchronously, so the accept seam's clear arrives as a
+    // genuine property move; while typing the equal-value push is a
+    // no-op under the #2118 re-seed law.
+
+        window.set_focus_note_initial_text(text);
 
     });
 
@@ -48,6 +54,11 @@ pub(in crate::adapter) fn install_focus_seams(window: &AppWindow, adapter: &Rc<R
         crate::view_state::FlowOutcome::RefreshNow,
     ];
     a.view_state.set_buffer(String::new());
+    // The commit-clear as a genuine mirror move (#2114): LOAD-BEARING
+    // — the note mirror moves only on the mount transition
+    // (`models.rs`), so no pass ever re-pushes it while the overlay
+    // stays open; this synchronous push is the clear's only channel.
+    window.set_focus_note_initial_text("".into());
     a.apply_outcomes(&window, &outcomes);
     a.finish_mutation(&window);
 

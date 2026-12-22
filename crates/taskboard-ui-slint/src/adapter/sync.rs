@@ -104,10 +104,13 @@ impl Adapter {
                 facts.set_open(false);
             }
         }
-        // The field seeds at overlay init only (the rename-field rule):
-        // the buffer rides while the flow holds, the slot clears on
-        // close — a refresh never rewrites a live field's text (D9
-        // rule 4).
+        // The capture field's mirror: the buffer rides while the flow
+        // holds, the slot clears on close (the D9 rule-4 record,
+        // amended by #2114 for the #2118 mirror law): a refresh CAN
+        // now repaint the field's text, but only to the buffer's own
+        // value — the typed seams echo the buffer verbatim, so a
+        // pass's push is an equal-value no-op while typing, and the
+        // commit-clear is the intended rewrite.
         window.set_capture_initial_text(if capture {
             SharedString::from(self.view_state.buffer().to_owned())
         } else {
