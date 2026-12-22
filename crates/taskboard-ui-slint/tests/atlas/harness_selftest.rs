@@ -217,6 +217,10 @@ fn every_atlas_primary_cell_commits_a_reachable_sidecar_pair() {
         ("capture_board_cells", crate::primary::BOARD_CELLS),
         ("capture_today_cells", crate::primary::TODAY_CELLS),
         ("capture_task_view_cells", crate::primary::TASK_VIEW_CELLS),
+        (
+            "capture_task_view_mid_short_cell",
+            crate::primary::TASK_VIEW_MID_SHORT_CELLS,
+        ),
     ]);
 }
 

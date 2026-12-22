@@ -729,3 +729,9 @@ name = "track-entries-form-1.0-1000"
 fixture = "golden_state_enriched_at(PINNED_NOW)"
 state = "track-entries form face; the add form populated (2026-03-15 / 13:00 / 14:30), grid closed"
 axes = { scale = 1.0, width = 1000, height = 900 }
+
+[[golden]]
+name = "task-view-1.5-700"
+fixture = "golden_state_enriched_at(PINNED_NOW)"
+state = "task detail; header/summary/description regions (enriched base; 2026-11-26 #1435 vertical space-2 editor inset)"
+axes = { scale = 1.5, width = 1000, height = 700 }

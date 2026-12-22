@@ -331,6 +331,15 @@ SEVERING_EXTENT_PX = 12
 # header records the semantics).
 MIN_INTERACTIVE_LOGICAL_PX = 480.0
 
+# The width guard's height twin (#1837): the same fixture-noise law on
+# the vertical axis — the design-logical window height is height/scale,
+# and the app's minimum usable window is 400px × base-scale
+# (ui/app-window.slint:207-208; the #1462 width sibling at
+# MIN_INTERACTIVE_LOGICAL_PX). A severing real-clip inside a
+# sub-minimum-height window is the fixture's geometry, not the
+# product's, and grades accept-as-legacy like its width twin.
+MIN_INTERACTIVE_LOGICAL_HEIGHT_PX = 400.0
+
 # The scrollbar-thumb model is NOT a bare size threshold: a run
 # classifies `thumb` only when a track-column signature accompanies it
 # — a low-contrast (sub-content-floor, above-background) vertical band
@@ -1477,6 +1486,7 @@ def apply_host_edge_regrades(
     png_h: int,
     golden: str,
     design_width: float | None = None,
+    design_height: float | None = None,
 ) -> int:
     """In-place geometry re-grade (chunk plan D4): a `real-clip` C1 finding
     witnessed by a host element re-classifies `host-edge` and re-grades
@@ -1501,8 +1511,9 @@ def apply_host_edge_regrades(
         # #1836: the width forward stays symmetric with analyze_golden —
         # latent today (grade_for returns accept-as-legacy for host-edge
         # before the width-sensitive severing branch) and load-bearing the
-        # moment the rubric grades host-edge by width.
-        f["grade"] = grade_for(f, golden, design_width)
+        # moment the rubric grades host-edge by width. #1837: the height
+        # forward rides the same symmetry.
+        f["grade"] = grade_for(f, golden, design_width, design_height)
         regraded += 1
     return regraded
 
@@ -1545,7 +1556,12 @@ def design_logical_width(golden: str) -> float | None:
     return width / scale
 
 
-def grade_for(finding: dict, golden: str = "", design_width: float | None = None) -> str:
+def grade_for(
+    finding: dict,
+    golden: str = "",
+    design_width: float | None = None,
+    design_height: float | None = None,
+) -> str:
     """The deterministic D5 rubric (the whole grading step is now
     reproducible — the round-7 hand grades were this rubric applied by
     hand; the #1418 work promotes C1's half from prose to the typed
@@ -1590,6 +1606,17 @@ def grade_for(finding: dict, golden: str = "", design_width: float | None = None
             )
             if logical is not None and logical < MIN_INTERACTIVE_LOGICAL_PX:
                 return "accept-as-legacy"
+            # The height twin (#1837): the same law on the vertical axis —
+            # a severing clip inside a sub-minimum design-logical HEIGHT
+            # window is fixture noise too. Only the manifest-forwarded
+            # height decides (run()); the name parse is never consulted —
+            # it cannot carry a height reliably (the trailing-pair parse
+            # reads the width slot), so None grades as reachable.
+            if (
+                design_height is not None
+                and design_height < MIN_INTERACTIVE_LOGICAL_HEIGHT_PX
+            ):
+                return "accept-as-legacy"
             return "fix-now"
         return "fix-later"
     if inv in ("G1", "G2", "G3"):
@@ -1621,6 +1648,7 @@ def analyze_golden(
     name: str = "",
     golden: str = "",
     design_width: float | None = None,
+    design_height: float | None = None,
 ) -> tuple[list[dict], list[str]]:
     mask, bg = content_mask(rgb)
     components = connected_components(mask)  # one pass feeds T1, Q1, I1
@@ -1635,7 +1663,7 @@ def analyze_golden(
     findings += detect_i1(components, scale, name, lines)
     skips = [skip] if skip else []
     for f in findings:
-        f["grade"] = grade_for(f, golden or name, design_width)
+        f["grade"] = grade_for(f, golden or name, design_width, design_height)
     return findings, skips
 
 
@@ -1658,13 +1686,18 @@ def run(
         # geometry; the golden NAME's trailing pair misreads the
         # task-view-<scale>-<height> and task-view-<scale>-<width>-<height>
         # cell namings, so the manifest-derived width is forwarded to every
-        # C1 grade decision below.
+        # C1 grade decision below. #1837: the height rides the same
+        # forward (the height guard's only source — the name parse never
+        # carries a height).
         design_width = float(axes["width"]) / scale
+        design_height = float(axes["height"]) / scale
         rgb = load_golden(goldens_dir, name)
         sidecar, note = load_sidecar(goldens_dir, name) if geometry else (None, None)
         if note:
             skips.append({"golden": name, "note": note})
-        fs, sk = analyze_golden(rgb, scale, name, design_width=design_width)
+        fs, sk = analyze_golden(
+            rgb, scale, name, design_width=design_width, design_height=design_height
+        )
         if sidecar is not None:
             # Geometry mode (chunk 4): the sidecar-derived findings ride the
             # same emission path below; the pixel detectors above are
@@ -1673,7 +1706,14 @@ def run(
             elements = sidecar.get("element", [])
             axes = sidecar["axes"]
             apply_host_edge_regrades(
-                fs, elements, axes, rgb.shape[1], rgb.shape[0], name, design_width
+                fs,
+                elements,
+                axes,
+                rgb.shape[1],
+                rgb.shape[0],
+                name,
+                design_width,
+                design_height,
             )
             geo = (
                 detect_g1(elements, scale)
@@ -2636,8 +2676,10 @@ def self_test() -> bool:
     # width and accept-as-legacy under the misparse.
     for cell, axes in (
         # width fixed at 1000 — the trailing pair reads (scale, width) =
-        # (1.5, 500): the height slot misread as the width
-        ("task-view-pin-1.5-500", {"scale": 1.5, "width": 1000, "height": 500}),
+        # (1.5, 500): the height slot misread as the width. The manifest
+        # height stays REACHABLE (900/1.5 = 600 ≥ 400, the #1837 guard),
+        # so the width axis remains this pin's only deciding input.
+        ("task-view-pin-1.5-500", {"scale": 1.5, "width": 1000, "height": 900}),
         # width-sweep cell — the trailing pair reads (1.0, 900): width and
         # height slots both misread
         ("task-view-pin-1.0-1500-900", {"scale": 1.0, "width": 1500, "height": 900}),
@@ -2667,6 +2709,48 @@ def self_test() -> bool:
         " fallback alone still misparses (documents the seam)",
         grade_for(clip1836, "task-view-pin-1.5-500", 1000 / 1.5) == "fix-now"
         and grade_for(clip1836, "task-view-pin-1.5-500") == "accept-as-legacy",
+    )
+
+    # #1837 (run-level): the width fixture-noise re-grade's height twin.
+    # The same severing real-clip grades fix-now at a reachable
+    # design-logical height and accept-as-legacy inside a sub-minimum
+    # one (height/scale < 400, app-window min-height 400px × base-scale).
+    # The cell name carries no trailing `-<scale>-<width>` pair, so the
+    # name parse returns None and the manifest axes are the ONLY
+    # deciding input — the pin proves the height guard decides.
+    for height, expected in ((900, "fix-now"), (300, "accept-as-legacy")):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            _geometry_fixture(
+                tmp,
+                "height-pin",
+                1.0,
+                [],
+                canvas=panel,
+                axes={"scale": 1.0, "width": 1000, "height": height},
+            )
+            out = tmp / "findings.toml"
+            run(tmp, out, geometry=False)
+            parsed = tomllib.loads(out.read_text())
+            c1 = [f for f in parsed["finding"] if f["invariant"] == "C1"]
+            check(
+                f"#1837 height guard (run-level): height {height} → {expected}"
+                " (manifest axes decide; the name parse cannot)",
+                len(c1) == 1
+                and c1[0]["classification"] == "real-clip"
+                and c1[0]["grade"] == expected,
+            )
+
+    # #1837 (unit, the seam itself): with the manifest-derived width
+    # reachable, the height input flips the grade; without it (None) the
+    # width-reachable clip still grades fix-now — the height axis has no
+    # name-parse fallback, only the manifest forward (documents the seam).
+    clip1837 = {"invariant": "C1", "classification": "real-clip", "extent": 61}
+    check(
+        "#1837 grade_for seam: manifest-derived height → accept-as-legacy,"
+        " height None keeps the width-reachable clip fix-now (documents the seam)",
+        grade_for(clip1837, "height-pin", 1000.0, 300.0) == "accept-as-legacy"
+        and grade_for(clip1837, "height-pin", 1000.0) == "fix-now",
     )
 
     # (e) sub-severing real clip → real-clip graded fix-later (the

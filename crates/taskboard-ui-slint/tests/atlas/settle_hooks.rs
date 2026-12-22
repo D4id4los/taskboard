@@ -41,6 +41,10 @@ pub const SETTLE_HOOKS: &[(&str, SettleHook)] = &[
     ("capture_board_cells", SettleHook::Trivial),
     ("capture_today_cells", SettleHook::TodayFacts),
     ("capture_task_view_cells", SettleHook::Trivial),
+    // The task-view mid-scale short cell (#1837): the one-cell job
+    // rides the shared task-view walk — no extent-report pipeline;
+    // trivial settle.
+    ("capture_task_view_mid_short_cell", SettleHook::Trivial),
     ("capture_status_panel_cell", SettleHook::Trivial),
     ("capture_export_dialog_cell", SettleHook::Trivial),
     ("capture_habit_history_cell", SettleHook::Trivial),
