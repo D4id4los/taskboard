@@ -1702,6 +1702,18 @@ export component AppWindow inherits Window {
             commit-requested() => root.track-form-commit-requested();
             }
         }
+        // The inventory's re-push (#2074, the host-walk-stops note's
+        // Option 1): the host arms at mount only and a fresh
+        // conditional instantiation's init edge does not take
+        // reliably, so the declared `walk-stops` crosses on the
+        // panel's realized height — the mount cascade's post-mount
+        // edge (the panel-scope's own height-grab idiom), every
+        // form↔list flip and every rows change (delete/commit).
+        property <length> watch-panel-walk: track-entries-host.panel-height;
+        changed watch-panel-walk => {
+            MaskWalkFacts.extent = track-entries-host.walk-stops;
+            MaskWalkFacts.cursor = 0;
+        }
         // The grid child, task-detail face (M4's window-level host
         // mount retired): the no-underlay child panel, the same
         // anchor facts the composition's field-rect mirrors publish.
@@ -1715,6 +1727,11 @@ export component AppWindow inherits Window {
             viewport-floor: status.y;
             panel-preferred-width: Theme.panel-width-slim;
             DatePicker {
+                // The closed panel's grid stays out of the walk
+                // (#2074): the calendar child is always instantiated
+                // under its `ChildOverlayPanel`, so the liveness knob
+                // rides the child's own open bit.
+                walk-live: root.track-form-grid-open;
                 // The nested-child no-underlay law (the B2a fact): a
                 // press on the grid's own dead space falls through to
                 // the parent's layers (closing ONLY the grid) instead
@@ -1846,6 +1863,14 @@ export component AppWindow inherits Window {
                 commit-requested() => root.track-form-commit-requested();
             }
         }
+        // The inventory's re-push (#2074): the detail face's twin over
+        // `track-entries-modal-host` — the same realized-height edge,
+        // declared after the host so the id reference is backward.
+        property <length> watch-panel-walk: track-entries-modal-host.panel-height;
+        changed watch-panel-walk => {
+            MaskWalkFacts.extent = track-entries-modal-host.walk-stops;
+            MaskWalkFacts.cursor = 0;
+        }
         // The grid child, centered-modal face (the twin mount's gate
         // is complementary per view; the child's own gate is
         // view-blind).
@@ -1859,6 +1884,9 @@ export component AppWindow inherits Window {
             viewport-floor: status.y;
             panel-preferred-width: Theme.panel-width-slim;
             DatePicker {
+                // The closed panel's grid stays out of the walk
+                // (#2074): the detail face's twin binding.
+                walk-live: root.track-form-grid-open;
                 grid-focus-on-click: false;
                 show-time: false;
                 caption: "";

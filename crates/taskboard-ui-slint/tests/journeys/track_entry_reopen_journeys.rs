@@ -6,7 +6,7 @@
 //! typed commands that reached the fake-engine boundary; the row model's
 //! typed affordance bits are the display oracle, never label text.
 
-use crate::journeys_support::{click_field_centre, keyboard};
+use crate::journeys_support::{click_field_centre, keyboard, mask_facts, step_tab};
 use crate::support;
 
 use std::sync::{Arc, Mutex};
@@ -15,6 +15,7 @@ use support::driver::JourneyDriver as _;
 use support::fixture;
 use support::harness::Harness;
 
+use slint::ComponentHandle as _;
 use slint::Model as _;
 use taskboard_domain::{AppState, StateCommand};
 use taskboard_ui_slint::UiSettings;
@@ -518,6 +519,146 @@ fn us1_s1_track_form_ladder_close_rebaselines_the_census() {
                 keyboard(harness).get_menu_open(),
                 "the menu chord resolves right after the ladder step"
             );
+        },
+    );
+}
+
+// -- #2074/#2075: the walk inventory's mask legs -----------------------
+// The overlay's stop inventory (#1259) is `rows + 1` on the list face
+// and the degenerate clamp on the form face; a walk landing grabs a
+// painted stop only. The legs' oracles are the facts triple, the
+// stops' accessible labels (FocusScopes read fine, #1846 — the form's
+// text fields read `None`) and the grid focus bit; the census counts
+// stay the field surfaces' oracle (chunk A's legs above).
+
+/// US-1/S1 (#2074): the open overlay declares the `rows + 1` inventory
+/// (#1259 — the seeded row plus the footer's add affordance). The
+/// facts triple is the typed oracle; the mount cascade's edges have
+/// settled before the read (the height-edge re-push is the inventory's
+/// write, not the closed grid child's init).
+#[test]
+fn us1_s1_the_entries_overlay_declares_rows_plus_one_walk_stops() {
+    reopen_journey(
+        |state, task| {
+            let start = fixture::PINNED_NOW - chrono::TimeDelta::try_hours(3).expect("3 h");
+            let _closed = add_closed_entry(
+                state,
+                task,
+                "task-0",
+                start,
+                start + chrono::TimeDelta::try_hours(1).expect("1 h"),
+            );
+        },
+        |harness, _task| {
+            harness.driver.advance_time(0);
+            harness.driver.advance_time(0);
+            let (armed, extent, cursor) = mask_facts(harness);
+            assert!(armed, "precondition: the overlay's mask is armed");
+            assert_eq!(
+                extent, 2,
+                "the declared inventory: the one seeded row + the add affordance"
+            );
+            assert_eq!(cursor, 0, "the mount seeds the cursor on stop 0");
+        },
+    );
+}
+
+/// US-1/S2 (#2074): the list walk carries the live inventory — the
+/// affordance stop (`rows.length`) is reachable and its activation
+/// opens the entry form. From the mount posture (the panel scope holds
+/// the walk root, cursor seeded 0, extent 2) the adapter's clamp
+/// arithmetic (`mask_walk_next`, the one-statement law) advances to
+/// stop 1 first: hop 1 reaches the affordance, hop 2 wraps onto the
+/// row, hop 3 returns to the affordance. Under the defect (extent 1)
+/// the degenerate clamp pins every hop on row 0 and the affordance is
+/// unreachable.
+#[test]
+fn us1_s2_the_list_walk_reaches_the_add_affordance() {
+    reopen_journey(
+        |state, task| {
+            let start = fixture::PINNED_NOW - chrono::TimeDelta::try_hours(3).expect("3 h");
+            let _closed = add_closed_entry(
+                state,
+                task,
+                "task-0",
+                start,
+                start + chrono::TimeDelta::try_hours(1).expect("1 h"),
+            );
+        },
+        |harness, _task| {
+            step_tab(harness);
+            assert_eq!(
+                harness.driver.focused_label().as_deref(),
+                Some("Add time entry"),
+                "the walk reached the add affordance stop"
+            );
+            step_tab(harness);
+            assert_ne!(
+                harness.driver.focused_label().as_deref(),
+                Some("Add time entry"),
+                "the walk wrapped onto the row stop"
+            );
+            step_tab(harness);
+            assert_eq!(
+                harness.driver.focused_label().as_deref(),
+                Some("Add time entry"),
+                "the walk returned to the add affordance"
+            );
+            harness.stroke(parse("Return").expect("Return parses"));
+            harness.driver.advance_time(0);
+            assert!(
+                harness.handle.window().get_track_form_open(),
+                "the affordance's activation opened the entry form"
+            );
+        },
+    );
+}
+
+/// US-1/S2 (#2074's guard, the stays-GREEN twin): the form face keeps
+/// the degenerate clamp — `extent` 1 (the form surface's fields own
+/// the walk; the list stops are unmounted there) with the cursor
+/// seeded on 0 — and every walk step's landing stays pinned on stop 0
+/// (the adapter's degenerate clamp, `mask_walk_next`).
+#[test]
+fn us1_s2_the_form_face_keeps_the_degenerate_clamp() {
+    reopen_journey(
+        |state, task| {
+            let start = fixture::PINNED_NOW - chrono::TimeDelta::try_hours(3).expect("3 h");
+            let _closed = add_closed_entry(
+                state,
+                task,
+                "task-0",
+                start,
+                start + chrono::TimeDelta::try_hours(1).expect("1 h"),
+            );
+        },
+        |harness, _task| {
+            harness.handle.window().invoke_track_form_add_requested();
+            harness.driver.advance_time(0);
+            harness.driver.advance_time(0);
+            assert!(
+                harness.handle.window().get_track_form_open(),
+                "precondition: the form face holds"
+            );
+            let (armed, extent, cursor) = mask_facts(harness);
+            assert!(armed, "precondition: the form face's mask stays armed");
+            assert_eq!(
+                (extent, cursor),
+                (1, 0),
+                "the form face keeps the degenerate clamp"
+            );
+            for step in 1..=3 {
+                step_tab(harness);
+                let focus_index = harness
+                    .handle
+                    .window()
+                    .global::<taskboard_ui_slint::MaskWalkFacts>()
+                    .get_focus_index();
+                assert_eq!(
+                    focus_index, 0,
+                    "step {step}: the clamp pinned the landing on stop 0"
+                );
+            }
         },
     );
 }
