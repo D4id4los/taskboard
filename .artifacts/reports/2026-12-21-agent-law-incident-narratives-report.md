@@ -210,7 +210,7 @@ a local run — the same three commands with no
     15–47G of disk per merge
 ```
 
-### 3.4 The #906/#931 history note (AG4)
+### 3.4 The #906/#931 history note behind the memory-gate routing law (AG4)
 
 Origin: `AGENTS.md:522-523` at `18e15a0a2` (the parenthetical after
 the routing-everything safety law, which stays inline verbatim).
@@ -220,7 +220,7 @@ the routing-everything safety law, which stays inline verbatim).
 predates this; this closes its escape hatch.)
 ```
 
-### 3.5 The #1043 recurrence story (AG5)
+### 3.5 The #1043 recurrence story behind the mutants-gate sanctioned spelling (AG5)
 
 Origin: `AGENTS.md:526-528` at `18e15a0a2` (inside the mutants-gate
 sanctioned-spelling sentence's parenthetical; the sanctioned-spelling
