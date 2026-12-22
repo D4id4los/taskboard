@@ -61,8 +61,11 @@ One commit at the end of stage 2:
   mirror (`sync.rs:98-100`, `set_capture_open` from the flow).
 - **No mask**: `FlowTag::Capture` falls into `scope_head()`'s
   `_ => &[]` arm (`src/surfaces.rs:536-537`); no `KeymapShell` boolean
-  exists for it (`src/keyscope.rs:35-140` — the booleans end at
-  `series_pause`); no `masks()` entry (`src/keymap/presets.rs:115-192`).
+  exists for it (the booleans live in `src/shell.rs` — the struct's
+  home — ending at `series_pause`; stage-3 measured 2026-12-22: this
+  bullet's `src/keyscope.rs:35-140` citation was wrong, that range is
+  `ScopeInputs`/the fallback-arm region); no `masks()` entry
+  (`src/keymap/presets.rs:115-192`).
 
 ### 2.2 The leak faces (measured)
 
@@ -74,15 +77,15 @@ One commit at the end of stage 2:
   Ctrl+, (`:588`), `AppHelp` F1 (`:597`), `CaptureQuick` itself
   Ctrl+Shift+k (`:598`), the view flips Ctrl+Shift+t/v (`:617/:623`).
   The menu opens STACKED over the armed dialog.
-- **The raw-Tab D20 flip**: the insert chain binds no Tab, so a raw Tab
-  traverses natively; when focus leaves the field, the D20 pull flips
-  the mode to Normal and the chain becomes `[Today, ViNormal, Global]`
-  (`keyscope.rs:421-427`), where bare rows resolve beneath the open
-  dialog: `TaskComplete` Space (`presets.rs:732`, the ViNormal twin
-  `:1959`) completes the walk-focused task; `HabitEdit` Return
-  (`:312`) opens the habit editor beneath — the exact faces the timer
-  plan §2.1-2.2 measured for the setter, and the issue records for
-  capture.
+- **The raw-Tab leak** (stage-3 measured correction 2026-12-22 — the
+  D20 face below was the SETTER's; capture's is the focus walk): the
+  insert chain binds no Tab, so a raw Tab traverses natively; the D20
+  disengage pull is flowless-only, so it never fires under the
+  flow-backed capture dialog and the beneath KEYMAP verbs cannot
+  resolve beneath it. The measured face: the raw Tabs walk focus OUT
+  of the dialog into the key root and the view beneath (the #668
+  record), and the next bare stroke reaches that surface — the
+  measured RED: the bare Space closed the armed dialog.
 - **Escape today**: `ViInsert` binds raw Escape to `ModeNormal` in all
   three presets (`presets.rs:1058` Standard, `:1768` Emacs, `:2076`
   Vi); `ModeNormal`'s funnel settles the top flow by rule and
@@ -177,9 +180,12 @@ with NO row change (§7).
      what the census row demands ("armed by the DECLARED
      `Flow::Capture` head") and it serves every real state through the
      chain walk (`keyscope.rs:283-292`).
-   - c. `src/keyscope.rs`: `KeymapShell.capture_dialog: bool` (after
-     `series_pause`, `:112-119`, the mirror-spelling doc) + the
-     boolean FALLBACK arm in `scope_stack` — placed in the
+   - c. `KeymapShell.capture_dialog: bool` in `src/shell.rs` (the
+     struct's home — stage-3 measured 2026-12-22: this item cited
+     `src/keyscope.rs`, but its `:112-119` range is shell.rs's
+     `series_pause` field; the field lands after `series_pause`, the
+     mirror-spelling doc) + the boolean FALLBACK arm in
+     `scope_stack` — placed in the
      flow-mirrored group's tail (after the `review_walk` arm at
      `:310-314`, before `notification_surface` at `:315`), returning
      `crate::surfaces::FlowTag::Capture.scope_head().to_vec()`. It is
@@ -269,12 +275,22 @@ each RED is the ruled posture failing, not a weakening: the pinned
   field), press bare `Space`; assert NO engine command drained and the
   dialog still holds. RED today: the D20 pull flips to Normal and
   `TaskComplete` completes the walk-focused task beneath (`:732`).
+  (Stage-3 measured 2026-12-22: the RED mechanism is §2.2's corrected
+  focus-walk face, not a D20 flip — the walk leaked out of the dialog
+  and the next bare stroke reached the beneath surface, closing the
+  armed dialog; the landed legs pin the walk containment per hop plus
+  the beneath-outcome asserts.)
 - R3 `us4_s2_bare_return_after_a_raw_tab_over_the_armed_capture_never_opens_the_beneath_editor`
   — same fixture, bare `Return` instead of Space; assert no
   habit-editor open beneath (the view does not flip; no editor
   command/effect drained) and the dialog still holds. RED today:
   `HabitEdit` Return (`:312`) opens the editor beneath (the timer
-  plan's DIAG2111R face).
+  plan's DIAG2111R face). (Stage-3 measured 2026-12-22: same §2.2
+  correction — beneath verbs cannot resolve beneath capture; the
+  landed leg pins the walk containment and, on the mask-walk field
+  landing, the dialog's own accept taking the Return — the empty
+  draft never reaches the commit, the pause twin's shape; the
+  beneath editor never opens and the view never flips.)
 - R4 unit pins (`--lib`, keyscope tests): `capture_dialog_arms_its_masking_scope_head`
   (boolean form: `KeymapShell { capture_dialog: true, view:
   Some(ContextId::Today), ..default }` → `[CaptureDialog, ViInsert,
@@ -344,6 +360,9 @@ quote each RED):
   the proof the row is load-bearing).
 - B5 remove the mirror pull (`sync_view_context`) → the boolean-form
   pin R4a RED (the synthetic-state fallback starves).
+  (Stage-3 measured 2026-12-22: NO RED exists at that layer — the pin
+  sets the boolean directly and real states arm through the chain walk
+  byte-equal; the pull stays as defense-in-depth.)
 
 **Docs**: `docs/widget_interactions.org` — the capture rows' posture
 notes follow the chunk-2/3 pattern (the settle-table rows at `:674-675`
@@ -373,7 +392,9 @@ Keep-green (named so stage 3 verifies them as no-regression claims):
   observable behaviour is unchanged (the mask walk grab visits the same
   2 stops, mirrored); it stays GREEN both without (native traversal)
   and with the arm, and is NOT a bite proof for B3 (the beneath-verb
-  journeys R2/R3 are).
+  journeys R2/R3 are). (Stage-3 measured 2026-12-22: the test has been
+  `#[ignore]`d since #563e9df6d, 2026-11-06, citing #668 — it stays
+  ignored, untouched; backlog #2239.)
 - `focus_restore_and_board_interaction_journeys.rs:203-209` — the
   Escape-discard focus-origin journey stays GREEN via the head row.
 - `batch3a1_pickers_create_schedule_journeys.rs` US-51 capture journeys
