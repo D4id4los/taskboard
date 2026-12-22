@@ -226,6 +226,23 @@ suite proves *this application's* presentation layer.
   is deterministic by construction); perceptual-hash tolerance with
   a renderer-presence assertion ahead of any comparison. Golden
   regeneration is an explicit, reviewed step — never CI-blessed.
+- *Journey golden regeneration (#2182).* The tier is PNG-only and its
+  manifest carries no clock-derived bytes, so re-recording is safe and
+  surgical — unchanged cells re-encode byte-identically (the encoder
+  contract). Two documented spellings, both expected to FAIL at the
+  regen marker (a regen run can never pass; the PR's PNG diff is the
+  review artefact): a single surface re-records through the targeted
+  per-test run — =TASKBOARD_REGEN_GOLDENS=1= with the capture test's
+  name as the filter (=cargo nextest run -p taskboard-ui-slint --test
+  journey_suites <capture-test>=, through the memory gate); the
+  whole-corpus re-encode commit (encoder-graph drift, the drift law on
+  =support::golden_compare::encode_png=) runs the full binary WITH
+  =--no-fail-fast=. Nextest's default stops scheduling new tests after
+  the first marker failure and strands every capture test after it, so
+  the flagless whole-binary spelling never completes in one run
+  (#2182); any regen expected to reach more than one capture test
+  carries the flag. An unfiltered compare-only run (no env var)
+  verifies the corpus green afterwards.
 - *Tier 4 — Harness smoke.* The dev-gated =slint/mcp= feature gets a
   CI job that boots headless-with-renderer, captures one screenshot,
   and asserts it is non-empty and changes after interaction; the

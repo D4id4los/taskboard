@@ -36,14 +36,26 @@
 //! # Regeneration — an explicit, reviewed step
 //!
 //! `TASKBOARD_REGEN_GOLDENS=1 cargo nextest run -p taskboard-ui-slint
-//! --test journey_suites` rewrites the PNGs and *fails* the run
-//! afterwards, so a regen run can never be mistaken for a pass. CI
-//! never sets the variable: it compares only. The PR's PNG diff **is**
-//! the review artefact (GitHub renders the images). Each regen also
-//! upserts the golden's `tests/goldens/manifest.toml` entry (`support
-//! ::golden_manifest`, wave plan §4): the checked-in manifest is
-//! harness-generated, and the `the_manifest_bijects_with_the_golden_
-//! corpus` test verifies it against the committed file set.
+//! --test journey_suites --no-fail-fast` rewrites the PNGs and *fails*
+//! the run afterwards, so a regen run can never be mistaken for a
+//! pass. A single surface re-records through the targeted per-test
+//! spelling instead — the same env var with the capture test's name
+//! as the filter — which reaches exactly one marker. The
+//! `--no-fail-fast` flag is required on any run expected to reach
+//! more than one capture test: nextest's default stops scheduling new
+//! tests after the first marker failure, stranding every capture test
+//! that sorts after it (#2182; first measured in the 2026-12-20
+//! golden-coverage batch plan's stage-3 record). The tier is
+//! PNG-only: unchanged cells re-encode byte-identically (the encoder
+//! contract on `support::golden_compare::encode_png`) and the
+//! manifest carries no clock-derived bytes, so a re-recording run
+//! never churns neighbours' files. CI never sets the variable: it
+//! compares only. The PR's PNG diff **is** the review artefact
+//! (GitHub renders the images). Each regen also upserts the golden's
+//! `tests/goldens/manifest.toml` entry (`support::golden_manifest`,
+//! wave plan §4): the checked-in manifest is harness-generated, and
+//! the `the_manifest_bijects_with_the_golden_corpus` test verifies it
+//! against the committed file set.
 
 use crate::support;
 
@@ -233,8 +245,8 @@ fn the_committed_corpus_reencodes_byte_identical() {
                 reencoded,
                 bytes,
                 "{} re-encodes to different bytes — the encoder graph \
-                 moved; run a whole-corpus regen (TASKBOARD_REGEN_GOLDENS=1) \
-                 in its own commit",
+                 moved; run a whole-corpus regen (TASKBOARD_REGEN_GOLDENS=1 \
+                 --no-fail-fast) in its own commit",
                 path.display()
             );
             checked += 1;
