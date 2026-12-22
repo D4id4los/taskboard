@@ -1109,6 +1109,64 @@ The six steps a new dialog site performs:
    per-widget mask ritual.
 6. Declare the button model (empty for button-less dialogs).
 
+* The panel-owned walk idiom (masked compositions with scope-local stops)
+
+The checklist above is the HOST-owned walk: the host declares
+=walk-stops= and the composition keeps only its own focus grab. A
+masked composition whose walk stops live inside the panel (a popover
+with scope-local controls) inverts that half — step 5's "delete any
+per-widget mask ritual" does not reach it, because there the ritual
+IS the idiom, structured. Slint 1.18.1 has no seam to host the idiom
+once (law 4), so it is hand-replicated per panel by design; every
+copy is registered and structurally enforced by
+=tests/inventory/mask_walk_idiom_census.rs=. The constraints:
+
+1. *The extent law lives on the panel and nowhere else* (#854). A
+   masked panel with scope-local stops declares =out property <int>
+   watch-extent= computed from its own state; the host mount binds
+   =walk-stops: <panel>.watch-extent=; the panel seeds
+   =MaskWalkFacts.extent= (and cursor 0) in =init= and re-publishes
+   on =changed watch-extent=. Never a host-side literal where the
+   panel owns the stops — a stale literal amputates or overgrants the
+   walk.
+2. *The consumption edge is armed-gated and map-dispatched.* The
+   panel holds =property <int> watch-mask-nonce: MaskWalkFacts.nonce;=
+   and a =changed watch-mask-nonce= handler gated on
+   =MaskWalkFacts.armed=, dispatching
+   =root.grab-mask-control(MaskWalkFacts.focus-index)=. Never a
+   blanket panel-scope re-grab (the degenerate clamp lands every
+   walked Tab on the scope and makes the commit stop unreachable —
+   the #2090 setter fix); never ungated (an unarmed nonce edge steals
+   focus).
+3. *Every walk stop publishes its own cursor* — in-element =changed
+   focused= or a derived watch proxy writing the =MaskWalkFacts.cursor=
+   its focus gain means — so the walk arithmetic reads the control
+   holding focus whatever moved it (a walk grab, a pointer, the mount
+   grab). A stop without a push desyncs the walk's wrap point.
+4. *The language limit is the drift guard.* Slint 1.18.1 cannot host
+   the consumption edge once — no =changed= edge over another
+   component's local property from a =global=, and the grab map needs
+   the panel's own scope-local ids. The idiom is hand-replicated per
+   panel BY DESIGN, and every copy MUST be registered in
+   =tests/inventory/mask_walk_idiom_census.rs= (=MASK_WALK_PANELS=,
+   the idiom's registry) — under either spelling it takes: a
+   =function grab-mask-control= definition, or the inline-map shape
+   (a component declaring its own =out property <int> watch-extent=
+   while carrying a =changed watch-mask-nonce= edge, with the stop
+   map spelled inline). The census reddens on an unregistered copy —
+   judged per component, so a sibling popover in an
+   already-registered file registers too.
+
+Not the idiom (each with its own pins, deliberately outside the
+census): the generic host clamp (=AnchoredOverlayHost= /
+=ModalDialogHost= — step 5 applies as written there); the board
+colour strip's inline map (host-declared =walk-stops: 5=, no
+panel-owned extent, no grab-map function); the single-stop
+fixed-grab family (date-picker, recur-editor, focus-overlay, capture
+overlay, search palette, due editor); the track-entries row edges.
+None of these declares a component-owned =watch-extent=, so neither
+registration trigger trips on them.
+
 * Testing
 
 The G-catalogue (round-9 W1 plan §5) is the pattern inventory, now

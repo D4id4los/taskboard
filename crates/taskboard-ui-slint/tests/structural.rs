@@ -32,6 +32,8 @@ mod icon_mapping;
 mod inventory_common;
 #[path = "inventory/keymap_snapshots.rs"]
 mod keymap_snapshots;
+#[path = "inventory/mask_walk_idiom_census.rs"]
+mod mask_walk_idiom_census;
 #[path = "inventory/menu_key_scope_inventory.rs"]
 mod menu_key_scope_inventory;
 #[path = "inventory/overlay_host_stacking_inventory.rs"]
