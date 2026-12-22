@@ -153,6 +153,13 @@ impl Preset {
             // keys ride the pre-resolver arms and the focused stops'
             // raw-key halves.
             ContextId::SeriesPause,
+            // The capture dialog (#2157, operator ruling 2026-12-21
+            // — the fielded-popover type rule's fourth member): a
+            // total mask like `HabitQuota` — while the dialog holds,
+            // no key reaches the surface beneath it; the dialog's
+            // own keys ride the monopoly, the walk pair, and the
+            // focused stops' raw-key halves.
+            ContextId::CaptureDialog,
             // The full habit editor (#1780): a total mask like
             // `HabitHistory` — while the variant mounts as the
             // TaskDetail root, the editor's own dismiss binding heads
@@ -497,6 +504,13 @@ const MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] = &[
     // #1742: `ContextId::RecurEditor` masks `ViInsert`/`Global`, so raw
     // Escape must be bound directly in the head context.
     (ActionId::ModeNormal, ContextId::RecurEditor, &["Escape"]),
+    // #2157: `ContextId::CaptureDialog` masks `ViInsert`/`Global` while
+    // the capture dialog holds — the head row re-binds the EXISTING
+    // discard route (`ModeNormal` → the funnel's `close_capture`)
+    // inside the mask; without it the masked dialog would be
+    // inescapable by keyboard (the reachability inventory enforces
+    // the row — its HARNESS_EXEMPTIONS ledger is empty).
+    (ActionId::ModeNormal, ContextId::CaptureDialog, &["Escape"]),
     // #1743: `ContextId::HabitHistory` masks underlying views while the
     // habit history dialog is mounted.
     (ActionId::MenuDismiss, ContextId::HabitHistory, &["Escape"]),

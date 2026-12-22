@@ -117,6 +117,18 @@ pub struct KeymapShell {
     /// and the zero-row head masks every stroke the editor's own
     /// arms/stops do not claim while the editor holds.
     pub series_pause: bool,
+    /// The capture dialog is open (#2157, operator ruling 2026-12-21
+    /// — the #2154 fielded-popover type rule's fourth member): the
+    /// chain-wide flow mirror (`chain_has_flow`, the palette
+    /// precedent — a child level on the chain top must not unmask the
+    /// dialog) so the scope stack flips to
+    /// `[CaptureDialog, ViInsert, Global]` and the zero-row head
+    /// masks every stroke the dialog's own grammar does not claim
+    /// while the dialog holds. The fallback arm (the flow-mirrored
+    /// group's twin) serves the legacy synthetic states the chain
+    /// facts don't describe; every real state rides the DECLARED
+    /// `FlowTag::Capture` head through the chain walk.
+    pub capture_dialog: bool,
     /// The full habit editor is mounted (#1780): mirrors
     /// `view == TaskDetail && subject_habit().is_some()` so the scope
     /// stack flips to `[HabitEditor, ViInsert, Global]` and the editor's

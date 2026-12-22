@@ -1788,6 +1788,12 @@ mod tests {
                     // `TimerSetter` — while the editor holds, no key
                     // reaches the detail beneath it.
                     ContextId::SeriesPause,
+                    // The capture dialog (#2157, operator ruling
+                    // 2026-12-21 — the fielded-popover type rule's
+                    // fourth member): the flow-backed member — while
+                    // the dialog holds, no key reaches the surface
+                    // beneath it.
+                    ContextId::CaptureDialog,
                     // The full habit editor (#1780): non-flow modal
                     // masking like `HabitHistory` / `HabitQuota`.
                     ContextId::HabitEditor,

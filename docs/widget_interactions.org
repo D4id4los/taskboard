@@ -629,7 +629,11 @@ commit routes AT THE MOUNT. The landed spellings:
   shared with =CaptureOverlay='s Return commit, so capture-host's
   edit-kind =accepted=/=dismissed= and the #1823 dead space resolve
   the dropdown first (=DropdownFacts.open = false=) before the
-  accept/dismiss seams.
+  accept/dismiss seams. On the keyboard half the dialog takes the
+  keyboard over while it holds (#2157 — the #2154 type rule's
+  fourth member): the =CaptureDialog= total mask truncates the
+  chain, the bare Tab pair is the dialog's own 2-stop mask walk,
+  and Escape dismisses through the shared modal-dismiss row.
 - Menu fly-out (P5): the one deliberate perceivable delta (pinned by
   =us5_s1_menu_root_deadspace_level_back=) — =menu-host= carries
   =child-open: KeyboardState.menu-active-group >= 0 &&
@@ -671,8 +675,8 @@ landed):
 | Timer-setter (=on_timers_setter_opened=) | =src/adapter/seams/timer.rs= | habit-quota + habit-pause |
 | Habit-quota (the =(Flow::None, UiEffect::HabitQuotaEdit)= arm) | =src/adapter/interpret.rs= | timer-setter + habit-pause |
 | Habit-pause (the =(_, UiEffect::HabitPauseOpen)= arm + the =on_habits_pause_asked= seam) | =src/adapter/interpret.rs=, =src/adapter/seams/habit.rs= | timer-setter + habit-quota |
-| Command palette, export dialog, and the flow chords (capture, focus overlay, review walk) — B3b | the =OpenPalette= / =ExportDialogOpen= / =BeginCapture= / =ToggleFocusMode= / =OpenReviewWalk= arms in =src/adapter/interpret.rs= | the three popovers (the SETTER's chord face is masked too (#2111 option B) — its remaining settle rows are the direct dispatch_action routes' cross-close; the quota, the pause editor (#2150) and the series pause (#2154) arms are defensive — their own total masks already block every chord; the #2154 re-pin: the pause editor's five chord-route rows read ExclusiveByMask) |
-| Habit history (=open_habit_history_from_subject= — the =(Flow::None, UiEffect::HabitHistoryOpen)= arm and the =on_habit_editor_history_clicked= seam; Decision 28, #1990; the palette's id-exact habit commit =settle_palette_target= at the =apply_palette_invoke= funnel, the =(Flow::Palette, UiEffect::ShowTask)= arm, and the =on_palette_row_activated= seam; #2006) | =src/adapter/effects.rs= | the three popovers (the export dialog's shape: the SETTER's chord face is masked too (#2111) — the settle arm remains its direct-route cross-close; the quota, the pause editor (#2150) and the series pause (#2154) arms are defensive — their own total masks already block every chord) |
+| Command palette, export dialog, and the flow chords (capture, focus overlay, review walk) — B3b | the =OpenPalette= / =ExportDialogOpen= / =BeginCapture= / =ToggleFocusMode= / =OpenReviewWalk= arms in =src/adapter/interpret.rs= | the three popovers (the SETTER's chord face is masked too (#2111 option B) — its remaining settle rows are the direct dispatch_action routes' cross-close; the quota, the pause editor (#2150) and the series pause (#2154) arms are defensive — their own total masks already block every chord; the #2154 re-pin: the pause editor's five chord-route rows read ExclusiveByMask; since #2157 the capture dialog's own =CaptureDialog= total mask blocks its chord face the same way — the =BeginCapture= arm settles the three popovers and its =ExclusiveByMask= rows pin the reverse face) |
+| Habit history (=open_habit_history_from_subject= — the =(Flow::None, UiEffect::HabitHistoryOpen)= arm and the =on_habit_editor_history_clicked= seam; Decision 28, #1990; the palette's id-exact habit commit =settle_palette_target= at the =apply_palette_invoke= funnel, the =(Flow::Palette, UiEffect::ShowTask)= arm, and the =on_palette_row_activated= seam; #2006) | =src/adapter/effects.rs= | the three popovers (the export dialog's shape: the SETTER's chord face is masked too (#2111) — the settle arm remains its direct-route cross-close; the quota, the pause editor (#2150) and the series pause (#2154) arms are defensive — their own total masks already block every chord; the capture dialog's (#2157) is defensive the same way) |
 
 Pointer-grammar note: the twins' DIRECT openers are pointer clicks
 outside the other popover's panel, so the first underlay eats the
@@ -719,6 +723,10 @@ groups):
 12. =capture-unit= — capture (edit kind; M)
     - the capture target-board dropdown (C; the P4 child, excluded
       from =dropdown-host=)
+    - the keyboard half is the =CaptureDialog= total mask (#2157):
+      the dialog's 2-stop walk ladder is the mask walk, Escape
+      dismisses through the shared modal-dismiss row, and no chord
+      resolves over the armed dialog
 13. recur editor (edit kind), export, palette, habit history, review
     walk, walk abort confirm, concentration, cascade confirm — all
     modals

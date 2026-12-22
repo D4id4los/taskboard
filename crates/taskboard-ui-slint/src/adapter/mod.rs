@@ -1790,6 +1790,11 @@ impl crate::UiHandle {
                 // twin): a non-routable mask context — the editor is
                 // presentation state; no view derive rides it.
                 | ContextId::SeriesPause
+                // The capture dialog's mask (#2157, the fielded-
+                // popover type rule's fourth member): a non-routable
+                // mask context like `SeriesPause` — the dialog's mount
+                // is the flow's contract; no view derive rides it.
+                | ContextId::CaptureDialog
                 | ContextId::HabitEditor
                 | ContextId::BoardColorPick
                 | ContextId::UndoPicker
