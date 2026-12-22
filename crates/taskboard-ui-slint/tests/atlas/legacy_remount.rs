@@ -44,6 +44,7 @@
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
+use slint::ComponentHandle as _;
 use taskboard_ui_slint::UiHandle;
 use taskboard_ui_slint::View;
 use taskboard_ui_slint::actions::ActionId;
@@ -64,6 +65,7 @@ const REVIEW_WALK_STATE: &str = "review walk overlay; guidance + inbox stage row
 const ACTION_MENU_STATE: &str = "action menu; root panel + invoked group page";
 const SEARCH_PALETTE_STATE: &str = "search palette open; typed query with roster hits";
 const SETTINGS_STATE: &str = "settings view; the roam rows' divergence furniture + the banner; connection cards + board roster rows";
+const SETTINGS_ENABLED_STATE: &str = "settings view; the rest posture — no op in flight, a valid sign-in draft; connection cards + board roster rows with enabled actions";
 const ALARM_WINDOW_STATE: &str = "alarm window; awaiting rows with elapsed phrases";
 const ALARM_TASK_RULE_STATE: &str = "alarm window; mixed roster: one task-anchored rule row + one alarm-anchored row (Decision 26.5)";
 
@@ -137,6 +139,23 @@ pub(super) const SETTINGS_CELLS: &[Cell] = remount_cells![
     ("settings-1.0-1000", 1000, 900, SETTINGS_STATE),
     ("settings-1.0-1500", 1500, 900, SETTINGS_STATE),
 ];
+
+/// settings enabled (Decision 53 option a, #2032) — the rest posture
+/// at ONE cell: the committed settings furniture with no op in flight
+/// and a valid sign-in draft, so every normal `TextButton` renders
+/// ENABLED (bordered, primary ink — the always-on rest border law the
+/// committed corpus otherwise pins on no settings frame).
+///
+/// Deliberately a ONE-CELL capture job, not a row in
+/// [`SETTINGS_CELLS`] (the chunk-A #1961 pattern, the plan §1.1
+/// regen-date law): this job's only regen filter touches exactly the
+/// new cell's files, never the three committed settings sidecars.
+pub(super) const SETTINGS_ENABLED_CELLS: &[Cell] = remount_cells![(
+    "settings-enabled-1.0-1000",
+    1000,
+    900,
+    SETTINGS_ENABLED_STATE
+)];
 
 /// alarm-window — the second window at its three committed stems: the
 /// content-sized default (351×64) and the two widened breakpoints.
@@ -272,10 +291,55 @@ fn the_settings_remount_cells_hold() {
     common::run_capture_job(capture_settings_cells);
 }
 
+/// The settings rest posture's cell holds (Decision 53, #2032: the
+/// enabled normal `TextButton`s — the enabled-buttons golden).
+#[test]
+fn the_settings_enabled_atlas_cell_holds() {
+    common::run_capture_job(capture_settings_enabled_cell);
+}
+
 /// The alarm-window remount cells hold.
 #[test]
 fn the_alarm_window_remount_cells_hold() {
     common::run_capture_job(capture_alarm_window_cells);
+}
+
+/// The two settings jobs' shared mount (the chunk-3 D-2 law — ONE
+/// definition, extracted as the second consumer landed instead of
+/// after the `SonarCloud` duplication gate flagged the verbatim copy):
+/// the bound-Deck fixture mint, the divergence `UiSettings` (#2017's
+/// ONE definition) at the caller's scale axis, and the request lane's
+/// receiving half handed back so the caller runs its own dance (the
+/// populated staging's `settings_request_dance` vs the rest posture's
+/// `settings_rest_dance`).
+fn mount_settings_ui(
+    driver: &mut SlintDriver,
+    scale: f64,
+) -> (
+    taskboard_ui_slint::UiHandle,
+    tokio::sync::mpsc::Receiver<taskboard_ui_slint::requests::UiRequest>,
+) {
+    let state = Arc::new(ArcSwap::from_pointee(
+        support::legacy_walks::bound_deck_enriched_state(),
+    ));
+    let (commands, _engine) = support::fake_engine::FakeEngine::channel(Arc::clone(&state));
+    let (requests_tx, requests_rx) = tokio::sync::mpsc::channel(16);
+    let handle = taskboard_ui_slint::mount(
+        Arc::clone(&state),
+        common::dummy_signals(),
+        common::dummy_system(),
+        commands,
+        requests_tx,
+        support::legacy_walks::settings_divergence_ui(
+            taskboard_ui_slint::UiScale::new(scale).expect("valid"),
+        ),
+        support::health::detached_health(),
+        support::health::detached_audio(),
+        None,
+    )
+    .expect("mount succeeds on the testing backend");
+    driver.bind(&handle);
+    (handle, requests_rx)
 }
 
 /// The action-menu surface's capture job: the two-tier walk-in (the
@@ -314,36 +378,58 @@ fn capture_search_palette_cells(driver: &mut SlintDriver, capture_date: &str, re
     }
 }
 
-/// The settings surface's capture job: the bound-Deck fixture, the
-/// divergence `UiSettings` (the shared legacy staging's ONE
-/// definition — the same composition the journeys' pixel capture
-/// mounts, so the remount reproduces the committed corpus as
-/// re-baselined, #2017), and the request-lane dance (the mount's
-/// auto-listings answered empty, the Deck refresh answered with one
-/// bound + one free row) — then the shared tail.
+/// The settings surface's capture job: the shared settings mount
+/// (`mount_settings_ui` — the chunk-3 D-2 one-definition law), the
+/// request-lane dance (the mount's auto-listings answered empty, the
+/// Deck refresh answered with one bound + one free row) — then the
+/// shared tail.
 fn capture_settings_cells(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
     for cell in SETTINGS_CELLS {
-        let state = Arc::new(ArcSwap::from_pointee(
-            support::legacy_walks::bound_deck_enriched_state(),
-        ));
-        let (commands, _engine) = support::fake_engine::FakeEngine::channel(Arc::clone(&state));
-        let (requests_tx, mut requests_rx) = tokio::sync::mpsc::channel(16);
-        let handle = taskboard_ui_slint::mount(
-            Arc::clone(&state),
-            common::dummy_signals(),
-            common::dummy_system(),
-            commands,
-            requests_tx,
-            support::legacy_walks::settings_divergence_ui(
-                taskboard_ui_slint::UiScale::new(cell.scale).expect("valid"),
-            ),
-            support::health::detached_health(),
-            support::health::detached_audio(),
-            None,
-        )
-        .expect("mount succeeds on the testing backend");
-        driver.bind(&handle);
+        let (handle, mut requests_rx) = mount_settings_ui(driver, cell.scale);
         support::legacy_walks::settings_request_dance(driver, &handle, &mut requests_rx);
+        common::finish_app_window_cell(
+            driver,
+            &handle,
+            cell,
+            SETTINGS_FIXTURE,
+            capture_date,
+            regen,
+        );
+    }
+}
+
+/// The settings rest posture's capture job (#2032, Decision 53 option
+/// a): the shared settings mount, the rest dance (NOTHING in flight —
+/// no refresh click, so `pending` never parks and `busy` stays false;
+/// the auto-list lane never sets it), a valid sign-in draft staged
+/// through the typed field-edited seam (indices 1 = server,
+/// 2 = username, 3 = password — the adapter's field ladder), the typed
+/// preconditions BEFORE the window push (the D-3 order: a drifted
+/// staging fails loudly instead of pinning another all-disabled
+/// frame), then the shared tail.
+fn capture_settings_enabled_cell(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
+    for cell in SETTINGS_ENABLED_CELLS {
+        let (handle, mut requests_rx) = mount_settings_ui(driver, cell.scale);
+        support::legacy_walks::settings_rest_dance(driver, &handle, &mut requests_rx);
+        // The valid sign-in draft: values ASCII and distinct from the
+        // placeholders, so the painted-typed-text difference is visible
+        // in the capture. One advance tick delivers the writes (an
+        // event-delivery tick, never a sleep; every edit pushes the
+        // settings facts, so save-enabled updates live).
+        let window = handle.window();
+        window.invoke_settings_field_edited(1, "https://deck.example".into());
+        window.invoke_settings_field_edited(2, "alice".into());
+        window.invoke_settings_field_edited(3, "app-password".into());
+        driver.advance_time(0);
+        let settings = window.global::<taskboard_ui_slint::SettingsModel>();
+        assert!(
+            !settings.get_busy(),
+            "typed precondition: no settings op is in flight (busy stays clear)"
+        );
+        assert!(
+            settings.get_save_enabled(),
+            "typed precondition: the staged draft enables save"
+        );
         common::finish_app_window_cell(
             driver,
             &handle,

@@ -735,3 +735,9 @@ name = "task-view-1.5-700"
 fixture = "golden_state_enriched_at(PINNED_NOW)"
 state = "task detail; header/summary/description regions (enriched base; 2026-11-26 #1435 vertical space-2 editor inset)"
 axes = { scale = 1.5, width = 1000, height = 700 }
+
+[[golden]]
+name = "settings-enabled-1.0-1000"
+fixture = "golden_state_enriched_at + bound Deck connection + the divergence general fixture"
+state = "settings view; the rest posture — no op in flight, a valid sign-in draft; connection cards + board roster rows with enabled actions"
+axes = { scale = 1.0, width = 1000, height = 900 }

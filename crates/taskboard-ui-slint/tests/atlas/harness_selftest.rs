@@ -301,6 +301,10 @@ fn every_atlas_remount_cell_commits_a_sidecar_pair() {
                 crate::legacy_remount::SETTINGS_CELLS,
             ),
             (
+                "capture_settings_enabled_cell",
+                crate::legacy_remount::SETTINGS_ENABLED_CELLS,
+            ),
+            (
                 "capture_alarm_window_cells",
                 crate::legacy_remount::ALARM_WINDOW_CELLS,
             ),

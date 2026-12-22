@@ -66,6 +66,10 @@ pub const SETTLE_HOOKS: &[(&str, SettleHook)] = &[
     ("capture_action_menu_cells", SettleHook::Trivial),
     ("capture_search_palette_cells", SettleHook::Trivial),
     ("capture_settings_cells", SettleHook::Trivial),
+    // The settings rest posture's cell (#2032): the one-cell job rides
+    // the settings staging's typed seams — no extent-report pipeline;
+    // trivial settle.
+    ("capture_settings_enabled_cell", SettleHook::Trivial),
     ("capture_alarm_window_cells", SettleHook::Trivial),
     ("capture_alarm_window_task_rule_cells", SettleHook::Trivial),
 ];
