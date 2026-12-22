@@ -883,7 +883,7 @@ rows. No widget inside the menu panel takes slint physical focus
 today; the D-M3 attempt (a physical grab onto the row scopes, commit
 024dadb3, removed in ab1215fe) failed on the null platform with slint
 resetting focus on unrealized layouts. The stage-A probe
-(=menu_shell_probe.slint= T6 + =probes/menu_shell_probe_tests.rs::the_dm3_grab_never_dead_ends_the_root_capture_on_the_hosted_mount=)
+(=menu_shell_probe.slint= T6 + =tests/probes/menu_shell_probe_tests.rs::the_dm3_grab_never_dead_ends_the_root_capture_on_the_hosted_mount=)
 re-arms that grab verbatim against the hosted-mount grammar and
 asserts the capture still receives the key. Recorded stage-A outcome
 (2026-12-04, the null platform): the probe PASSES — the dead-end does
