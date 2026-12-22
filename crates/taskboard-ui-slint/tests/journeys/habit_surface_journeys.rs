@@ -1893,10 +1893,16 @@ fn weekly_editor_journey(job: impl FnOnce(&mut Harness) + Send + 'static) {
 }
 
 /// US-12/S1 (W-17, #1430): every `PerWeek` day option renders its
-/// visible weekday label beside the toggle — the strip mounts one
-/// visible label element per day slot, each with real geometry (the
-/// bare-checkmark-row grammar is gone; the label text itself is the
-/// address, never an assertion oracle).
+/// visible weekday label beside the toggle, bound to its own slot
+/// interval (#2215) — the strip mounts one visible label element per
+/// day slot, each with real geometry, and EXACTLY ONE label satisfies
+/// each slot's interval (same row as its toggle, x strictly right of
+/// it, x strictly left of the next toggle's pad, the last slot
+/// open-ended), so a single interior slot's label displaced out of its
+/// interval (left of its toggle, past the next toggle's pad, or off
+/// the row) empties that slot's own count instead of being masked by a
+/// later label (the label text itself is the address, never an
+/// assertion oracle).
 #[test]
 fn us12_s1_day_options_carry_visible_labels() {
     weekly_editor_journey(move |harness| {
@@ -1916,19 +1922,39 @@ fn us12_s1_day_options_carry_visible_labels() {
             labels.len() >= 7,
             "every day slot renders a visible label element"
         );
-        for name in days {
+        // The per-day leg: each toggle binds its own visible label by
+        // slot interval (#2215) — same row as the toggle, x strictly
+        // right of it, x strictly left of the next toggle's pad (the
+        // last slot's interval runs open-ended), real width — and
+        // EXACTLY ONE label element satisfies the interval, so a lone
+        // interior slot's label displaced out of it (left of its
+        // toggle, past the next toggle's pad, or off the row) empties
+        // that slot's own count instead of being masked by a later
+        // label.
+        for (slot, name) in days.iter().enumerate() {
             let toggle = harness
                 .driver
                 .find_by_label(name)
                 .unwrap_or_else(|| panic!("the {name} toggle is present"));
-            let beside = labels.iter().any(|label| {
+            let next_x = days.get(slot + 1).and_then(|next| {
+                harness
+                    .driver
+                    .find_by_label(next)
+                    .map(|next_toggle| next_toggle.absolute_position().x)
+            });
+            let mut own_label = labels.iter().filter(|label| {
                 (label.absolute_position().y - toggle.absolute_position().y).abs() < 2.0
                     && label.absolute_position().x > toggle.absolute_position().x
+                    && next_x.is_none_or(|next| label.absolute_position().x < next)
                     && label.size().width > 0.0
             });
             assert!(
-                beside,
+                own_label.next().is_some(),
                 "the {name} toggle carries its visible weekday label beside it"
+            );
+            assert!(
+                own_label.next().is_none(),
+                "the {name} toggle's interval binds exactly one visible weekday label"
             );
         }
     });
