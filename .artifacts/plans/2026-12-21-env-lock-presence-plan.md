@@ -847,3 +847,17 @@ carries the truth) — no question is owed. The other candidate question
 "differs" — is answered by the ruling's shape (one badge, one rule) and
 would be a new UX capability requiring its own journey plan and mockup
 sheet; recorded as a non-goal (§9.1), not a question.
+
+**Ruling on the accepted corner (2026-12-22, decision 13 on #2221).**
+The operator picked "accept and document": the presence producer keeps
+its defaults-only, file-less probe, and the corner is stated at the
+probe itself (the `section_names_settings` doc comment in
+`crates/taskboard-app/src/config.rs`; the chunk's plan is
+`.artifacts/plans/2026-12-22-env-lock-presence-limitation-note-plan.md`).
+The two alternatives — handing the probe the file's subtree, or a
+per-leaf acceptance with a required-fields table — were not taken. One
+precision recorded with the ruling: for `ui.window_geometry` and
+`ui.alarm_window_placement` the app itself writes the file's table (the
+device-local forwarder in `ui_requests.rs`), so a single-leaf variable
+shadows that persisted field as well; what goes missing is the badge on
+that row, nothing else.
