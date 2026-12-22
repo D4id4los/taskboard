@@ -67,18 +67,13 @@ pub(in crate::adapter) fn install_focus_seams(window: &AppWindow, adapter: &Rc<R
     // The switcher's start: the selected row's task as the one-shot
     // `track_target`, then the landed `task.track-start` action (the
     // notification-row Start Task precedent — the router arm maps it
-    // to `StartTracking { kind: Work }`).
+    // to `StartTracking { kind: Work }`). The body delegates to
+    // `start_switcher_row` — the ONE body both deliveries run (the
+    // keyboard invoke's effect arm lands in the same helper, #2190
+    // decision 12-B).
     install_seam!(window: window.on_focus_switcher_invoked, adapter: adapter; // slint: focus-switcher-invoked
     bind mut (a, window), args (index), {        let selected = usize::try_from(index).unwrap_or(usize::MAX);
-    let state = a.state.load();
-    let Some(task) = crate::presentation::focus_switcher_rows(&state)
-        .get(selected)
-        .map(|row| row.task)
-    else {
-        return; // a stale cursor past the pool: inert
-    };
-    a.track_target = Some(task);
-    a.route(&window, ActionId::TaskTrackStart);
+    a.start_switcher_row(&window, selected);
 
     });
 
@@ -89,4 +84,41 @@ pub(in crate::adapter) fn install_focus_seams(window: &AppWindow, adapter: &Rc<R
     bind mut (a, window), args (), {        a.route(&window, ActionId::TaskTrackStop);
 
     });
+}
+
+impl Adapter {
+    /// The switcher row's start — the ONE body for both deliveries
+    /// (#2190, decision 12-B): the click seam
+    /// (`on_focus_switcher_invoked`) and the keyboard effect arm
+    /// (`UiEffect::InvokeSelected`'s `FocusMode` branch) both land
+    /// here, so key ≡ click is byte-identical dispatch by
+    /// construction (US-4/AC-2; the picker's `invoke_picker_row`
+    /// precedent). A cursor past the pool is inert (the overlay
+    /// stays as it is — the ruling's empty-pool leg).
+    pub(in crate::adapter) fn start_switcher_row(&mut self, window: &AppWindow, selected: usize) {
+        let state = self.state.load();
+        let Some(task) = crate::presentation::focus_switcher_rows(&state)
+            .get(selected)
+            .map(|row| row.task)
+        else {
+            return; // a stale cursor past the pool: inert
+        };
+        self.track_target = Some(task);
+        self.route(window, ActionId::TaskTrackStart);
+    }
+
+    /// The keyboard invoke's cursor read (the palette invoke's
+    /// shape, `apply_palette_invoke`): the cursor lives in the flow
+    /// (`Flow::FocusMode { selected }`), not a shell mirror — no
+    /// new mirror (the mirror law: only the keymap chain's needs
+    /// mint mirrors).
+    pub(in crate::adapter) fn apply_focus_switcher_invoke(&mut self, window: &AppWindow) {
+        let Some(selected) = (match self.view_state.flow() {
+            crate::view_state::Flow::FocusMode { selected } => Some(*selected),
+            _ => None,
+        }) else {
+            return;
+        };
+        self.start_switcher_row(window, selected);
+    }
 }
