@@ -3,7 +3,7 @@ name = "action-menu-1.0-1000"
 axes = { scale = 1.0, width = 1000, height = 900 }
 window = { logical-width = 1000.0, logical-height = 900.0 }
 reachable = true
-capture = "2026-12-18"
+capture = "2026-12-22"
 
 [[element]]
 id = ""
@@ -451,6 +451,14 @@ label = ""
 role = "None"
 type = "Rectangle"
 rect = { x = 664.000, y = 60.000, w = 320.000, h = 476.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::key-root"
+label = ""
+role = "None"
+type = "FocusScope"
+rect = { x = 0.000, y = 0.000, w = 1000.000, h = 900.000 }
 opacity = 1.000
 
 [[element]]

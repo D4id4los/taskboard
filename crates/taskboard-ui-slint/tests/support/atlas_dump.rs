@@ -474,9 +474,10 @@ const UNNAMED: &str = "<unnamed>";
 /// takes the rows as already sorted.
 ///
 /// Dedupe runs BEFORE the mint: the walk's geometry-bits identity (the
-/// `find_all_by_id` dedupe) collapses the traversal's per-ancestor
-/// duplicates, and genuinely coincident elements collapse with them —
-/// accepted, never re-widened (#373's lesson).
+/// `find_all_by_id` dedupe) collapses genuinely coincident elements —
+/// accepted, never re-widened (#373's lesson); since #2139 the walk
+/// itself yields each element once, so the stacked spelling's
+/// per-ancestor duplicates no longer exist.
 #[must_use]
 pub fn dump_sorted<C: slint::ComponentHandle>(component: &C) -> Vec<AtlasElement> {
     let mut rows: Vec<AtlasElement> = super::driver::all_elements_on(component)

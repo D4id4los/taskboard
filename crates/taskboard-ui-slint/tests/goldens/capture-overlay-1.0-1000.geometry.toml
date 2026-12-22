@@ -3,7 +3,7 @@ name = "capture-overlay-1.0-1000"
 axes = { scale = 1.0, width = 1000, height = 900 }
 window = { logical-width = 1000.0, logical-height = 900.0 }
 reachable = true
-capture = "2026-12-18"
+capture = "2026-12-22"
 
 [[element]]
 id = ""
@@ -171,6 +171,14 @@ label = "task-1 · 12m"
 role = "Text"
 type = "RoleText"
 rect = { x = 561.000, y = 8.000, w = 205.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::key-root"
+label = ""
+role = "None"
+type = "FocusScope"
+rect = { x = 0.000, y = 0.000, w = 1000.000, h = 900.000 }
 opacity = 1.000
 
 [[element]]
