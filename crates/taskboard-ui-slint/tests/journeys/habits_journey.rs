@@ -727,6 +727,69 @@ fn h4_remove_s2_confirm_tombstones_and_closes() {
     });
 }
 
+/// `h4_remove_s3` (#2242): the settled `DeleteHabit` tombstone enters
+/// the deleted-habits section — the roster re-projection's
+/// apply-driven face through the real grammar (s2 owns routing; this
+/// leg owns application).
+#[test]
+fn h4_remove_s3_settled_tombstone_enters_the_deleted_section() {
+    let (_fx, mut state) = fixture::golden_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        assert_eq!(
+            window.get_habits_deleted_rows().row_count(),
+            0,
+            "the fixture seeds no tombstones"
+        );
+        window.invoke_habits_context_requested(0, 120.0, 120.0);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::HabitRemove);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::HabitRemoveConfirm);
+        harness.driver.advance_time(0);
+        harness.engine.settle(&harness.handle);
+        harness.driver.advance_time(0);
+        let rows = window.get_habits_deleted_rows();
+        assert_eq!(
+            rows.row_count(),
+            1,
+            "the settled tombstone enters the deleted-habits section"
+        );
+    });
+}
+
+/// `h4_remove_s4` (#2242): the settled `DeleteHabit` absorbs the open
+/// pause editor — the subject-death absorb's apply-driven face through
+/// the real grammar (the row's liveness is what arms the absorb).
+#[test]
+fn h4_remove_s4_settled_tombstone_absorbs_the_open_pause_editor() {
+    let (_fx, mut state) = fixture::golden_state();
+    let board = *state.boards.keys().next().expect("fixture board");
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        let window = harness.handle.window();
+        harness.driver.advance_time(0);
+        window.invoke_habits_pause_asked(0);
+        harness.driver.advance_time(0);
+        assert!(window.get_habits_pause_open(), "the pause editor mounted");
+        window.invoke_habits_context_requested(0, 120.0, 120.0);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::HabitRemove);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::HabitRemoveConfirm);
+        harness.driver.advance_time(0);
+        harness.engine.settle(&harness.handle);
+        harness.driver.advance_time(0);
+        assert!(
+            !window.get_habits_pause_open(),
+            "the settled tombstone absorbs the open pause editor"
+        );
+    });
+}
+
 /// `h4_kiosk_editor_gate` (H4 D7): on kiosk the editor is unmountable —
 /// the `habit.edit` dispatch is structurally inert (the view never
 /// swaps) — and the editor/remove rows join the greyed set in the
