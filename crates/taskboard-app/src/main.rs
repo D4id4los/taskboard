@@ -663,18 +663,12 @@ async fn boot_and_serve(
 
     let _logger = taskboard_app::bootstrap::spawn_system_event_logger(&app.system);
 
-    // The config live-reload watcher (#909, journey W-3): watches the
-    // resolved config path; ends on the Shutdown broadcast (the same
-    // graceful ordering as every other actor).
-    let _watcher = taskboard_app::bootstrap::spawn_config_watcher(&app, config_path.clone());
-
-    // The roaming re-merge observer (the #701 consumption round,
-    // US-2/S2): wakes on every engine signal, re-merges when the
-    // published roaming home changed, applies on difference — the same
-    // resolved path the watcher reads and the same graceful shutdown.
-    let _settings_merge = taskboard_app::settings_merge::spawn(
-        &app.system,
-        &app.engine,
+    // The session config actors (the #909 live-reload watcher + the
+    // #701 roaming re-merge observer, #1998): one resolved write path
+    // feeds both; both end on the graceful `Shutdown` broadcast (the
+    // same ordering as every other actor).
+    let _session_config_actors = taskboard_app::bootstrap::spawn_session_config_actors(
+        &app,
         AppConfig::write_path(config_path.clone()),
     );
 

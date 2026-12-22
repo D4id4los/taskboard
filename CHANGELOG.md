@@ -118,6 +118,15 @@ additive). Per preset, old → new:
 
 ### Fixed
 
+**A bare-desktop or REPL session now reacts to foreign config-file
+edits live (#1998).** The two remaining session-shaped boots — the
+desktop GUI and the interactive REPL — now run the config live-reload
+watcher alongside the roaming re-merge observer (the pair the daemon
+and kiosk boots already ran through the session bootstrap): a
+`taskboard.toml` edit folded by the landed live reload publishes to
+the fleet and applies mid-session, no restart. The one-shot verb boots
+keep running no config actors.
+
 **Habits are now deleted with their board, and a board delete
 restored by undo brings them back (#2000).** Deleting a board used to
 leave any habit stored under it (for example one re-homed there from

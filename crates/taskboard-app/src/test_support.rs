@@ -272,6 +272,46 @@ pub(crate) async fn standalone_boot_fixture(tag: &str) -> StandaloneFixture {
     }
 }
 
+/// The #1113 dated-pin gate, hoisted for entry journeys outside
+/// `config_watcher`'s own tests (`ui.rs`'s desktop journey calls it).
+/// True when no `TASKBOARD_*` ambient is present. This lib crate
+/// forbids the env mutation `taskboard_env_lock` needs, so here the
+/// gate is a skip, not a pin — the integration crate's
+/// `tests/common::taskboard_env_lock` carries the pinning variant.
+pub(crate) fn clean_ambient() -> bool {
+    !std::env::vars_os().any(|(key, _)| key.as_encoded_bytes().starts_with(b"TASKBOARD_"))
+}
+
+/// The foreign-edit entry journey's staging write (#1998): a roam-set
+/// key appears in the seeded config file. ONE definition — the entry
+/// journeys share the shape so no new block twins the unchanged
+/// lowest-layer staging (`config_watcher`'s `us7_s1`; the duplication
+/// gate's sharing rule, plan 2026-12-22-session-config-watcher §4).
+pub(crate) fn stage_foreign_config_edit(path: &std::path::Path) {
+    std::fs::write(path, "[ui]\ndue_soon_days = 7\n").expect("the foreign edit");
+}
+
+/// The fold's first published effect, typed: the merged effective
+/// due-soon value off any `AppState` (the entry journey reads the
+/// engine's published snapshot through this getter).
+#[must_use]
+pub(crate) fn foreign_edit_due_soon_days(state: &taskboard_domain::AppState) -> u32 {
+    state.settings.due_soon_days.get()
+}
+
+/// The fold's second published effect, typed: the roaming home row's
+/// value (the publish leg's row), `None` until a pass published it.
+#[must_use]
+pub(crate) fn foreign_edit_home_row(
+    state: &taskboard_domain::AppState,
+) -> Option<taskboard_domain::RoamingSettingValue> {
+    state
+        .roaming
+        .0
+        .get("due_soon_days")
+        .map(|row| row.value.clone())
+}
+
 /// Whole-second stamp helper (the domain roaming tests' `ts` shape):
 /// fixtures stamp fixed, distinct clocks — never the wall clock.
 #[must_use]

@@ -1264,6 +1264,189 @@ fn minimal_toml(extra: impl std::fmt::Display) -> String {
 }
 
 // ---------------------------------------------------------------------------
+// The #1998 foreign-edit journey: a config-file edit folds live
+// MID-session. The held-session harness keeps the `LineEvent` tx open
+// (the session idles at its readline) while the caller drives the
+// filesystem; no sleeps — waits are deadline polls over real IO.
+// ---------------------------------------------------------------------------
+
+/// One held session's handles: the `LineEvent` tx, the pair-spawn
+/// milestone, and the session task (whose join returns the exit code
+/// plus the captured streams).
+struct HeldSession {
+    tx: mpsc::Sender<LineEvent>,
+    booted: tokio::sync::oneshot::Receiver<()>,
+    session: tokio::task::JoinHandle<(u8, Vec<u8>, Vec<u8>)>,
+}
+
+/// Boots one held session: the body runs as a task, the `LineEvent`
+/// tx stays open (no events sent — the session idles at its readline),
+/// and the caller drives the filesystem mid-session. The inverse of
+/// [`run_with`]'s upfront send-all; the join is bounded by
+/// [`JOURNEY_DEADLINE`] at the call site. Returns the pair-spawn
+/// milestone: the session's editor factory runs inside the body right
+/// AFTER the config actor pair spawned (the entry's own ordering), so
+/// awaiting it is the structural "the pair is up" signal the
+/// foreign-edit ordering leans on. No prompts are asked on these
+/// journeys: the verdict channel's receiver is dropped immediately,
+/// and the loop's `Next` sends fail harmlessly (the editor is already
+/// gone).
+fn run_held(
+    config: AppConfig,
+    config_path: Option<PathBuf>,
+    store: Arc<dyn CredentialStore>,
+    json_default: bool,
+) -> HeldSession {
+    let (tx, rx) = mpsc::channel(1);
+    let (dispositions, _) = mpsc::channel(1);
+    let (booted_tx, booted_rx) = tokio::sync::oneshot::channel();
+    let session = tokio::spawn(async move {
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let mut io = CommandIo {
+            out: &mut out,
+            err: &mut err,
+            json: json_default,
+        };
+        let code = run_session_with_parts(
+            config,
+            config_path,
+            store,
+            json_default,
+            SessionSignals::inert(),
+            |_, _, _| {
+                // The factory call site sits after the pair spawn in
+                // `run_session_with_parts`; firing here marks the pair
+                // as up (the foreign-edit ordering's milestone).
+                let _ = booted_tx.send(());
+                EditorIo {
+                    lines: rx,
+                    dispositions,
+
+                    #[cfg(unix)]
+                    wake: None,
+                }
+            },
+            &mut io,
+        )
+        .await;
+        (code, out, err)
+    });
+    HeldSession {
+        tx,
+        booted: booted_rx,
+        session,
+    }
+}
+
+/// The REPL session boot's foreign-edit journey (#1998): the session
+/// boot spawns the config actor pair, so a foreign config-file edit
+/// folds live mid-session — the publish leg persists the row while
+/// the session idles at its readline (store-and-forward commits
+/// regardless of connectivity; the fixture runs no transport) — and
+/// the session exits cleanly afterwards. The `TASKBOARD_*` ambient is
+/// pinned, not gate-skipped (the integration crate can): the fold's
+/// effective chain is deterministic and the test always runs. No
+/// exact-stamp assertion: the actor's `SystemClock` stamps here;
+/// exactness stays at `config_watcher`'s `us7_s1` (lowest layer).
+#[tokio::test]
+async fn a_foreign_config_edit_folds_and_publishes_live_during_a_repl_session() {
+    use taskboard_domain::StateRepository as _;
+    let _env = common::taskboard_env_lock();
+    let dir = tempdir();
+    let db = dir.path().join("foreign-repl.db");
+    let config_path = seeded_config_file(dir.path(), &db, &minimal_toml(""));
+    let config = AppConfig::load(Some(config_path.clone())).expect("config resolves");
+    let store: Arc<dyn CredentialStore> = Arc::new(FakeCredentialStore::default());
+
+    // The held session: boots, spawns the pair, idles at its readline
+    // (no connectors configured — the boot-pull wait is skipped).
+    let HeldSession {
+        tx,
+        booted,
+        session,
+    } = run_held(config, Some(config_path.clone()), store, false);
+    // The pair-spawn milestone: the session body passed the config
+    // actor spawn (the factory call site's own ordering).
+    tokio::time::timeout(std::time::Duration::from_secs(10), booted)
+        .await
+        .expect("the session booted its config actor pair")
+        .expect("the milestone channel stayed open");
+    // One scheduler turn: the just-spawned watcher's first poll runs
+    // its boot-decode memory seed synchronously (`run`'s head). The
+    // foreign edit below must land strictly after that seed — the pass
+    // diffs against it — or the publish leg sees no delta (the
+    // current-thread test runtime would otherwise defer the seed past
+    // the edit).
+    tokio::task::yield_now().await;
+
+    // The persisted-home read shape (the `us7_s2` read-back, driven as
+    // a deadline poll): a fresh open + load per iteration — open or
+    // query failure means "not yet" — and each iteration awaits real
+    // IO (never a sleep).
+    let read_row_value = || async {
+        let repo =
+            taskboard_storage_sqlite::open(&db, taskboard_domain::ConnectorId::from("nextcloud"))
+                .await
+                .ok()?;
+        let state = repo.load().await.ok()?;
+        state
+            .roaming
+            .0
+            .get("due_soon_days")
+            .map(|row| row.value.clone())
+    };
+
+    // The foreign edit lands while the session runs: a roam-set key
+    // appears in the seeded file.
+    std::fs::write(&config_path, "[ui]\ndue_soon_days = 7\n").expect("the foreign edit");
+
+    // The fold persists the row mid-session, inside a real-time budget
+    // (an OS-timed delivery; a miss fails the test honestly).
+    let row = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        loop {
+            if let Some(value) = read_row_value().await {
+                break value;
+            }
+        }
+    })
+    .await
+    .expect("the foreign edit folded and persisted inside the budget");
+    assert_eq!(
+        row,
+        taskboard_domain::RoamingSettingValue::DueSoonDays(
+            taskboard_domain::DueSoonDays::new(7).expect("in range")
+        ),
+        "the publish leg persisted the row mid-session"
+    );
+
+    // The session ends cleanly: EOF is the terminal line, the tx drop
+    // closes the event source.
+    tx.send(LineEvent::Eof)
+        .await
+        .expect("session channel alive");
+    drop(tx);
+    let (code, _out, err) = tokio::time::timeout(JOURNEY_DEADLINE, session)
+        .await
+        .expect("journey must not wedge")
+        .expect("the session task joined cleanly");
+    assert_eq!(code, 0, "session stderr: {}", String::from_utf8_lossy(&err));
+
+    // The terminal-state read: the row survives the session's graceful
+    // shutdown (already proven mid-session; this is the exit state).
+    let row = read_row_value()
+        .await
+        .expect("the row survives the shutdown");
+    assert_eq!(
+        row,
+        taskboard_domain::RoamingSettingValue::DueSoonDays(
+            taskboard_domain::DueSoonDays::new(7).expect("in range")
+        ),
+        "the terminal state keeps the published row"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // Cancellation & termination (the DR-2/R loop contract): the injected
 // seam fires the watches — no signal handler exists anywhere here.
 // ---------------------------------------------------------------------------
