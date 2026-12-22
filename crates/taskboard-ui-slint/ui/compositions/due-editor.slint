@@ -80,17 +80,10 @@ export component DueEditor inherits VerticalLayout {
     init => {
         DateEditorFacts.field-focused = due-field.focused;
     }
-    // The push re-seed (r4 D25's live sync; R-c's probe shape): the
-    // adapter's buffer mirror wins whenever it differs from the
-    // field's own text. While the user types, the adapter echoes the
-    // typed text back verbatim, so the push is a no-op; a
-    // Picker-source move (a cursor key, a stepper, a quick pick)
-    // rewrites the visible text.
-    changed initial-text => {
-        if (due-field.text != root.initial-text) {
-            due-field.text = root.initial-text;
-        }
-    }
+    // The push re-seed rides the field's own channel (the #2118
+    // mirror law): the mount seed paints at init, and every
+    // post-mount model move re-seeds through the TextField's
+    // `changed initial-text` handler — no handler of its own here.
     callback edited(string);
     callback accepted(string);
     callback picker-toggled();
