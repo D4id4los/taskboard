@@ -277,24 +277,24 @@ body.
 `scripts/memory-gate.sh cargo nextest run -p taskboard-app --test cli_sync`
 → `104 tests run: 104 passed, 1 skipped`.
 
-**Step A — RED (working-tree state: items 2, 4(pin), 5, 7 applied; the
-six echo mounts still the original arrays):**
+**Step A — RED (working-tree state: items 1, 3, 6 applied — the helper
++ the six object echoes; the two pull helpers still original, their
+listings without the created stack):**
 
 ```sh
 scripts/memory-gate.sh cargo nextest run -p taskboard-app --test cli_sync \
   -E 'test(v15_select_bind_local_board_migrates_and_refuses_without_the_flag) | test(v16_publish_creates_binds_and_reports)'
 ```
 
-Expected RED, with the mechanism named (§1(e)): the truthful pull now
-carries stack 9; the array echo leaves the seeded row unbound, so R-dup
-is skipped ("no binding ⇒ no crash window", `pipeline.rs:594-596`) and R1
-adopts the pulled twin as a separate row — v15 fails
-`assert_eq!(list.stacks.len(), 2)` with 3 stacks; v16 fails the same
-assertion (and its new pin would fail with the seeded row unbound:
-`pushed.remote` is `None`). Paste both failure blocks.
+Expected RED via the R3 absence tombstone (§1(e)3): the object echo
+binds the seeded row (R9), the pull listing does not contain the bound
+stack, and the cycle's presence reconciliation tombstones it — v15
+fails the union-titles assertion (only "remote col" survives), v16
+fails `assert_eq!(list.stacks.len(), 2)` with 1. Paste both failure
+blocks.
 
-**Step B — GREEN (apply items 1, 3, 6 — the helper + the six object
-echoes):**
+**Step B — GREEN (apply items 2, 4, 5, 7 — the pull-body twins + the
+v16 pin + the v21 comment/`.expect(1)`/verify):**
 
 ```sh
 scripts/memory-gate.sh cargo nextest run -p taskboard-app --test cli_sync
@@ -303,28 +303,66 @@ scripts/memory-gate.sh cargo nextest run -p taskboard-app --test cli_sync
 Expected: `104 tests run: 104 passed, 1 skipped` — same counts as the
 baseline; any other count is a finding. Paste the summary line.
 
-**Bite proofs (each on the FINAL tree; revert → red → restore → green):**
+**Stage-2 correction (2026-12-22, dispatcher-approved; protocol as run
+by commit `7fc61eea9`).** The Step-A mechanism this section originally
+planned (array echo → unbound row → R1 adopts the pulled twin as a
+third row) was FALSIFIED at implementation by a mechanism the planning
+measurements missed: BOTH ceremonies end in
+`bind_nudge_wait_reconcile` (`crates/taskboard-app/src/commands/
+boards.rs:1281`), which runs the automatic post-adoption
+`StateCommand::ReconcileByTitle` (`boards.rs:493` reduce →
+`crates/taskboard-domain/src/reconcile.rs:84` `plan_reconcile`), and
+its stacks pass pairs every BOUND stack with a same-normalized-title
+UNBOUND local stack — survivor = the unbound row (which then carries
+the twin's remote id), absorbed twin neutralized. The R1-adopted twin
+never survives as a third row, and the array echo's end state
+converges with the object echo's. Measured: a RED run in the original
+Step-A working-tree state (items 2, 4, 5, 7 applied; the six echo
+mounts still arrays) came back **2 passed / 0 failed, pin included**.
+The Step A above is the plan's own §12-anchored mechanism (echo fixes
+without the pull-body twins → the echo-bound stack is absent from the
+listing → R3 tombstone); measured: `2 tests run: 0 passed, 2 failed,
+103 skipped`, exit 100 (v15 at `cli_attach.rs:241`, v16 at `:296` on
+the RED tree). The bite list below records B1/B2 as OBSERVED
+NO-BITES, not bites.
 
-- **B1 (the pin bites)**: in v16's `mount_stack_create_echo` call, pass
-  `json!([{ ...the same object... }])` (array) instead of the object →
-  `scripts/memory-gate.sh cargo nextest run -p taskboard-app --test cli_sync -E 'test(v16_publish_creates_binds_and_reports)'`
-  RED (3-stack union + unbound pin). Restore → green.
-- **B2 (v15 bites)**: same array revert in v15 → the v15 test RED
-  (`len == 2` fails with 3). Restore → green.
+**Bite proofs (each on the FINAL tree; revert → observe → restore
+byte-exact → green):**
+
+- **B1 (the plan's original "the pin bites") — OBSERVED NO-BITE**: in
+  v16's `mount_stack_create_echo` call, pass
+  `json!([created_stack])` (array) instead of the object → **PASS**
+  (`1 test run: 1 passed, 104 skipped`). The reconcile-by-title
+  convergence repairs the unbound row from the pull listing's twin;
+  the pin passes via the reconcile binding. Restored byte-exact
+  (cmp) → green again. The echo shape is end-state-invisible through
+  every existing ceremony assertion.
+- **B2 (the plan's original "v15 bites") — OBSERVED NO-BITE**: same
+  array revert in v15 → **PASS** (`1 passed, 104 skipped`), same
+  convergence. Restored byte-exact → green.
+- **B-pull (the load-bearing bite: revert items 2+5 — the pull helpers
+  lose the created-stack row — object echoes stay)** → v15+v16 RED via
+  the R3 tombstone (`2 tests run: 0 passed, 2 failed, 103 skipped`;
+  v16 `cli_attach.rs:294` len 1≠2, v15 `:239` the tombstone-union
+  message). Restored byte-exact → green (`2 passed`). This is the
+  executable statement that the pull-body twin is required (§1(e)3).
 - **B3 (the precedence fact + v21's premise bite)**: in v21, move the
   healthy-listing mount ABOVE the 500-once mount (registration order
-  flipped) → v21 RED at `server.verify()` (the 500-once mock's
-  `.expect(1)` is unmet — it never matched). Restore → green. This is
-  the executable statement of first-registered-wins.
+  flipped) → v21 RED at `server.verify()` (wiremock
+  `exposed_server.rs:367`: the 500-once mock's `.expect(1)` unmet —
+  0 matches; `1 test run: 0 passed, 1 failed, 104 skipped`). Restored
+  byte-exact → green. This is the executable statement of
+  first-registered-wins.
 - **B4 (stated no-bite, not a vacuous assertion)**: v18-v21's echo
   corrections are NOT individually observable — their assertions are
-  receipt/`server.verify()`-scoped, and neither the binding nor the
-  pulled twin surfaces in them. No assertion is added there precisely
-  because a pin that cannot bite is vacuous (dispatch instruction c);
-  the echo-shape behavior is pinned ONCE, in v16, at the lowest layer
-  that can observe it through existing idioms (AGENTS §5
-  one-behavior-one-test). v18-v21 prove only that the object echoes
-  keep their ceremonies green.
+  receipt/`server.verify()`-scoped — and, the stage-2 finding above,
+  the echo SHAPE is not observable through ANY of the ceremony
+  assertions (B1/B2): the reconcile-by-title makes both shapes
+  converge. The object echoes are kept because they are the truthful
+  wire shape (§1(c)); the load-bearing, bite-proven change is the
+  pull-body twin. No new assertion is added where it cannot bite
+  (dispatch instruction c; AGENTS §5 one-behavior-one-test). v18-v21
+  prove only that the object echoes keep their ceremonies green.
 
 ## 5. Local gate
 
