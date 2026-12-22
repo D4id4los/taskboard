@@ -315,6 +315,15 @@ created and echoed inside the cycle is absent from the pre-push
 listing — the echo counts as presence evidence, and the fresh card is
 neither tombstoned nor resurrected in its first cycle.
 
+*Correction (2026-12-22, #2198):* the corollary above entered as "a
+cycle is fetch-before-write, so a card created and echoed inside the
+cycle is absent from the pre-push listing". That misnames the trigger.
+The cycle has been push-first since ADR 0007 — the snapshot is the
+*post-push* server state — so the absence the corollary guards is a
+listing that lags the write (ADR 0007's fourth force: Deck's listings
+lag the server's own cache; a conditional read answered 304 fills from
+the cached pre-create listing). The rule is unchanged.
+
 This amends §Deletion's card bullet: the sentence "an observed remote
 absence always beats concurrent local edits (delete-wins tombstone,
 stamped with the observation time)" gains the carve-out above, and the

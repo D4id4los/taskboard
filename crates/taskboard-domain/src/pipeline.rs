@@ -1162,9 +1162,11 @@ pub fn apply_sync_report_with_index(
     // Cascade territory (a dead stack) stays tombstone-wins: the
     // present-stack set is derived up front so the carve-out's guard
     // can consult it.
-    // The listing is read *before* the cycle's pushes (fetch-before-
-    // write), so a card this cycle's create echo carried is absent from
-    // it by construction. The echo is fresher presence evidence than
+    // The cycle is push-first (ADR 0007), so the listing is the
+    // post-push state — but it can still lack a card this cycle's
+    // create echo carried: Deck's listings lag the server's own cache,
+    // and a conditional read answered 304 would fill from the cached
+    // pre-create listing. The echo is fresher presence evidence than
     // the listing — without this, R3 would judge a freshly created card
     // "absent" in its very first cycle (a tombstone before this chunk;
     // a spurious resurrect after it).
@@ -4042,9 +4044,9 @@ mod tests {
 
     #[test]
     fn create_echo_survives_a_stale_same_cycle_listing() {
-        // Fetch-before-write: a card created and echoed in this cycle is
-        // absent from the pre-push listing. The echo is presence
-        // evidence — the fresh card must neither tombstone nor
+        // A lagging same-cycle listing: a card created and echoed in
+        // this cycle is absent from the post-push listing. The echo is
+        // presence evidence — the fresh card must neither tombstone nor
         // resurrect in its first cycle.
         let task = unsynced_task();
         let state = base_state(task);
