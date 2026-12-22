@@ -103,6 +103,15 @@ jobs:
         # release workflow) against regressions in its golden cases.
         run: python3 scripts/changelog.py self-test
 
+      - name: Install python3-numpy + python3-pil (probe + #1671 retry)
+        # #2207: the analyzer step's provisioning moved onto the shared
+        # composite; the probe string is the inline block's own probe,
+        # byte-equal (skip the install when both imports succeed).
+        uses: ./.github/actions/install-apt-packages
+        with:
+          packages: python3-numpy python3-pil
+          probe: python3 -c 'import numpy, PIL' 2>/dev/null
+
       - name: Layout Review Analyzer Self-Test
         # Guards scripts/layout_review.py's constructed-case pin suite
         # (--self-test: the A1/A2/T1/M1/C1/Q1/I1 classification bands,
@@ -113,25 +122,20 @@ jobs:
         # Scope of the 2026-12-22 operator ruling (comment 7947587991):
         # the pins only — the analyzer's corpus findings stay advisory;
         # nothing here runs the corpus and nothing gates on a finding.
-        # numpy + Pillow are not guaranteed on the runner image: probe,
-        # then apt with the #1671 retry discipline (the Workflow-lint
-        # step's pattern). The run itself is ~1 s, no build.
-        run: |
-          set -euo pipefail
-          if ! python3 -c 'import numpy, PIL' 2>/dev/null; then
-            apt_opts=(-o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
-            install_once() {
-              sudo apt-get "${apt_opts[@]}" update \
-                && sudo apt-get "${apt_opts[@]}" install -y --fix-missing python3-numpy python3-pil \
-                && sudo apt-get "${apt_opts[@]}" install -y python3-numpy python3-pil
-            }
-            if ! install_once; then
-              echo "::warning::apt-get install failed on attempt 1/2 — retrying once after 15s" >&2
-              sleep 15
-              install_once
-            fi
-          fi
-          python3 -B scripts/layout_review.py --self-test
+        # Provisioning lives in the step above (#2207); the run itself
+        # is ~1 s, no build.
+        run: python3 -B scripts/layout_review.py --self-test
+
+      - name: Install shellcheck (#1671 retry)
+        # #2207: the Shellcheck step's inline apt block moved onto the
+        # shared composite. No probe: the install stays unconditional —
+        # byte-equal to the inline block it replaces (today's ubuntu-latest
+        # image ships shellcheck 0.11.0-2, so the install is a no-op after
+        # apt update; adding a probe would change when the package gets
+        # installed — out of this chunk's scope — follow-up issue #2226).
+        uses: ./.github/actions/install-apt-packages
+        with:
+          packages: shellcheck
 
       - name: Shellcheck (scripts + git hooks)
         # The authoritative shellcheck run (#1676): the dev-side
@@ -140,47 +144,41 @@ jobs:
         # follows source statements; scripts/*.sh covers every
         # gate/harness script, .githooks/pre-commit the hook itself.
         # tests/scripts/*.sh lints the #1675 fixture scripts — they RUN in
-        # this job, so they lint in the same step (#2145).
-        # Install carries the #1671 apt retry discipline.
+        # this job, so they lint in the same step (#2145). Provisioning
+        # lives in the step above (#2207).
         run: |
-          set -euo pipefail
-          apt_opts=(-o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
-          install_once() {
-            sudo apt-get "${apt_opts[@]}" update \
-              && sudo apt-get "${apt_opts[@]}" install -y --fix-missing shellcheck \
-              && sudo apt-get "${apt_opts[@]}" install -y shellcheck
-          }
-          if ! install_once; then
-            echo "::warning::apt-get install failed on attempt 1/2 — retrying once after 15s" >&2
-            sleep 15
-            install_once
-          fi
           shellcheck --version
           shellcheck -x scripts/*.sh tests/scripts/*.sh .githooks/*
+
+      - name: Install python3-yaml (probe + #1671 retry)
+        # #2207: the lint step's provisioning moved onto the shared
+        # composite; the probe string is the inline block's own probe,
+        # byte-equal (skip the install when the import succeeds).
+        uses: ./.github/actions/install-apt-packages
+        with:
+          packages: python3-yaml
+          probe: python3 -c 'import yaml' 2>/dev/null
 
       - name: Workflow & Composite-Action Lint
         # Guards every .github/workflows/*.yml and .github/actions/*/action.yml
         # against the #1682 dangling-step class, unknown top-level/job keys,
         # malformed `on:` triggers, and dangling local `uses: ./…` paths (#1735).
-        # Uses only PyYAML (ubuntu-latest ships it; falls back to python3-yaml
-        # with the #1671 apt retry discipline when absent).
+        # Uses only PyYAML (ubuntu-latest ships it; falls back to
+        # python3-yaml via the probe-install step above when absent).
         run: |
-          set -euo pipefail
-          if ! python3 -c 'import yaml' 2>/dev/null; then
-            apt_opts=(-o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
-            install_once() {
-              sudo apt-get "${apt_opts[@]}" update \
-                && sudo apt-get "${apt_opts[@]}" install -y --fix-missing python3-yaml \
-                && sudo apt-get "${apt_opts[@]}" install -y python3-yaml
-            }
-            if ! install_once; then
-              echo "::warning::apt-get install failed on attempt 1/2 — retrying once after 15s" >&2
-              sleep 15
-              install_once
-            fi
-          fi
           python3 scripts/check-workflows.py --self-test
           python3 scripts/check-workflows.py
+
+      - name: Install-Apt-Packages Composite Fixture Test
+        # Pins .github/actions/install-apt-packages's run block (#2207):
+        # the empty-probe contract (the miri/kani/mutation minimal legs'
+        # #1671 discipline — update + --fix-missing + strict install, one
+        # bounded retry, loud terminal failure) and the optional probe's
+        # skip-when-shipped branch (exit 0 skips the install, a failed
+        # probe falls through, quoted-args probes survive the bash -c
+        # handoff). Extraction + fake sudo/apt-get/sleep shims; no real
+        # apt runs.
+        run: bash tests/scripts/install-apt-packages-test.sh
 
       - name: Worktree Doctor Fixture Test
         # The #1185 grace window's decision rows (fresh → KEEP, aged →
