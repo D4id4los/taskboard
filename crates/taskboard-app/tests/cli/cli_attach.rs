@@ -13,6 +13,7 @@ use taskboard_app::commands::boards;
 use taskboard_app::commands::tasks;
 use taskboard_app::config::AppConfig;
 use taskboard_app::secrets::CredentialStore;
+use taskboard_domain::persistence::StateRepository as _;
 
 use crate::common;
 
@@ -37,12 +38,16 @@ const BOARD_PATH: &str = "/index.php/apps/deck/api/v1.0/boards/3";
 const STACKS_PATH: &str = "/index.php/apps/deck/api/v1.0/boards/3/stacks";
 const STACKS_ARCHIVED_PATH: &str = "/index.php/apps/deck/api/v1.0/boards/3/stacks/archived";
 
-async fn mount_pull_with_remote_stack(server: &wiremock::MockServer, stack_title: &str) {
+async fn mount_pull_with_remote_stack(
+    server: &wiremock::MockServer,
+    stack_title: &str,
+    created_stack: serde_json::Value,
+) {
     let stacks = json!([{
         "id": STACK, "title": stack_title, "boardId": 3, "order": 0,
         "lastModified": common::T, "deletedAt": 0, "archived": false,
         "cards": [common::card_json(1, "remote card")]
-    }])
+    }, created_stack])
     .to_string();
     for (p, body) in [
         (BOARDS_PATH.to_owned(), common::boards_json()),
@@ -60,6 +65,27 @@ async fn mount_pull_with_remote_stack(server: &wiremock::MockServer, stack_title
             .mount(server)
             .await;
     }
+}
+
+/// Mounts the create-POST echo for one stacks endpoint. The Deck
+/// client parses the create response as a single `model::Stack`
+/// (sync crate `create_stack` -> `CallResult<Stack>`), so the echo
+/// body is ONE object: an array body decodes as `DeckError::Json`,
+/// the write classifies `Applied { echo: None }` (mapping.rs), and
+/// the local row never binds. Mount-order note: wiremock answers a
+/// matching request with the FIRST-registered equal-priority mock,
+/// so these unpinned POST mounts must not share a path with any
+/// earlier-registered POST mock of the same test.
+async fn mount_stack_create_echo(
+    server: &wiremock::MockServer,
+    stacks_path: &str,
+    echo: serde_json::Value,
+) {
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(stacks_path))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_string(echo.to_string()))
+        .mount(server)
+        .await;
 }
 
 /// Applies the given rows through the storage actor over the tempdir db
@@ -169,22 +195,14 @@ pub async fn seed_local_board(db_path: &std::path::Path, local_id: u128, run: &s
 async fn v15_select_bind_local_board_migrates_and_refuses_without_the_flag() {
     let dir = tempdir();
     let server = wiremock::MockServer::start().await;
-    mount_pull_with_remote_stack(&server, "remote col").await;
+    let created_stack = json!({
+        "id": 9, "title": "v15-local-col", "boardId": 3, "order": 0,
+        "lastModified": common::T, "deletedAt": 0, "archived": false,
+        "cards": []
+    });
+    mount_pull_with_remote_stack(&server, "remote col", created_stack.clone()).await;
     // The queued local create drains onto the remote board.
-    wiremock::Mock::given(wiremock::matchers::method("POST"))
-        .and(wiremock::matchers::path(STACKS_PATH))
-        .respond_with(
-            wiremock::ResponseTemplate::new(200).set_body_string(
-                json!([{
-                    "id": 9, "title": "v15-local-col", "boardId": 3, "order": 1,
-                    "lastModified": common::T, "deletedAt": 0, "archived": false,
-                    "cards": []
-                }])
-                .to_string(),
-            ),
-        )
-        .mount(&server)
-        .await;
+    mount_stack_create_echo(&server, STACKS_PATH, created_stack).await;
     let db = dir.path().join("v15.db");
     seed_local_board(&db, 0x00DA_000E, "v15", "00c2e0").await;
     let config = config_for(&server.uri(), dir.path(), "v15.db");
@@ -238,7 +256,12 @@ async fn v15_select_bind_local_board_migrates_and_refuses_without_the_flag() {
 async fn v16_publish_creates_binds_and_reports() {
     let dir = tempdir();
     let server = wiremock::MockServer::start().await;
-    mount_pull_with_remote_stack(&server, "remote col").await;
+    let created_stack = json!({
+        "id": 9, "title": "v16-local-col", "boardId": 3, "order": 0,
+        "lastModified": common::T, "deletedAt": 0, "archived": false,
+        "cards": []
+    });
+    mount_pull_with_remote_stack(&server, "remote col", created_stack.clone()).await;
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path(BOARDS_PATH))
         .and(wiremock::matchers::body_partial_json(json!({
@@ -251,20 +274,7 @@ async fn v16_publish_creates_binds_and_reports() {
         .mount(&server)
         .await;
     // The queued local create drains onto the fresh board.
-    wiremock::Mock::given(wiremock::matchers::method("POST"))
-        .and(wiremock::matchers::path(STACKS_PATH))
-        .respond_with(
-            wiremock::ResponseTemplate::new(200).set_body_string(
-                json!([{
-                    "id": 9, "title": "v16-local-col", "boardId": 3, "order": 1,
-                    "lastModified": common::T, "deletedAt": 0, "archived": false,
-                    "cards": []
-                }])
-                .to_string(),
-            ),
-        )
-        .mount(&server)
-        .await;
+    mount_stack_create_echo(&server, STACKS_PATH, created_stack).await;
     let db = dir.path().join("v16.db");
     seed_local_board(&db, 0x00DA_000E, "v16", "not-hex").await;
     let config = config_for(&server.uri(), dir.path(), "v16.db");
@@ -288,6 +298,25 @@ async fn v16_publish_creates_binds_and_reports() {
     let titles: Vec<&str> = list.stacks.iter().map(|s| s.title.as_str()).collect();
     assert_eq!(list.stacks.len(), 2);
     assert!(titles.contains(&"remote col") && titles.contains(&"v16-local-col"));
+
+    // The create echo binds: the seeded stack row carries its adopted
+    // remote id, read from the persisted state — the fresh-invocation
+    // views expose only the local uuid.
+    let repo =
+        taskboard_storage_sqlite::open(&db, taskboard_domain::ConnectorId::from("nextcloud"))
+            .await
+            .expect("reopen");
+    let persisted = repo.load().await.expect("reload");
+    let seeded_stack = taskboard_domain::StackId::from_uuid(uuid::Uuid::from_u128(0x00DA_000E + 1));
+    let pushed = persisted
+        .stacks
+        .get(&seeded_stack)
+        .expect("the pushed stack row");
+    assert_eq!(
+        pushed.remote.map(|r| r.stack.as_deck()),
+        Some(Some(9)),
+        "the create echo's remote id binds the local row",
+    );
 }
 
 /// V17: `boards publish` typed refusals — no live board is the
@@ -361,7 +390,12 @@ fn orphan_board_json(id: u64, last_modified: i64) -> String {
 }
 
 /// The pull endpoints for the board the ceremony ends bound to.
-async fn mount_pull_for(server: &wiremock::MockServer, board: u64, last_modified: i64) {
+async fn mount_pull_for(
+    server: &wiremock::MockServer,
+    board: u64,
+    last_modified: i64,
+    created_stack: serde_json::Value,
+) {
     let base = format!("/index.php/apps/deck/api/v1.0/boards/{board}");
     let detail = json!({
         "id": board, "title": "v18", "color": "00ff00",
@@ -371,7 +405,7 @@ async fn mount_pull_for(server: &wiremock::MockServer, board: u64, last_modified
     .to_string();
     for (p, body) in [
         (base.clone(), detail),
-        (format!("{base}/stacks"), "[]".to_owned()),
+        (format!("{base}/stacks"), json!([created_stack]).to_string()),
         (format!("{base}/stacks/archived"), "[]".to_owned()),
     ] {
         wiremock::Mock::given(wiremock::matchers::method("GET"))
@@ -428,16 +462,20 @@ async fn v18_publish_adopts_an_older_orphan_and_deletes_the_newer() {
         )
         .mount(&server)
         .await;
-    mount_pull_for(&server, 31, orphan_lm).await;
+    let created_stack = json!({
+        "id": 9, "title": "v18-local-col", "boardId": 31, "order": 0,
+        "lastModified": common::T, "deletedAt": 0, "archived": false,
+        "cards": []
+    });
+    mount_pull_for(&server, 31, orphan_lm, created_stack.clone()).await;
     delete_expectation(&server, 30).await;
     // The queued CreateStack drains onto the adopted board (31).
-    wiremock::Mock::given(wiremock::matchers::method("POST"))
-        .and(wiremock::matchers::path(
-            "/index.php/apps/deck/api/v1.0/boards/31/stacks",
-        ))
-        .respond_with(wiremock::ResponseTemplate::new(200).set_body_string("[]"))
-        .mount(&server)
-        .await;
+    mount_stack_create_echo(
+        &server,
+        "/index.php/apps/deck/api/v1.0/boards/31/stacks",
+        created_stack,
+    )
+    .await;
 
     let db = dir.path().join("v18.db");
     seed_local_board(&db, 0x00DA_0012, "v18", "00ff00").await;
@@ -480,15 +518,19 @@ async fn v19_publish_keeps_the_binding_when_the_created_board_is_older() {
         )
         .mount(&server)
         .await;
-    mount_pull_for(&server, 30, created_lm).await;
+    let created_stack = json!({
+        "id": 9, "title": "v18-local-col", "boardId": 30, "order": 0,
+        "lastModified": common::T, "deletedAt": 0, "archived": false,
+        "cards": []
+    });
+    mount_pull_for(&server, 30, created_lm, created_stack.clone()).await;
     delete_expectation(&server, 31).await;
-    wiremock::Mock::given(wiremock::matchers::method("POST"))
-        .and(wiremock::matchers::path(
-            "/index.php/apps/deck/api/v1.0/boards/30/stacks",
-        ))
-        .respond_with(wiremock::ResponseTemplate::new(200).set_body_string("[]"))
-        .mount(&server)
-        .await;
+    mount_stack_create_echo(
+        &server,
+        "/index.php/apps/deck/api/v1.0/boards/30/stacks",
+        created_stack,
+    )
+    .await;
 
     let db = dir.path().join("v19.db");
     seed_local_board(&db, 0x00DA_0013, "v18", "00ff00").await;
@@ -530,20 +572,24 @@ async fn v20_an_outside_window_orphan_is_left_alone() {
         )
         .mount(&server)
         .await;
-    mount_pull_for(&server, 30, created_lm).await;
+    let created_stack = json!({
+        "id": 9, "title": "v18-local-col", "boardId": 30, "order": 0,
+        "lastModified": common::T, "deletedAt": 0, "archived": false,
+        "cards": []
+    });
+    mount_pull_for(&server, 30, created_lm, created_stack.clone()).await;
     wiremock::Mock::given(wiremock::matchers::method("DELETE"))
         .and(wiremock::matchers::path(BOARDS_PATH.to_owned() + "/31"))
         .respond_with(wiremock::ResponseTemplate::new(200))
         .expect(0)
         .mount(&server)
         .await;
-    wiremock::Mock::given(wiremock::matchers::method("POST"))
-        .and(wiremock::matchers::path(
-            "/index.php/apps/deck/api/v1.0/boards/30/stacks",
-        ))
-        .respond_with(wiremock::ResponseTemplate::new(200).set_body_string("[]"))
-        .mount(&server)
-        .await;
+    mount_stack_create_echo(
+        &server,
+        "/index.php/apps/deck/api/v1.0/boards/30/stacks",
+        created_stack,
+    )
+    .await;
 
     let db = dir.path().join("v20.db");
     seed_local_board(&db, 0x00DA_0014, "v18", "00ff00").await;
@@ -575,12 +621,15 @@ async fn v21_a_sweep_failure_never_fails_the_publish() {
         .mount(&server)
         .await;
     // The sweep's listing read fails once; the later reads (the cycle's
-    // boards pull) answer fresh — wiremock prefers the latest mount, so
-    // the 500-once mock sits in front of the healthy listing.
+    // boards pull) answer fresh — wiremock answers a matching request
+    // with the FIRST-registered equal-priority mock, so the 500-once
+    // mock is registered before the healthy listing and burns itself on
+    // the sweep's first read.
     wiremock::Mock::given(wiremock::matchers::method("GET"))
         .and(wiremock::matchers::path(BOARDS_PATH))
         .respond_with(wiremock::ResponseTemplate::new(500))
         .up_to_n_times(1)
+        .expect(1)
         .mount(&server)
         .await;
     wiremock::Mock::given(wiremock::matchers::method("GET"))
@@ -590,14 +639,18 @@ async fn v21_a_sweep_failure_never_fails_the_publish() {
         )
         .mount(&server)
         .await;
-    mount_pull_for(&server, 30, common::T).await;
-    wiremock::Mock::given(wiremock::matchers::method("POST"))
-        .and(wiremock::matchers::path(
-            "/index.php/apps/deck/api/v1.0/boards/30/stacks",
-        ))
-        .respond_with(wiremock::ResponseTemplate::new(200).set_body_string("[]"))
-        .mount(&server)
-        .await;
+    let created_stack = json!({
+        "id": 9, "title": "v18-local-col", "boardId": 30, "order": 0,
+        "lastModified": common::T, "deletedAt": 0, "archived": false,
+        "cards": []
+    });
+    mount_pull_for(&server, 30, common::T, created_stack.clone()).await;
+    mount_stack_create_echo(
+        &server,
+        "/index.php/apps/deck/api/v1.0/boards/30/stacks",
+        created_stack,
+    )
+    .await;
 
     let db = dir.path().join("v21.db");
     seed_local_board(&db, 0x00DA_0015, "v18", "00ff00").await;
@@ -612,6 +665,7 @@ async fn v21_a_sweep_failure_never_fails_the_publish() {
     .await
     .expect("the publish survives the sweep failure");
     assert_eq!(receipt.board.id, 30);
+    server.verify().await;
 }
 
 /// The uniform all-fields-at-one-instant write stamp for a fixture task
