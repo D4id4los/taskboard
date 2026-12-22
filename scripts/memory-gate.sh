@@ -263,6 +263,8 @@ holder_field() { # holder_field <key> — one field from the holder record
 # A ticket dir on a different filesystem than the lock would fork the
 # waiters' view of arrival order, so the dir lives in the same shared
 # git dir as the lock file (never /tmp: tmpfs is per-boot and shared).
+# Duplicated for the suite wrapper: scripts/run-quality-gates.sh
+# (#2230) — same protocol, its own quality-gates-tickets dir.
 TICKET_DIR=""
 
 ticket_dir_init() { # rc 0 = usable, rc 1 = tickets unavailable (D6)
