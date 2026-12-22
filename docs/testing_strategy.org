@@ -811,8 +811,14 @@ RUSTFLAGS="-Zsanitizer=address" cargo +nightly test \
     target dir (or at minimum =debug/incremental= plus the package's
     fingerprints) after any killed mutants run. The mutants gate
     audits the tree after an in-place run (#2126), but a gate itself
-    killed by an external =timeout= dies before the audits — recover
-    by hand per the recovery notes above (#2144).
+    killed by an external =timeout= dies before the audits (#2144).
+    The sanctioned wall-clock cap is the gate's own flag —
+    =scripts/mutants-gate.sh --wall-clock SECS -- <args…>= — which
+    kills the INNER run while the gate survives to audit (gate exit
+    124 = the cap fired); never wrap =timeout= around
+    =scripts/mutants-gate.sh= itself, and after any externally killed
+    shard run =git status --porcelain= and restore per the recovery
+    notes above.
   - *Accept-list line carries (#2055):* after a stage-3 review opens
     the PR and BEFORE it lands, the DISPATCHER carries
     =scripts/mutation-accepted.txt= rows whose files the chunk
