@@ -157,8 +157,18 @@ size contributes no preferred width), and the glyph inset each side is
   idiom; the habit editor's title field, `task-view.slint:696-697`), or (ii)
   the row sets an `alignment` (the habit-history pager,
   `habit-history-view.slint:90-93` — `alignment: center` at `:92` sizes children to
-  preferred), or (iii) nothing lays it out (absolute position — the probe
-  fixture's mount, `probes/widget_framework_probe.slint:339-350`).
+  preferred). Clause (iii) — "nothing lays it out" — is **MEASURED FALSE**
+  (stage-2 correction, 2026-12-22, §13): an absolutely positioned window
+  child with no explicit width FILLS the window on Slint 1.18.1 — the probe
+  fixture's mount (`probes/widget_framework_probe.slint:339-350`) realized
+  `width = 1024` (= `Theme.window-default-width`, `ui/theme.slint:182`)
+  both under the plan's own idiom (`advance_probe_clock(0)` only:
+  `width=1024 label=86 space2=8 inset=16`) and after a PointerMoved
+  geometry pass (`width=1024 after-move=1024 label=86 space2=8 inset=16`),
+  so realized width is NOT the min-width law's oracle anywhere in the
+  probe. Clauses (i)/(ii) are layout-child laws and stand (the corpus
+  measured them). The pins therefore read the law off a
+  `probe-button.min-width` seam (§3b, §4a).
 - **The affected class** (content-sized, default `emphasis: normal` +
   default `size: regular`), every instance verified by reading its row and,
   where the corpus shows it, its committed pixels:
@@ -170,8 +180,10 @@ size contributes no preferred width), and the glyph inset each side is
      `alignment: center`).
   3. `task-view.slint:702` `History` (the habit editor's title row; the
      title's `TippedField` carries `horizontal-stretch: 1` at `:697`).
-  4. The probe fixture's `probe-button` mount (content-sized by absence of a
-     layout) — the pin's subject.
+  4. The probe fixture's `probe-button` mount — **not** content-sized (a
+     width-less absolutely positioned window child fills the window, clause
+     iii above); the pins' oracle is the `button-min-width` seam instead
+     (§3b, §4a).
 - **The unaffected class** (stretched — the min-width raise is a no-op
   because realized width already exceeds `label + 16 px`): status-panel ×4,
   export-dialog ×2, `Sign in`, `Test chime`, both `Restore all …` buttons,
@@ -247,15 +259,26 @@ in shape.
 
 ### 3b. The probe fixture seams (`probes/widget_framework_probe.slint`)
 
-Two lines in the existing seam block (`:151-165`):
+Three lines in the existing seam block (`:151-165`; the third added by the
+stage-2 correction, 2026-12-22 — §13):
 
 ```slint
 out property <length> button-label-preferred-width: probe-button.label-preferred-width-out;
+out property <length> button-min-width: probe-button.min-width;
 out property <length> theme-space-2: Theme.space-2;
 ```
 
-(the `theme-*` seam block at `:213-262` is the second line's home — either
-site is fine; keep the two button seams together or the theme seam in its
+`button-min-width` sits beside the label seam (the dispatcher's correction
+ruling, 2026-12-22): the pins read the min-width law at its SOURCE — the
+`:144` arm is exactly the code the ruling changes — and the mount stays
+byte-identical, so none of the binary's other tests can shift; the realized-
+geometry proof of the visible inset stays with the nine goldens + three
+sidecars (the corpus oracle, §4d/§7). **Alternative NOT taken**: `width:
+self.min-width;` on the probe-button mount (stage-2 option 1) — it would
+have made realized geometry the pin's oracle again, but re-shapes the mount
+every other probe test drives (262 tests) and duplicates the corpus oracle;
+rejected. (the `theme-*` seam block at `:213-262` is the third line's home —
+either site is fine; keep the button seams together or the theme seam in its
 block, stage 2's choice, both inside the allowed file).
 
 ### 3c. The disabled arm — decided from the code, no ruling needed
@@ -292,22 +315,24 @@ Two tests beside the Decision 26.4 posture pins (the border section,
 typed geometry facts off the mounted widget, no pixel or text oracle:
 
 ```rust
-/// (#2204): a content-sized regular TextButton's realized width
-/// carries the horizontal inset — the always-on rest border (Decision
-/// 26.4) must not sit against the label ink. The probe mount is
-/// absolutely positioned (no layout), so the realized width IS the
-/// min-width law; the label's preferred width rides the #1674-style
-/// observation seam.
+/// (#2204): a regular TextButton's min-width carries the horizontal
+/// inset — the always-on rest border (Decision 26.4) must not sit
+/// against the label ink. The pin reads the min-width law off the
+/// `button-min-width` seam (§3b): the absolutely positioned mount
+/// fills the window (§2b clause iii — measured 1024), so realized
+/// width is not the law's oracle; the realized-inset proof is the
+/// nine-cell golden ledger (§7). The label's preferred width rides
+/// the #1674-style observation seam.
 #[test]
 fn the_content_sized_regular_button_carries_its_horizontal_inset() {
     run_probe(|window| {
         advance_probe_clock(0);
         let inset = 2.0 * window.get_theme_space_2();
         let label = window.get_button_label_preferred_width();
-        let width = window.get_button_w();
+        let width = window.get_button_min_width();
         assert!(
             width + 0.5 >= label + inset,
-            "the content-sized regular button ({width}) must carry the \
+            "the regular button's min-width ({width}) must carry the \
              horizontal inset ({inset}) over its label ({label})"
         );
     });
@@ -315,16 +340,20 @@ fn the_content_sized_regular_button_carries_its_horizontal_inset() {
 
 /// (#2204): the inset is posture-independent — disabling a regular
 /// button (the settings rows' `busy` gates) must not change its
-/// width, or every enable/disable toggle would shift the row.
+/// width, or every enable/disable toggle would shift the row. The
+/// pin reads the same `button-min-width` seam; it is a green-
+/// MECHANISM pin: green before the fix, after the fix and through
+/// the bite-proof (the min-width binding carries no `enabled`
+/// term) — never present it as a RED.
 #[test]
 fn the_regular_button_width_does_not_jump_on_disable() {
     run_probe(|window| {
         advance_probe_clock(0);
-        let enabled_width = window.get_button_w();
+        let enabled_width = window.get_button_min_width();
         window.set_probe_button_enabled(false);
         advance_probe_clock(0);
         assert_eq!(
-            window.get_button_w(),
+            window.get_button_min_width(),
             enabled_width,
             "the disabled regular button keeps the enabled width (no layout jump on toggle)"
         );
@@ -333,39 +362,46 @@ fn the_regular_button_width_does_not_jump_on_disable() {
 ```
 
 Stage 2 verifies both names are unique in the binary before landing
-(`grep -rn "fn the_content_sized_regular_button_carries_its_horizontal_inset\|fn the_regular_button_width_does_not_jump_on_disable" crates/taskboard-ui-slint/tests/`).
+(`grep -rn "fn the_content_sized_regular_button_carries_its_horizontal_inset\|fn the_regular_button_width_does_not_jump_on_disable" crates/taskboard-ui-slint/tests/`). The pins live in the merged
+`probe_composition` binary (`tests/probe_composition.rs:101-102` maps the
+file as a `#[path]` module — the plan's original `widget_framework_probe_tests`
+binary name named no target; corrected 2026-12-22).
 
 ### 4b. RED first (the order inside the ONE green commit)
 
-Land the two pins + the two fixture seams FIRST in the worktree, run them,
-and QUOTE the actual output. Predicted RED (PREDICTED — this stage ran no
-cargo):
+Land the two pins + the fixture seams FIRST in the worktree (the fixture
+seams compile only together with §3a's observation seam — inert plumbing, no
+behavioural change), run them, and QUOTE the actual output. Predicted RED
+(corrected 2026-12-22, §13 — the seam reads the law at its source):
 
 - `the_content_sized_regular_button_carries_its_horizontal_inset` — FAILS:
-  `width` ≈ 48–52 (label preferred alone) vs `label + inset` ≈ label + 16;
-  the assertion message carries the three numbers.
-- `the_regular_button_width_does_not_jump_on_disable` — PASSES today (GREEN
-  by design: the pin guards the law the fix must not break).
+  `min-width` = the label preferred alone (the probe's "Probe button" label
+  measures 86 px at Typography.body) vs `label + inset` = 102 —
+  `86 + 0.5 >= 86 + 16` is false; the assertion message carries the numbers.
+- `the_regular_button_width_does_not_jump_on_disable` — PASSES today AND
+  after the fix AND through the bite-proof (a green-MECHANISM pin: the
+  min-width binding carries no `enabled` term; never present it as a RED).
 
 If the first pin PASSES on the unfixed tree, STOP and report (the premise
 moved — do not change anything). Then land §3's widget change and both pins
 go GREEN. Everything lands inside ONE commit (a RED intermediate commit
 would be a failing commit in a rebase-merged history).
 
-Exact run spelling (the binary is `widget_framework_probe_tests`):
+Exact run spelling (the binary is `probe_composition`):
 
 ```sh
 cd <worktree> && scripts/memory-gate.sh cargo nextest run -p taskboard-ui-slint \
-  --test widget_framework_probe_tests \
+  --test probe_composition \
   -E 'test(the_content_sized_regular_button_carries_its_horizontal_inset) | test(the_regular_button_width_does_not_jump_on_disable)'
 ```
 
 ### 4c. Bite-proof (after GREEN)
 
 Revert ONLY the regular arm of `min-width` (`:144`, the one expression) →
-the inset pin goes RED again (the no-jump pin stays GREEN — it is
-arm-independent) → restore byte-exact (`git diff` empty). Single revert,
-single test. Quote both runs.
+the inset pin goes RED again (`min-width` back to 86 — the seam reads the
+arm directly) while the no-jump pin stays GREEN (it is arm-independent and
+a green-mechanism pin) → restore byte-exact (`git diff` against the saved
+pre-bite patch: identical). Single revert, single test. Quote both runs.
 
 ### 4d. The golden regen (targeted per-test spelling ONLY; #2171's law)
 
@@ -598,7 +634,7 @@ journey linkage lands on main.
 
 1. **The diff is exactly four files** (§3a/§3b/§4a): `ui/widgets/
    text-button.slint` (the `:144` arm + the one out-property seam),
-   `probes/widget_framework_probe.slint` (two seams),
+   `probes/widget_framework_probe.slint` (three seams),
    `tests/probes/widget_framework_probe_tests.rs` (two tests), plus the
    twelve §4d-generated golden files. NOTHING else. Any `Theme`, call-site,
    `layout_review.py`, `manifest.toml` (by hand), or other-widget hunk is a
@@ -657,11 +693,12 @@ exports `CARGO_TARGET_DIR` for you.
 Implement exactly the plan, TDD order:
 1. The two pins (plan §4a — full bodies to paste) in
    `crates/taskboard-ui-slint/tests/probes/widget_framework_probe_tests.rs`,
-   plus the two fixture seams (plan §3b) in
+   plus the three fixture seams (plan §3b) in
    `crates/taskboard-ui-slint/probes/widget_framework_probe.slint`
    (`button-label-preferred-width` reading the new widget seam,
-   `theme-space-2`). Verify the two test names are unique in the tree first
-   (plan §4a).
+   `button-min-width` reading `probe-button.min-width` — the pins' oracle,
+   §2b clause iii / §13, `theme-space-2`). Verify the two test names are
+   unique in the tree first (plan §4a).
 2. RED (plan §4b): the named run must FAIL on
    `the_content_sized_regular_button_carries_its_horizontal_inset` and PASS
    `the_regular_button_width_does_not_jump_on_disable`. Quote the actual RED
@@ -779,15 +816,19 @@ history — never plain `--force`), then review the full diff
 Chunk-specific traps to verify explicitly (plan §10):
 - The source diff is EXACTLY four files (plan §3): the widget's `:144` arm
   (+ `2 * Theme.space-2`) with the `label-preferred-width-out` observation
-  seam beside `label-color-out`, the two probe-fixture seams, and the two
-  probe pins. `Theme`, every call site, `layout_review.py`, and every other
-  widget must be ABSENT from the diff. The min-width binding carries NO
-  `enabled` term (plan §3c — the no-jump law).
-- The pins assert typed geometry off the mounted widget (reads of
-  `button-w`/`button-label-preferred-width`/`theme-space-2`), no pixel or
-  text oracle, no sleep, `advance_probe_clock(0)` ticks only; the no-jump
-  pin must be present and must not have been weakened; the stage-2 RED
-  quote matches plan §4b's predicted shape (width < label + 2·space-2).
+  seam beside `label-color-out`, the three probe-fixture seams
+  (`button-label-preferred-width`, `button-min-width`, `theme-space-2`),
+  and the two probe pins. `Theme`, every call site, `layout_review.py`, and
+  every other widget must be ABSENT from the diff. The min-width binding
+  carries NO `enabled` term (plan §3c — the no-jump law).
+- The pins assert typed geometry off the `button-min-width` /
+  `button-label-preferred-width` / `theme-space-2` seams (NOT `button-w`:
+  the absolutely positioned mount fills the window — plan §2b clause iii,
+  measured 1024), no pixel or text oracle, no sleep, `advance_probe_clock(0)`
+  ticks only; the no-jump pin must be present and must not have been
+  weakened, and it is a green-MECHANISM pin (green before the fix, after
+  the fix and through the bite-proof — never a RED); the stage-2 RED quote
+  matches plan §4b's predicted shape (min-width < label + 2·space-2).
 - Accept-list (plan §6): zero coordinates for `text-button` or the probe
   files in `scripts/mutation-accepted.txt` (its only ui-slint `src/` entries
   are `presentation.rs` and `view_state.rs`) — and NEVER edit the list.
@@ -893,3 +934,39 @@ the code (a width jump on enable/disable is a layout defect — §3c); the
 scope (the min-width arm alone, no call-site or token change) follows from
 §2b's measured classification; the corpus, gate, and regen mechanics are
 house law.
+
+## 13. Stage-2 correction record (2026-12-22)
+
+**Finding (measured):** the plan's original RED premise — §2b clause iii,
+"nothing lays it out (absolute position — the probe fixture's mount), so
+the realized width IS the min-width law" — is false on Slint 1.18.1: an
+absolutely positioned window child with no explicit width FILLS the window.
+Stage 2's RED run on the plan-verbatim pins returned `2 tests run: 2 passed`
+on the unfixed tree (the §4b STOP condition); two throwaway diagnostics
+(each restored byte-exact) captured the numbers:
+
+- plan's idiom (`advance_probe_clock(0)` only): `width=1024 label=86
+  space2=8 inset=16`
+- after a PointerMoved geometry pass (`tests/support/driver.rs`'s
+  documented idiom): `width=1024 after-move=1024 label=86 space2=8
+  inset=16`
+
+`1024` = `Theme.window-default-width` (`ui/theme.slint:182`) via the probe
+window's `preferred-width` (`widget_framework_probe.slint:38`). The seam
+operands themselves are sane (`label=86`, `space2=8`), so the oracle mount
+was the only broken premise. The corpus premise (§2c, the nine-cell ledger)
+is unaffected — it is layout-child evidence.
+
+**Ruling (dispatcher, 2026-12-22, implementation spelling — Decision 7
+stands):** the pins read the min-width law off a `button-min-width` seam
+(option 2): (i) the `:144` arm is the code the ruling changes, so the seam
+pins the law at its source; (ii) the mount stays byte-identical, so none of
+the other 262 tests in `probe_composition` can shift; (iii) the realized-
+geometry proof of the visible inset stays with the nine goldens + three
+sidecars (the corpus oracle). The alternative NOT taken: `width:
+self.min-width;` on the mount (option 1) — rejected for reason (ii) and
+because it would duplicate the corpus oracle inside the probe. Also
+corrected here: the pins' binary is `probe_composition` (the plan's
+`widget_framework_probe_tests` named no target), and the no-jump pin is
+stated as a green-MECHANISM pin (green before, after and through the
+bite-proof — never a RED).
