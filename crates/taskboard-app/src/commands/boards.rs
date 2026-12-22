@@ -820,7 +820,10 @@ pub(crate) async fn publish_on(
             board: board_id,
             remote: RemoteBoardId::deck(created.id),
             connector: connector.clone(),
-            upload_local: false,
+            // The publish posture (#1770): the ceremony's target is the
+            // board this process just created — provably empty — so the
+            // bind's fan-out must populate it with the local content.
+            upload_local: true,
         })
         .await?;
     let wiped_refs = match outcome {

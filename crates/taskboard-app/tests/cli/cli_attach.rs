@@ -62,28 +62,46 @@ async fn mount_pull_with_remote_stack(server: &wiremock::MockServer, stack_title
     }
 }
 
-/// Seeds an *unbound* local board plus one live unbound stack with its
-/// `CreateStack` op already queued (the stand-alone shape: content the
-/// server never knew).
-///
-/// # Panics
-///
-/// Never in practice: the fixtures use valid tempdir paths, uuids, and
-/// timestamps; `expect` failures are test bugs.
-#[allow(clippy::missing_panics_doc)]
-pub async fn seed_local_board(db_path: &std::path::Path, local_id: u128, run: &str, color: &str) {
+/// Applies the given rows through the storage actor over the tempdir db
+/// — the staging path every attach fixture seeds through: open, spawn
+/// the actor, apply the batch, shut the actor down.
+async fn apply_seed_rows(
+    db_path: &std::path::Path,
+    actions: Vec<taskboard_domain::PersistenceAction>,
+) {
     let repo = Arc::new(
         taskboard_storage_sqlite::open(db_path, taskboard_domain::ConnectorId::from("nextcloud"))
             .await
             .expect("seed db"),
     );
     let (handle, join) = taskboard_storage_sqlite::spawn_storage_actor(repo);
+    handle.apply(actions).await.expect("seed applies");
+    drop(handle);
+    join.await.expect("seed actor exits");
+}
+
+/// The unbound board + stack rows both attach fixtures seed with:
+/// board = `local_id`, stack = `local_id + 1` (uuid-pinned), the title
+/// carries the `run` tag, write clocks at `now` (the board's epoch —
+/// nothing ever wrote it). The caller owns the ids and appends its own
+/// actions (the stand-alone shape's enqueue, the restore shape's
+/// label/task rows).
+fn seed_board_stack_rows(
+    local_id: u128,
+    run: &str,
+    color: &str,
+    now: chrono::DateTime<chrono::Utc>,
+) -> (
+    taskboard_domain::BoardId,
+    taskboard_domain::StackId,
+    Vec<taskboard_domain::PersistenceAction>,
+) {
     let board_id = taskboard_domain::BoardId::from_uuid(uuid::Uuid::from_u128(local_id));
     let stack_id = taskboard_domain::StackId::from_uuid(uuid::Uuid::from_u128(local_id + 1));
-    let op_id = taskboard_domain::OpId(uuid::Uuid::from_u128(local_id + 2));
-    let now = chrono::DateTime::from_timestamp(common::T, 0).expect("fixture timestamp");
-    handle
-        .apply(vec![
+    (
+        board_id,
+        stack_id,
+        vec![
             taskboard_domain::PersistenceAction::UpsertBoard(taskboard_domain::Board {
                 id: board_id,
                 remote: None,
@@ -116,16 +134,31 @@ pub async fn seed_local_board(db_path: &std::path::Path, local_id: u128, run: &s
                 authors: taskboard_domain::entities::StackAuthors::default(),
                 remote_seen: None,
             }),
-            taskboard_domain::PersistenceAction::EnqueueOp(taskboard_domain::PendingOp {
-                op_id,
-                op: taskboard_domain::LocalOp::CreateStack(stack_id),
-                queued_at: now,
-            }),
-        ])
-        .await
-        .expect("seed applies");
-    drop(handle);
-    join.await.expect("seed actor exits");
+        ],
+    )
+}
+
+/// Seeds an *unbound* local board plus one live unbound stack with its
+/// `CreateStack` op already queued (the stand-alone shape: content the
+/// server never knew).
+///
+/// # Panics
+///
+/// Never in practice: the fixtures use valid tempdir paths, uuids, and
+/// timestamps; `expect` failures are test bugs.
+#[allow(clippy::missing_panics_doc)]
+pub async fn seed_local_board(db_path: &std::path::Path, local_id: u128, run: &str, color: &str) {
+    let now = chrono::DateTime::from_timestamp(common::T, 0).expect("fixture timestamp");
+    let (_board_id, stack_id, mut actions) = seed_board_stack_rows(local_id, run, color, now);
+    let op_id = taskboard_domain::OpId(uuid::Uuid::from_u128(local_id + 2));
+    actions.push(taskboard_domain::PersistenceAction::EnqueueOp(
+        taskboard_domain::PendingOp {
+            op_id,
+            op: taskboard_domain::LocalOp::CreateStack(stack_id),
+            queued_at: now,
+        },
+    ));
+    apply_seed_rows(db_path, actions).await;
 }
 
 /// V15: plain `boards select` refuses while a live local-only board
@@ -579,4 +612,323 @@ async fn v21_a_sweep_failure_never_fails_the_publish() {
     .await
     .expect("the publish survives the sweep failure");
     assert_eq!(receipt.board.id, 30);
+}
+
+/// The uniform all-fields-at-one-instant write stamp for a fixture task
+/// row (one helper, so the fixture literal stays a shallow copy).
+fn stamped(stamp_at: chrono::DateTime<chrono::Utc>) -> taskboard_domain::TaskClocks {
+    taskboard_domain::TaskClocks {
+        title: stamp_at,
+        description: stamp_at,
+        duedate: stamp_at,
+        scheduled: stamp_at,
+        done: stamp_at,
+        position: stamp_at,
+        effort: stamp_at,
+        importance: stamp_at,
+        urgency: stamp_at,
+        recur: stamp_at,
+        kind: stamp_at,
+        archived: stamp_at,
+        deleted: stamp_at,
+    }
+}
+
+/// The v22 seeder's task row: open, unbound, order 1.
+fn seed_populated_task(
+    task_id: taskboard_domain::TaskId,
+    stack_id: taskboard_domain::StackId,
+    at: chrono::DateTime<chrono::Utc>,
+) -> taskboard_domain::Task {
+    use std::collections::BTreeMap;
+    taskboard_domain::Task {
+        id: task_id,
+        remote: None,
+        title: "v22-task".into(),
+        description: String::new(),
+        duedate: None,
+        scheduled: None,
+        done: None,
+        stack: stack_id,
+        order: 1,
+        label_memberships: BTreeMap::new(),
+        effort: None,
+        importance: None,
+        urgency: None,
+        recur: None,
+        kind: taskboard_domain::entities::TaskKind::Standard,
+        archived: false,
+        deleted: false,
+        clocks: stamped(at),
+        authors: taskboard_domain::entities::TaskAuthors::default(),
+        remote_seen: None,
+        remote_baseline: None,
+    }
+}
+
+/// Seeds an *unbound* local board with its live unbound stack, label,
+/// and task rows and **no** queued ops — the restore posture (#1770):
+/// content the server never knew and the outbox never holds. Same
+/// storage-actor apply path as [`seed_local_board`]: rows written via
+/// `PersistenceAction` on a spawned storage actor against the tempdir
+/// db, never a hand-rolled SQL insert.
+///
+/// # Panics
+///
+/// Never in practice: the fixtures use valid tempdir paths, uuids, and
+/// timestamps; `expect` failures are test bugs.
+#[allow(clippy::missing_panics_doc)]
+pub async fn seed_populated_local_board(
+    db_path: &std::path::Path,
+    local_id: u128,
+    run: &str,
+    color: &str,
+) {
+    use taskboard_domain::entities::LabelClocks;
+    let now = chrono::DateTime::from_timestamp(common::T, 0).expect("fixture timestamp");
+    let (board_id, stack_id, mut actions) = seed_board_stack_rows(local_id, run, color, now);
+    let label_id = taskboard_domain::LabelId::from_uuid(uuid::Uuid::from_u128(local_id + 2));
+    let task_id = taskboard_domain::TaskId::from_uuid(uuid::Uuid::from_u128(local_id + 3));
+    actions.push(taskboard_domain::PersistenceAction::UpsertLabel(
+        taskboard_domain::Label {
+            id: label_id,
+            remote: None,
+            board: board_id,
+            title: format!("{run}-label"),
+            color: taskboard_domain::Color::new("ff0000"),
+            deleted: false,
+            clocks: LabelClocks {
+                title: now,
+                color: now,
+                deleted: now,
+            },
+            authors: taskboard_domain::entities::LabelAuthors::default(),
+            remote_seen: None,
+        },
+    ));
+    actions.push(taskboard_domain::PersistenceAction::UpsertTask(
+        seed_populated_task(task_id, stack_id, now),
+    ));
+    apply_seed_rows(db_path, actions).await;
+}
+
+/// The v22 fixture's pull view: the boards listing (the sweep's read and
+/// every cycle's boards read — the bound board 30 itself, title/color/
+/// stamp matching the creation so the exact-stamp tie keeps the
+/// binding, v19's rule, plus an outside-window stranger never adopted),
+/// and the bound board's detail/stacks/archived already carrying the
+/// rows the fan-out is about to create — this ceremony's cycle drains
+/// BEFORE its first pull, and a synced row absent from a pull
+/// tombstones locally (the s41/s44 absence law), so the detail must
+/// list the created label and the stacks body the created stack with
+/// its card. Registered BEFORE [`mount_v22_writes`].
+async fn mount_v22_pull_view(server: &wiremock::MockServer) {
+    // The listing serves the sweep AND every cycle's boards read: the
+    // bound board 30 itself (title/color/stamp matching the creation —
+    // the exact-stamp tie keeps the binding, v19's rule) plus an
+    // outside-window stranger that is never adopted.
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path(BOARDS_PATH))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200).set_body_string(
+                json!([
+                    {
+                        "id": 30, "title": "v22", "color": "00ff00",
+                        "lastModified": common::T, "deletedAt": 0,
+                        "archived": false, "labels": []
+                    },
+                    {
+                        "id": 31, "title": "unrelated", "color": "ffffff",
+                        "lastModified": common::T - 100_000, "deletedAt": 0,
+                        "archived": false, "labels": []
+                    }
+                ])
+                .to_string(),
+            ),
+        )
+        .mount(server)
+        .await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path(
+            "/index.php/apps/deck/api/v1.0/boards/30",
+        ))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200)
+                .insert_header("ETag", "\"gen-1\"")
+                .set_body_string(
+                    json!({
+                        "id": 30, "title": "v22", "color": "00ff00",
+                        "lastModified": common::T, "deletedAt": 0,
+                        "archived": false,
+                        "labels": [{"id": 11, "title": "v22-label", "color": "ff0000"}]
+                    })
+                    .to_string(),
+                ),
+        )
+        .mount(server)
+        .await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path(
+            "/index.php/apps/deck/api/v1.0/boards/30/stacks",
+        ))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200)
+                .insert_header("ETag", "\"gen-2\"")
+                .set_body_string(
+                    json!([{
+                        "id": 9, "title": "v22-local-col", "boardId": 30, "order": 0,
+                        "lastModified": common::T, "deletedAt": 0, "archived": false,
+                        "cards": [{
+                            "id": 55, "title": "v22-task", "stackId": 9,
+                            "type": "plain", "order": 0, "labels": [],
+                            "archived": false, "duedate": null, "done": null
+                        }]
+                    }])
+                    .to_string(),
+                ),
+        )
+        .mount(server)
+        .await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path(
+            "/index.php/apps/deck/api/v1.0/boards/30/stacks/archived",
+        ))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200)
+                .insert_header("ETag", "\"gen-2\"")
+                .set_body_string("[]"),
+        )
+        .mount(server)
+        .await;
+}
+
+async fn mount_v22_writes(server: &wiremock::MockServer) {
+    // The sidecar flush's anchor ladder: the fixture's pull carries a
+    // live stack, so a later cycle's flush creates the anchor card and
+    // uploads the document. These mounts are unpinned and just keep the
+    // cycles healthy.
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(
+            "/index.php/apps/deck/api/v1.0/boards/30/stacks/9/cards",
+        ))
+        .and(wiremock::matchers::body_string_contains(
+            taskboard_domain::appdata::ANCHOR_CARD_TITLE,
+        ))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200).set_body_string(
+                json!({
+                    "id": 99, "title": taskboard_domain::appdata::ANCHOR_CARD_TITLE,
+                    "stackId": 9, "type": "plain", "order": 99, "labels": [],
+                    "archived": false, "duedate": null, "done": null
+                })
+                .to_string(),
+            ),
+        )
+        .mount(server)
+        .await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(
+            "/index.php/apps/deck/api/v1.0/boards/30/stacks/9/cards/99/attachments",
+        ))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200)
+                .set_body_string(json!({"id": 77, "type": "deck_file"}).to_string()),
+        )
+        .mount(server)
+        .await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(BOARDS_PATH))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200).set_body_string(created_board_json(30, common::T)),
+        )
+        .expect(1)
+        .mount(server)
+        .await;
+    // The fan-out's creates, one mount per op kind, each exactly once:
+    // the stack create echoes a single stack object (the client parses
+    // it as `model::Stack` — the create's remote id is what the task
+    // create resolves its stack through).
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(
+            "/index.php/apps/deck/api/v1.0/boards/30/stacks",
+        ))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200).set_body_string(
+                json!({
+                    "id": 9, "title": "v22-local-col", "boardId": 30, "order": 0,
+                    "lastModified": common::T, "deletedAt": 0, "archived": false,
+                    "cards": []
+                })
+                .to_string(),
+            ),
+        )
+        .expect(1)
+        .mount(server)
+        .await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(
+            "/index.php/apps/deck/api/v1.0/boards/30/labels",
+        ))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_string(
+            json!({"id": 11, "title": "v22-label", "color": "ff0000"}).to_string(),
+        ))
+        .expect(1)
+        .mount(server)
+        .await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(
+            "/index.php/apps/deck/api/v1.0/boards/30/stacks/9/cards",
+        ))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200).set_body_string(
+                json!({
+                    "id": 55, "title": "v22-task", "stackId": 9, "type": "plain",
+                    "order": 0, "labels": [], "archived": false,
+                    "duedate": null, "done": null
+                })
+                .to_string(),
+            ),
+        )
+        .expect(1)
+        .mount(server)
+        .await;
+}
+
+/// V22: `boards publish` uploads a populated local board (#1770) — the
+/// restore posture (rows, no ops): the bind's fan-out enqueues the
+/// creates and the first cycle drains them onto the fresh remote
+/// board. Each fan-out mount pins exactly one structural hit
+/// (`server.verify()`); the sidecar flush's ladder traffic is the sync
+/// lane's own contract, tolerated unpinned.
+#[tokio::test]
+async fn v22_publish_uploads_a_populated_local_board() {
+    let dir = tempdir();
+    let server = wiremock::MockServer::start().await;
+    mount_v22_pull_view(&server).await;
+    mount_v22_writes(&server).await;
+
+    let db = dir.path().join("v22.db");
+    seed_populated_local_board(&db, 0x00DA_0016, "v22", "00ff00").await;
+    let config = config_for(&server.uri(), dir.path(), "v22.db");
+
+    let receipt = boards::publish(
+        config.clone(),
+        store_for(&server.uri()),
+        None,
+        Duration::from_secs(60),
+        None,
+    )
+    .await
+    .expect("publish succeeds");
+    assert_eq!(receipt.board.id, 30);
+    server.verify().await;
+
+    // A fresh invocation sees the local stack pushed onto the fresh
+    // board (its remote binding adopted from the create echo).
+    let list = tasks::list(config, store_for(&server.uri()), None)
+        .await
+        .expect("list");
+    let titles: Vec<&str> = list.stacks.iter().map(|s| s.title.as_str()).collect();
+    assert_eq!(list.stacks.len(), 1);
+    assert!(titles.contains(&"v22-local-col"), "{titles:?}");
 }
