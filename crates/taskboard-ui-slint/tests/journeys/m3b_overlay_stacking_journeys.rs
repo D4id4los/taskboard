@@ -2357,6 +2357,151 @@ fn us4_s2_chord_takeover_closes_armed_vm_modal() {
     });
 }
 
+/// US-4/S2 (operator ruling 2026-12-21, #2154 — the fielded-popover
+/// type rule; Decision 55 names the date editors among the known
+/// declared-head members awaiting their masks): the menu chord is
+/// INERT over the ARMED due editor (the field phase — the picker is
+/// default-open on entry, round-3 D10, and the field holds focus):
+/// nothing mounts, the editor keeps the keyboard, nothing dispatches.
+/// Today the editor arms NO mask — the chain is
+/// `[DatePicker, ViInsert, Global]` in every phase and the chord
+/// resolves on Global, opening the menu STACKED over the armed
+/// editor — the leak this leg flips (#2158).
+#[test]
+fn us4_s2_the_menu_chord_over_the_armed_due_editor_is_inert() {
+    let (_fixture, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness| {
+        // Open the due editor (the "Edit due date" affordance): the
+        // picker is default-open on entry and the FIELD holds focus —
+        // the F11 field phase.
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_task_model().date_picker_open,
+            "the picker is default-open"
+        );
+
+        // The Global menu chord over the armed editor: INERT under
+        // the mask — nothing mounts, the editor keeps the keyboard.
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+m").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            !menu_open(harness),
+            "the menu chord never resolves over the armed due editor \
+             (the DateEditor total mask truncates the chain — the \
+             #2154 ruling)"
+        );
+        assert!(
+            harness.handle.window().get_task_model().due_open,
+            "the editor stays armed (the chord did not close it)"
+        );
+        harness.assert_commands(&[]);
+    });
+}
+
+/// US-4/S2 (operator ruling 2026-12-21, #2154; Decision 55): the menu
+/// chord twin over the WALKED date editor — the field→grid hand-over
+/// (the Down-in-field step) arms the grid phase and the chord is
+/// inert there too. Today the chain stays `[DatePicker, ViInsert,
+/// Global]` in the walked phase as well (the D20 flip-back guards
+/// hold Insert while the flow holds, and `Global` is unmasked), so
+/// the chord still resolves — the leak this leg flips (#2158).
+#[test]
+fn us4_s2_the_menu_chord_over_the_walked_date_editor_is_inert() {
+    let (_fixture, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        // The field→grid hand-over (the walked phase).
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Down").expect("Down"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::KeyboardState>()
+                .get_date_picker_grid(),
+            "the grid phase holds"
+        );
+
+        harness.stroke(
+            taskboard_ui_slint::keymap::stroke::parse("Ctrl+Shift+m").expect("chord parses"),
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            !menu_open(harness),
+            "the menu chord never resolves over the walked date \
+             editor (the DateEditor total mask truncates the chain — \
+             the #2154 ruling)"
+        );
+        {
+            let window = harness.handle.window();
+            assert!(
+                window.get_task_model().due_open && window.get_task_model().date_picker_open,
+                "the editor unit stays armed (the chord did not close it)"
+            );
+        }
+        harness.assert_commands(&[]);
+    });
+}
+
+/// US-4/S2 (operator ruling 2026-12-21, #2154; Decision 55): the
+/// beneath-key letter's guard leg — bare Space over the WALKED date
+/// editor never completes the beneath task. Green today for the
+/// chain-shape reason the #2158 plan measures (the D20 flip-back
+/// guards hold the Insert chain shape while the flow holds, so the
+/// detail's verbs never join the chain) and green after the mask
+/// lands (the stroke starves behind the truncation); the pin holds
+/// the type rule's letter against future chain regressions. A
+/// no-regression claim by construction — NOT a RED leg.
+#[test]
+fn us4_s2_bare_space_over_the_walked_date_editor_never_completes_the_beneath_task() {
+    let (_fixture, state) = fixture::journey_state();
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavFocusDown);
+        harness.press(ActionId::NavNextView);
+        harness.press(ActionId::NavNextView);
+        harness.driver.click_by_label("Edit due date");
+        harness.driver.advance_time(0);
+        // Into the grid phase (the walked editor).
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Down").expect("Down"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness
+                .handle
+                .window()
+                .global::<taskboard_ui_slint::KeyboardState>()
+                .get_date_picker_grid(),
+            "the grid phase holds"
+        );
+
+        // The beneath-facing stroke: inert — nothing dispatches, the
+        // editor unit stays armed.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Space").expect("Space parses"));
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[]);
+        {
+            let window = harness.handle.window();
+            assert!(
+                window.get_task_model().due_open && window.get_task_model().date_picker_open,
+                "the bare Space never completes the beneath task: the \
+                 editor unit stays armed"
+            );
+        }
+    });
+}
+
 /// `us4_s3` (Decision 28, #1990 — the history dialog joins the B3b
 /// settle family; the SETTER leg re-pinned to the mask face by the
 /// 2026-12-21 #2111 option-B ruling, the PAUSE leg by the #2150

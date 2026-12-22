@@ -43,7 +43,7 @@ const VIEW_CONTEXTS: [ContextId; 8] = [
 ];
 
 /// Every `FlowTag` whose `scope_head()` returns a non-empty modal chain.
-const MODAL_FLOW_TAGS: [FlowTag; 8] = [
+const MODAL_FLOW_TAGS: [FlowTag; 9] = [
     FlowTag::Palette,
     FlowTag::FocusMode,
     FlowTag::TrackEntries,
@@ -54,6 +54,10 @@ const MODAL_FLOW_TAGS: [FlowTag; 8] = [
     // The capture dialog (#2157, the fielded-popover type rule's
     // fourth member): the flow-backed masked member.
     FlowTag::Capture,
+    // The date editors' declared head masks (#2158 — the
+    // fielded-popover type rule's flow-backed member): the
+    // enumeration must cover its bound dismiss rung's context.
+    FlowTag::EditDate,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

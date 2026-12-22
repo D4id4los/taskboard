@@ -675,8 +675,8 @@ landed):
 | Timer-setter (=on_timers_setter_opened=) | =src/adapter/seams/timer.rs= | habit-quota + habit-pause |
 | Habit-quota (the =(Flow::None, UiEffect::HabitQuotaEdit)= arm) | =src/adapter/interpret.rs= | timer-setter + habit-pause |
 | Habit-pause (the =(_, UiEffect::HabitPauseOpen)= arm + the =on_habits_pause_asked= seam) | =src/adapter/interpret.rs=, =src/adapter/seams/habit.rs= | timer-setter + habit-quota |
-| Command palette, export dialog, and the flow chords (capture, focus overlay, review walk) — B3b | the =OpenPalette= / =ExportDialogOpen= / =BeginCapture= / =ToggleFocusMode= / =OpenReviewWalk= arms in =src/adapter/interpret.rs= | the three popovers (the SETTER's chord face is masked too (#2111 option B) — its remaining settle rows are the direct dispatch_action routes' cross-close; the quota, the pause editor (#2150) and the series pause (#2154) arms are defensive — their own total masks already block every chord; the #2154 re-pin: the pause editor's five chord-route rows read ExclusiveByMask; since #2157 the capture dialog's own =CaptureDialog= total mask blocks its chord face the same way — the =BeginCapture= arm settles the three popovers and its =ExclusiveByMask= rows pin the reverse face) |
-| Habit history (=open_habit_history_from_subject= — the =(Flow::None, UiEffect::HabitHistoryOpen)= arm and the =on_habit_editor_history_clicked= seam; Decision 28, #1990; the palette's id-exact habit commit =settle_palette_target= at the =apply_palette_invoke= funnel, the =(Flow::Palette, UiEffect::ShowTask)= arm, and the =on_palette_row_activated= seam; #2006) | =src/adapter/effects.rs= | the three popovers (the export dialog's shape: the SETTER's chord face is masked too (#2111) — the settle arm remains its direct-route cross-close; the quota, the pause editor (#2150) and the series pause (#2154) arms are defensive — their own total masks already block every chord; the capture dialog's (#2157) is defensive the same way) |
+| Command palette, export dialog, and the flow chords (capture, focus overlay, review walk) — B3b | the =OpenPalette= / =ExportDialogOpen= / =BeginCapture= / =ToggleFocusMode= / =OpenReviewWalk= arms in =src/adapter/interpret.rs= | the three popovers (the SETTER's chord face is masked too (#2111 option B) — its remaining settle rows are the direct dispatch_action routes' cross-close; the quota, the pause editor (#2150), the series pause (#2154) and the date editors (#2158) arms are defensive — their own total masks already block every chord; the #2154 re-pin: the pause editor's five chord-route rows read ExclusiveByMask; since #2157 the capture dialog's own =CaptureDialog= total mask blocks its chord face the same way — the =BeginCapture= arm settles the three popovers and its =ExclusiveByMask= rows pin the reverse face) |
+| Habit history (=open_habit_history_from_subject= — the =(Flow::None, UiEffect::HabitHistoryOpen)= arm and the =on_habit_editor_history_clicked= seam; Decision 28, #1990; the palette's id-exact habit commit =settle_palette_target= at the =apply_palette_invoke= funnel, the =(Flow::Palette, UiEffect::ShowTask)= arm, and the =on_palette_row_activated= seam; #2006) | =src/adapter/effects.rs= | the three popovers (the export dialog's shape: the SETTER's chord face is masked too (#2111) — the settle arm remains its direct-route cross-close; the quota, the pause editor (#2150), the series pause (#2154) and the date editors (#2158) arms are defensive — their own total masks already block every chord; the capture dialog's (#2157) is defensive the same way) |
 
 Pointer-grammar note: the twins' DIRECT openers are pointer clicks
 outside the other popover's panel, so the first underlay eats the
@@ -847,9 +847,14 @@ window-level overlay host) fails on an unclassified arming flag or
 an unclassified fielded host; =presets_mask_only_the_modal_contexts=
 pins the mask list. (Rulings: #2111 option B — the timer setter;
 #2150 option 1 — the habit pause editor and the create form; #2154 —
-the series pause editor and the rule itself. The known declared-head
-members awaiting their masks: the capture dialog #2157, the
-due/scheduled date editors #2158 — their issues carry the work.)
+the series pause editor and the rule itself; #2158 — the
+due/scheduled date editors, the type rule's flow-backed member: the
+declared =DateEditor= head masks every phase and the picker phases
+complete it with the non-masking =DatePicker= grammar. The known
+declared-head members all carry their masks now: the capture
+dialog's =CaptureDialog= total mask landed with #2157 and the date
+editors' =DateEditor= head with #2158 — no declared-head member
+awaits a mask.)
 
 *The capture-law yield exception (Decision 26.7, #1926 — recorded as
 law 2026-12-19):* the capture consults, ahead of the resolver's

@@ -91,7 +91,9 @@ const MASKED_FLAGS: &[FlagRow] = &[
     // The fielded-popover family (the type rule's members): the
     // quota (#1744), the timer setter (#2111), the habit pause
     // editor and the habit create form (#2150), the series pause
-    // editor (#2154).
+    // editor (#2154), and the due/scheduled date editors (#2158 —
+    // the type rule's flow-backed member: the `date_editor` mirror
+    // of the `Flow::EditDate` chain truth).
     FlagRow {
         flag: "habit_quota",
         context: ContextId::HabitQuota,
@@ -118,6 +120,10 @@ const MASKED_FLAGS: &[FlagRow] = &[
     FlagRow {
         flag: "capture_dialog",
         context: ContextId::CaptureDialog,
+    },
+    FlagRow {
+        flag: "date_editor",
+        context: ContextId::DateEditor,
     },
     // The full habit editor (#1780): the TaskDetail-root variant's
     // modal context — fielded, masked.
@@ -305,6 +311,7 @@ fn shell_with(flag: &str) -> KeymapShell {
         "habit_create" => shell.habit_create = true,
         "series_pause" => shell.series_pause = true,
         "capture_dialog" => shell.capture_dialog = true,
+        "date_editor" => shell.date_editor = true,
         "habit_editor" => shell.habit_editor = true,
         "undo_picker" => shell.undo_picker = true,
         "cascade_confirm" => shell.cascade_confirm = true,
@@ -338,9 +345,11 @@ struct HostRow {
 /// name or the mount guard's condition); a mount whose key is absent
 /// from this table REDs Side B (the deleted-capture-row bite).
 const HOST_ROWS: &[HostRow] = &[
-    // The due/scheduled date editors' host (#2158's work): fielded,
-    // armed by the DECLARED `Flow::EditDate` head (empty today — the
-    // vi clean-close law is the sensitive half of that chunk).
+    // The due/scheduled date editors' host (#2158's mask): fielded,
+    // armed by the DECLARED `Flow::EditDate` head (the `DateEditor`
+    // total mask — the picker phases complete it with the
+    // `DatePicker` grammar; the clean-close ladder rides the mask's
+    // Escape rung).
     HostRow {
         key: "editor-overlay :=",
         fielded: true,
@@ -468,10 +477,9 @@ const CHILD_PANEL_MOUNTS: usize = 8;
 /// `scope_head` enumeration (a deleted flow fails the census at
 /// compile time via the enum; a retired declaration REDs this
 /// scan), and its head context — when the declaration is non-empty —
-/// sits in every preset's masks list. The declared-EMPTY head
-/// (`EditDate`) pins its current truth: still empty (the #2158 chunk
-/// flips that row's classification when it lands its mask; `Capture`
-/// flipped with #2157's mask).
+/// sits in every preset's masks list. The declared-EMPTY pin is now
+/// vacuous: `Capture` flipped with #2157's mask, and the `EditDate`
+/// twin landed its own — #2158 — both rows read Masked above.
 const HEAD_ROWS: &[(&str, FlowHead)] = &[
     ("Labels", FlowHead::Masked(ContextId::Labels)),
     ("RecurEditor", FlowHead::Masked(ContextId::RecurEditor)),
@@ -484,12 +492,17 @@ const HEAD_ROWS: &[(&str, FlowHead)] = &[
     ("TrackEntries", FlowHead::Masked(ContextId::TrackEntries)),
     ("FocusMode", FlowHead::Masked(ContextId::FocusMode)),
     ("Capture", FlowHead::Masked(ContextId::CaptureDialog)),
-    ("EditDate", FlowHead::DeclaredEmpty),
+    ("EditDate", FlowHead::Masked(ContextId::DateEditor)),
 ];
 
 #[derive(Clone, Copy)]
 enum FlowHead {
     Masked(ContextId),
+    // Vacuous since both awaited members carry their masks (#2157's
+    // `CaptureDialog`, #2158's `DateEditor`): the classification
+    // vocabulary stays — a future declared-empty head re-arms this
+    // arm (the row's classification IS the pin).
+    #[allow(dead_code)]
     DeclaredEmpty,
 }
 
@@ -690,9 +703,10 @@ fn fielded_popover_census_side_b_verifies_every_fielded_hosts_arming() {
                         );
                     }
                 }
-                // DeclaredEmpty: the type rule's remaining unscheduled
-                // member (#2158 — `EditDate`; `Capture` flipped with
-                // #2157's mask) — its filed issue carries; the row's
+                // DeclaredEmpty: the type rule's declared-empty
+                // members' pin — vacuous today (`Capture` flipped
+                // with #2157's mask; the `EditDate` twin landed its
+                // mask — #2158 — and reads Masked); the row's
                 // classification IS the pin.
             }
         }

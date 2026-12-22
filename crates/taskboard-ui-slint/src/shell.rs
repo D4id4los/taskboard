@@ -129,6 +129,19 @@ pub struct KeymapShell {
     /// facts don't describe; every real state rides the DECLARED
     /// `FlowTag::Capture` head through the chain walk.
     pub capture_dialog: bool,
+    /// The due/scheduled date editor is open (#2158, operator ruling
+    /// 2026-12-21 — the fielded-popover type rule): mirrors the
+    /// `Flow::EditDate` chain truth (the `chain_has_flow` pull in
+    /// `sync_view_context` — a child level on the chain's top must
+    /// not unmask the editor) so the scope stack flips to
+    /// `[DateEditor, ViInsert, Global]` (the picker phases complete
+    /// the head with `DatePicker`, keyscope's
+    /// `date_editor_scope_head`) and the zero-row head masks every
+    /// stroke the editor's own arms/stops do not claim while the
+    /// editor holds. The boolean arm stays as the fallback for the
+    /// legacy synthetic states the chain facts don't describe (the
+    /// T-S1 checklist).
+    pub date_editor: bool,
     /// The full habit editor is mounted (#1780): mirrors
     /// `view == TaskDetail && subject_habit().is_some()` so the scope
     /// stack flips to `[HabitEditor, ViInsert, Global]` and the editor's

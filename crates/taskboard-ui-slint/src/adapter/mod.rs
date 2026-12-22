@@ -1795,6 +1795,12 @@ impl crate::UiHandle {
                 // mask context like `SeriesPause` — the dialog's mount
                 // is the flow's contract; no view derive rides it.
                 | ContextId::CaptureDialog
+                // The due/scheduled date editors' mask (#2158, the
+                // fielded-popover type rule's flow-backed member): a
+                // non-routable mask context like `SeriesPause` — the
+                // editor's identity rides the FLOW, not a view write;
+                // no view derive rides it.
+                | ContextId::DateEditor
                 | ContextId::HabitEditor
                 | ContextId::BoardColorPick
                 | ContextId::UndoPicker

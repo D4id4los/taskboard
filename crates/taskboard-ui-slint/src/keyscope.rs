@@ -266,6 +266,33 @@ fn independent_popover_mask_arm(shell: &KeymapShell) -> Option<Vec<ContextId>> {
     }
     None
 }
+
+/// The date editor's completed masking head (#2158, operator ruling
+/// 2026-12-21 — the fielded-popover type rule, Decision 55): the
+/// declared `FlowTag::EditDate` head, completed with the picker's
+/// grammar context INSERTED AT THE FRONT exactly while the picker
+/// phases arm (D25/D-δ1 — the same one-line predicate the D25 push in
+/// `scope_stack` repeats for the tail chain; append and insert are
+/// different shapes, so the predicate is spelled twice — both sites
+/// carry the D25/D-δ1 names and are greppable twins). The picker
+/// grammar must PRECEDE the mask: `Keymap::visible_chain` truncates
+/// at the FIRST masking context, so a head-leading `DatePicker` keeps
+/// the picker's rows reachable in the picker phases while everything
+/// below the `DateEditor` head starves; the bare Return/Escape
+/// exemption rides inside `field_phase_head_arms`. Consumed by BOTH
+/// call sites — the chain walk (the declared `Flow::EditDate` head)
+/// and the `date_editor` boolean fallback arm (the legacy synthetic
+/// states the chain facts don't describe).
+fn date_editor_scope_head(inputs: &ScopeInputs<'_>, bare_head: &[ContextId]) -> Vec<ContextId> {
+    if inputs.shell.date_picker_grid || inputs.field_phase_head_arms() {
+        let mut head = bare_head.to_vec();
+        head.insert(0, ContextId::DatePicker);
+        head
+    } else {
+        bare_head.to_vec()
+    }
+}
+
 /// The ordered context stack under the pulled facts. Byte-equal to
 /// the retired `KeymapShell::chain` for every legacy state (the T-S1
 /// port checklist pins every shape); the two declared deltas are the
@@ -287,6 +314,13 @@ pub fn scope_stack(inputs: &ScopeInputs) -> Vec<ContextId> {
     for tag in inputs.chain {
         let head = tag.scope_head();
         if !head.is_empty() {
+            // The date editor's phase-aware head completion (#2158,
+            // D25/D-δ1): the declared EditDate head gains the picker
+            // grammar at its front while the picker phases arm —
+            // see `date_editor_scope_head`.
+            if matches!(tag, crate::surfaces::FlowTag::EditDate) {
+                return date_editor_scope_head(inputs, head);
+            }
             return head.to_vec();
         }
     }
@@ -320,6 +354,17 @@ pub fn scope_stack(inputs: &ScopeInputs) -> Vec<ContextId> {
         // state rides the DECLARED `FlowTag::Capture` head through
         // the chain walk above, byte-equal either way.
         return crate::surfaces::FlowTag::Capture.scope_head().to_vec();
+    }
+    if shell.date_editor {
+        // The due/scheduled date editor's mask (#2158, operator
+        // ruling 2026-12-21 — the fielded-popover type rule):
+        // flow-backed, so the arm mirrors the walk's completed head
+        // (`date_editor_scope_head` — the picker phases complete it
+        // with the `DatePicker` grammar, D25/D-δ1). The arm serves
+        // the legacy synthetic states the chain facts don't
+        // describe (the census's Side-A truth); the chain walk
+        // shadows it for every real state.
+        return date_editor_scope_head(inputs, crate::surfaces::FlowTag::EditDate.scope_head());
     }
     if shell.notification_surface {
         // The notification surface's ENGAGED mask (US-6/W-6, D-N1):
@@ -1701,6 +1746,154 @@ mod tests {
                 ContextId::ViInsert,
                 ContextId::Global,
             ]
+        );
+    }
+
+    /// The date editor's boolean-form pin (#2158, operator ruling
+    /// 2026-12-21 — the fielded-popover type rule): the armed
+    /// `date_editor` mirror arms the masking `DateEditor` head —
+    /// the `series_pause` twin's shape, one flow-backed member
+    /// later.
+    #[test]
+    fn date_editor_arms_its_masking_scope_head() {
+        let shell = KeymapShell {
+            date_editor: true,
+            view: Some(ContextId::Today),
+            ..KeymapShell::default()
+        };
+        let no_flow = Flow::None;
+        let i = inputs(&shell, &no_flow, false, false);
+        assert_eq!(
+            scope_stack(&i),
+            vec![
+                ContextId::DateEditor,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ]
+        );
+    }
+
+    /// The chain-form pin (#2158): the `Flow::EditDate` level's
+    /// DECLARED head masks — the boolean fallback's byte-equal twin
+    /// (the walk completes it phase-aware; on these pickerless
+    /// facts the bare triple).
+    #[test]
+    fn the_date_editor_chain_declares_its_masking_head() {
+        let shell = KeymapShell::default();
+        let edit_date = Flow::EditDate {
+            task: TaskId::from_uuid(uuid::Uuid::now_v7()),
+            field: DateField::Due,
+        };
+        let i = ScopeInputs {
+            shell: &shell,
+            picker_open: false,
+            editor_focus: false,
+            flow: &edit_date,
+            chain: &[crate::surfaces::FlowTag::EditDate],
+            stroke: None,
+            at_key_doorway: false,
+            preset: crate::keymap::Preset::Standard,
+        };
+        assert_eq!(
+            scope_stack(&i),
+            vec![
+                ContextId::DateEditor,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ]
+        );
+    }
+
+    /// The phase-aware completion's grid-phase pin (#2158, D25): the
+    /// picker grammar PRECEDES the mask — the visible chain keeps the
+    /// picker's rows reachable while the mask cuts everything below
+    /// (`Keymap::visible_chain` truncates at the FIRST masking
+    /// context).
+    #[test]
+    fn the_date_editor_head_carries_the_picker_grammar_in_grid_phase() {
+        let shell = KeymapShell {
+            date_picker_grid: true,
+            ..KeymapShell::default()
+        };
+        let edit_date = Flow::EditDate {
+            task: TaskId::from_uuid(uuid::Uuid::now_v7()),
+            field: DateField::Due,
+        };
+        let i = ScopeInputs {
+            shell: &shell,
+            picker_open: false,
+            editor_focus: false,
+            flow: &edit_date,
+            chain: &[crate::surfaces::FlowTag::EditDate],
+            stroke: None,
+            at_key_doorway: false,
+            preset: crate::keymap::Preset::Standard,
+        };
+        assert_eq!(
+            scope_stack(&i),
+            vec![
+                ContextId::DatePicker,
+                ContextId::DateEditor,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ]
+        );
+    }
+
+    /// The phase-aware completion's field-phase pin (#2158, D-δ1):
+    /// the bare Return/Escape exemption rides inside
+    /// `field_phase_head_arms` — the exempt strokes see the BARE
+    /// `DateEditor` head (Return falls to the field's `accepted`,
+    /// Escape to the mask's dismiss rung → the ladder's step-back),
+    /// every other stroke sees the picker grammar lead.
+    #[test]
+    fn the_date_editor_field_phase_exempts_bare_return_and_escape_from_the_picker_head() {
+        let shell = KeymapShell {
+            date_editor: true,
+            ..KeymapShell::default()
+        };
+        let edit_date = Flow::EditDate {
+            task: TaskId::from_uuid(uuid::Uuid::now_v7()),
+            field: DateField::Due,
+        };
+        let exempt = ScopeInputs {
+            shell: &shell,
+            picker_open: true,
+            editor_focus: false,
+            flow: &edit_date,
+            chain: &[crate::surfaces::FlowTag::EditDate],
+            stroke: Some(parse_stroke("Return")),
+            at_key_doorway: true,
+            preset: crate::keymap::Preset::Standard,
+        };
+        let stack = scope_stack(&exempt);
+        assert_eq!(
+            stack,
+            vec![
+                ContextId::DateEditor,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ],
+            "bare Return is exempt from the picker head (the field's \
+             own commit route stays)"
+        );
+        assert!(
+            !stack.contains(&ContextId::DatePicker),
+            "no DatePicker row resolves over the exempt stroke"
+        );
+        let armed = ScopeInputs {
+            stroke: Some(parse_stroke("Left")),
+            ..exempt
+        };
+        assert_eq!(
+            scope_stack(&armed),
+            vec![
+                ContextId::DatePicker,
+                ContextId::DateEditor,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ],
+            "a non-exempt stroke's head leads with the picker grammar"
         );
     }
 

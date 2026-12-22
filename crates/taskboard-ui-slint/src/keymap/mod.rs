@@ -1794,6 +1794,13 @@ mod tests {
                     // the dialog holds, no key reaches the surface
                     // beneath it.
                     ContextId::CaptureDialog,
+                    // The due/scheduled date editors (#2158,
+                    // operator ruling 2026-12-21 — the
+                    // fielded-popover type rule, Decision 55):
+                    // flow-modal masking like `EditRecur` — while
+                    // the editor holds, no key reaches the surface
+                    // beneath it.
+                    ContextId::DateEditor,
                     // The full habit editor (#1780): non-flow modal
                     // masking like `HabitHistory` / `HabitQuota`.
                     ContextId::HabitEditor,
