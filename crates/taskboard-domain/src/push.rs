@@ -363,21 +363,7 @@ pub struct PushGroup {
 /// let t = |secs: i64| Utc.timestamp_opt(secs, 0).unwrap();
 /// let task_id = TaskId::from(uuid::Uuid::from_u128(1));
 /// let stack_id = StackId::from(uuid::Uuid::from_u128(2));
-/// let clocks = TaskClocks {
-///     title: t(100),
-///     description: t(100),
-///     duedate: t(100),
-///     scheduled: t(100),
-///     done: t(100),
-///     position: t(100),
-///     effort: t(100),
-///     importance: t(100),
-///     urgency: t(100),
-///     recur: t(100),
-///     kind: t(100),
-///     archived: t(100),
-///     deleted: t(100),
-/// };
+/// let clocks = TaskClocks::stamped(t(100));
 /// let task = Task {
 ///     id: task_id,
 ///     remote: None,
@@ -937,23 +923,7 @@ mod tests {
     }
 
     fn clocks(at: i64) -> TaskClocks {
-        let t = ts(at);
-        TaskClocks {
-            title: t,
-            description: t,
-            duedate: t,
-            scheduled: t,
-            done: t,
-            position: t,
-            effort: t,
-            importance: t,
-            urgency: t,
-            recur: t,
-            kind: t,
-
-            archived: t,
-            deleted: t,
-        }
+        TaskClocks::stamped(ts(at))
     }
 
     fn stack_clocks(at: i64) -> StackClocks {

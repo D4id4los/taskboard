@@ -287,22 +287,7 @@ mod tests {
 
             archived: false,
             deleted: false,
-            clocks: crate::entities::TaskClocks {
-                title: epoch(),
-                description: epoch(),
-                duedate: epoch(),
-                scheduled: epoch(),
-                done: epoch(),
-                position: epoch(),
-                effort: epoch(),
-                importance: epoch(),
-                urgency: epoch(),
-                recur: epoch(),
-                kind: epoch(),
-
-                archived: epoch(),
-                deleted: epoch(),
-            },
+            clocks: crate::entities::TaskClocks::stamped(epoch()),
             authors: crate::entities::TaskAuthors::default(),
             remote_seen: None,
             remote_baseline: None,

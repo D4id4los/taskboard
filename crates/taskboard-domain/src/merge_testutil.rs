@@ -76,22 +76,7 @@ pub(crate) fn remote_task(stack: u64, card: u64, last_modified: i64) -> RemoteTa
 }
 
 pub(crate) fn clocks_at(t: i64) -> TaskClocks {
-    TaskClocks {
-        title: ts(t),
-        description: ts(t),
-        duedate: ts(t),
-        scheduled: ts(t),
-        done: ts(t),
-        position: ts(t),
-        effort: ts(t),
-        importance: ts(t),
-        urgency: ts(t),
-        recur: ts(t),
-        kind: ts(t),
-
-        archived: ts(t),
-        deleted: ts(t),
-    }
+    TaskClocks::stamped(ts(t))
 }
 
 /// The baseline a fresh observation of `remote` produces (test-side

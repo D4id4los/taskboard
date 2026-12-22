@@ -772,22 +772,7 @@ mod tests {
 
             archived: false,
             deleted: false,
-            clocks: TaskClocks {
-                title: ts(100),
-                description: ts(100),
-                duedate: ts(100),
-                scheduled: ts(100),
-                done: ts(100),
-                position: ts(100),
-                effort: ts(100),
-                importance: ts(100),
-                urgency: ts(100),
-                recur: ts(100),
-                kind: ts(100),
-
-                archived: ts(100),
-                deleted: ts(100),
-            },
+            clocks: TaskClocks::stamped(ts(100)),
             authors: crate::entities::TaskAuthors::default(),
             remote_seen: None,
             remote_baseline: None,
@@ -1339,21 +1324,7 @@ mod tests {
         let s = stack(1, "s", false);
         let mut local = task(11, s.id, "t", false);
         let mut bound = task(10, s.id, "t", true);
-        local.clocks = TaskClocks {
-            title: ts(300),
-            description: ts(300),
-            duedate: ts(300),
-            scheduled: ts(300),
-            done: ts(300),
-            position: ts(300),
-            effort: ts(300),
-            importance: ts(300),
-            urgency: ts(300),
-            recur: ts(300),
-            kind: ts(300),
-            archived: ts(300),
-            deleted: ts(300),
-        };
+        local.clocks = TaskClocks::stamped(ts(300));
         local.duedate = Some(ts(200));
         local.scheduled = Some(ts(200));
         local.done = Some(ts(100));
@@ -1365,21 +1336,7 @@ mod tests {
         local.recur = Some(recur_rule(0x555));
         local.kind = crate::entities::TaskKind::Tracker;
         local.archived = true;
-        bound.clocks = TaskClocks {
-            title: ts(100),
-            description: ts(100),
-            duedate: ts(100),
-            scheduled: ts(100),
-            done: ts(100),
-            position: ts(100),
-            effort: ts(100),
-            importance: ts(100),
-            urgency: ts(100),
-            recur: ts(100),
-            kind: ts(100),
-            archived: ts(100),
-            deleted: ts(100),
-        };
+        bound.clocks = TaskClocks::stamped(ts(100));
         bound.duedate = Some(ts(50));
         bound.scheduled = Some(ts(50));
         bound.done = Some(ts(50));
@@ -1748,22 +1705,7 @@ mod proptests {
 
             archived: false,
             deleted: false,
-            clocks: TaskClocks {
-                title: ts(100),
-                description: ts(100),
-                duedate: ts(100),
-                scheduled: ts(100),
-                done: ts(100),
-                position: ts(100),
-                effort: ts(100),
-                importance: ts(100),
-                urgency: ts(100),
-                recur: ts(100),
-                kind: ts(100),
-
-                archived: ts(100),
-                deleted: ts(100),
-            },
+            clocks: TaskClocks::stamped(ts(100)),
             authors: crate::entities::TaskAuthors::default(),
             remote_seen: None,
             remote_baseline: None,

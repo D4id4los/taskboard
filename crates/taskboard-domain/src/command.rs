@@ -1344,7 +1344,7 @@ fn completion_spawn(
     successor.deleted = false;
     // The rule copies verbatim — same series, anchor, pattern, bound,
     // `continued_from`.
-    successor.clocks = all_task_clocks(now);
+    successor.clocks = TaskClocks::stamped(now);
     successor.authors = all_task_authors(author);
 
     let mut actions = vec![PersistenceAction::UpsertTask(successor.clone())];
@@ -1631,7 +1631,7 @@ pub fn plan_command(
 
                 archived: false,
                 deleted: false,
-                clocks: all_task_clocks(now),
+                clocks: TaskClocks::stamped(now),
                 authors: all_task_authors(author),
                 remote_seen: None,
                 remote_baseline: None,
@@ -1756,7 +1756,7 @@ pub fn plan_command(
 
                 archived: false,
                 deleted: false,
-                clocks: all_task_clocks(now),
+                clocks: TaskClocks::stamped(now),
                 authors: all_task_authors(author),
                 remote_seen: None,
                 remote_baseline: None,
@@ -4718,7 +4718,7 @@ pub fn plan_command(
                 kind: crate::entities::TaskKind::Standard,
                 archived: false,
                 deleted: false,
-                clocks: all_task_clocks(now),
+                clocks: TaskClocks::stamped(now),
                 authors: all_task_authors(author),
                 remote_seen: None,
                 remote_baseline: None,
@@ -5323,25 +5323,6 @@ fn all_task_authors(author: Option<crate::ids::AuthorId>) -> crate::entities::Ta
     }
 }
 
-fn all_task_clocks(now: DateTime<Utc>) -> TaskClocks {
-    TaskClocks {
-        title: now,
-        description: now,
-        duedate: now,
-        scheduled: now,
-        done: now,
-        position: now,
-        effort: now,
-        importance: now,
-        urgency: now,
-        recur: now,
-        kind: now,
-
-        archived: now,
-        deleted: now,
-    }
-}
-
 fn no_op() -> CommandPlan {
     CommandPlan {
         actions: Vec::new(),
@@ -5395,22 +5376,7 @@ mod tests {
     }
 
     fn clocks(secs: i64) -> TaskClocks {
-        TaskClocks {
-            title: ts(secs),
-            description: ts(secs),
-            duedate: ts(secs),
-            scheduled: ts(secs),
-            done: ts(secs),
-            position: ts(secs),
-            effort: ts(secs),
-            importance: ts(secs),
-            urgency: ts(secs),
-            recur: ts(secs),
-            kind: ts(secs),
-
-            archived: ts(secs),
-            deleted: ts(secs),
-        }
+        TaskClocks::stamped(ts(secs))
     }
 
     pub(crate) fn task(id: u64, stack_id: StackId, bound: bool) -> Task {
@@ -5975,7 +5941,7 @@ mod tests {
         assert_eq!(created.stack, stack_id());
         assert_eq!(created.order, 7);
         assert!(!created.deleted && created.done.is_none() && created.remote.is_none());
-        assert_eq!(created.clocks, all_task_clocks(now()));
+        assert_eq!(created.clocks, TaskClocks::stamped(now()));
         let PersistenceAction::EnqueueOp(op) = &plan.actions[1] else {
             panic!("second action must be the enqueue");
         };
@@ -17412,7 +17378,7 @@ mod tests {
     mod author_stamp {
         use super::super::{
             AppState, CommandError, CommandPlan, PendingOp, PersistenceAction, StateCommand,
-            TaskChanges, all_task_authors, all_task_clocks, plan_command,
+            TaskChanges, TaskClocks, all_task_authors, plan_command,
         };
         use super::{BOARD, LABEL, base, now, task_id, test_day};
         use crate::entities::{BoardAuthors, LabelAuthors};
@@ -17538,7 +17504,7 @@ mod tests {
                 .unwrap(),
             );
             assert_eq!(create_task.authors, all_task_authors(Some(a)));
-            assert_eq!(create_task.clocks, all_task_clocks(now()));
+            assert_eq!(create_task.clocks, TaskClocks::stamped(now()));
 
             let capture = upserted_task(
                 &plan_with_author(
@@ -20228,7 +20194,7 @@ mod series_tests {
                 .collect::<BTreeMap<_, _>>(),
         );
         // Newborn clocks: every slot at the spawn instant.
-        assert_eq!(successor.clocks, all_task_clocks(now()));
+        assert_eq!(successor.clocks, TaskClocks::stamped(now()));
     }
 
     // ---- 2: the midpoint insertion rule (D-E4) -------------------------

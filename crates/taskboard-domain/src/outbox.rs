@@ -404,23 +404,7 @@ mod tests {
     }
 
     fn task_clocks() -> crate::entities::TaskClocks {
-        let t = ts(100);
-        crate::entities::TaskClocks {
-            title: t,
-            description: t,
-            duedate: t,
-            scheduled: t,
-            done: t,
-            position: t,
-            effort: t,
-            importance: t,
-            urgency: t,
-            recur: t,
-            kind: t,
-
-            archived: t,
-            deleted: t,
-        }
+        crate::entities::TaskClocks::stamped(ts(100))
     }
 
     fn ts(secs: i64) -> chrono::DateTime<chrono::Utc> {

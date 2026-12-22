@@ -448,6 +448,31 @@ fn kind_clock_default() -> DateTime<Utc> {
     BoardClocks::epoch()
 }
 
+impl TaskClocks {
+    /// The uniform write stamp: every field written at `at` — the stamp
+    /// a freshly created local row carries (planner create/restore
+    /// paths) and the stamp remote adoption writes (every clock set to
+    /// the remote `lastModified`).
+    #[must_use]
+    pub fn stamped(at: DateTime<Utc>) -> Self {
+        Self {
+            title: at,
+            description: at,
+            duedate: at,
+            scheduled: at,
+            done: at,
+            position: at,
+            effort: at,
+            importance: at,
+            urgency: at,
+            recur: at,
+            kind: at,
+            archived: at,
+            deleted: at,
+        }
+    }
+}
+
 /// Per-field write timestamps of a [`Stack`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StackClocks {
@@ -1005,6 +1030,27 @@ mod tests {
             BoardClocks::epoch(),
             "storage decode must accept the epoch"
         );
+    }
+
+    #[test]
+    fn stamped_sets_every_field_to_the_instant() {
+        let at = DateTime::parse_from_rfc3339("2026-03-04T05:06:07Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let clocks = TaskClocks::stamped(at);
+        assert_eq!(clocks.title, at);
+        assert_eq!(clocks.description, at);
+        assert_eq!(clocks.duedate, at);
+        assert_eq!(clocks.scheduled, at);
+        assert_eq!(clocks.done, at);
+        assert_eq!(clocks.position, at);
+        assert_eq!(clocks.effort, at);
+        assert_eq!(clocks.importance, at);
+        assert_eq!(clocks.urgency, at);
+        assert_eq!(clocks.recur, at);
+        assert_eq!(clocks.kind, at);
+        assert_eq!(clocks.archived, at);
+        assert_eq!(clocks.deleted, at);
     }
 
     #[test]

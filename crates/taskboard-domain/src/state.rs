@@ -1019,22 +1019,7 @@ mod sync_states_tests {
 
             archived: false,
             deleted: false,
-            clocks: TaskClocks {
-                title: ts(100),
-                description: ts(100),
-                duedate: ts(100),
-                scheduled: ts(100),
-                done: ts(100),
-                position: ts(100),
-                effort: ts(100),
-                importance: ts(100),
-                urgency: ts(100),
-                recur: ts(100),
-                kind: ts(100),
-
-                archived: ts(100),
-                deleted: ts(100),
-            },
+            clocks: TaskClocks::stamped(ts(100)),
             authors: crate::entities::TaskAuthors::default(),
             remote_seen: None,
             remote_baseline: None,
