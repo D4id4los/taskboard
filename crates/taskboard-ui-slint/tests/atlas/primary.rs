@@ -150,6 +150,22 @@ pub(super) const TASK_VIEW_CELLS: &[Cell] = task_view_cells![
     ("task-view-1.0-600-700", 1.0, 600, 700),
 ];
 
+/// The task-view mid-scale short cell (#1837): the 1.5 row's height-700
+/// sample, the one reachable cell the 14-cell table above misses (width
+/// 1000/1.5 ≈ 666.7 ≥ 480, height 700/1.5 ≈ 466.7 ≥ 400 — the manifest
+/// header's reachability law, `app-window.slint` min 480/400 px ×
+/// base-scale).
+///
+/// Deliberately a ONE-CELL capture job, not a row in
+/// [`TASK_VIEW_CELLS`] (the chunk-A #1961 precedent,
+/// `capture_habit_edit_readonly_cell` + `HABIT_EDIT_READONLY_CELLS`):
+/// the regen path re-renders EVERY cell of the filtered capture job
+/// with the per-run minted capture date, so a regen of the 14-cell
+/// matrix job would date-bump 14 committed sidecars; this job's only
+/// regen filter touches exactly the new cell's files.
+pub(super) const TASK_VIEW_MID_SHORT_CELLS: &[Cell] =
+    task_view_cells![("task-view-1.5-700", 1.5, 1000, 700)];
+
 /// The board atlas cells hold across the primary matrix: every board
 /// cell captures, comparator-compares (or regenerates), and verifies
 /// its sidecar against the settled frame.
@@ -172,6 +188,15 @@ fn the_task_view_atlas_cells_hold_across_the_scale_width_height_matrix() {
     common::run_capture_job(capture_task_view_cells);
 }
 
+/// The task-view mid-scale short cell holds (#1837): the one-cell job
+/// captures, comparator-compares (or regenerates), and verifies its
+/// sidecar against the settled frame — the same walk (`TASK_VIEW_META`)
+/// at the 1.5 × 1000 × 700 axes.
+#[test]
+fn the_task_view_mid_short_atlas_cell_holds() {
+    common::run_capture_job(capture_task_view_mid_short_cell);
+}
+
 /// The board surface's capture job (the settle table's subject: the
 /// trivial settle).
 fn capture_board_cells(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
@@ -192,6 +217,14 @@ fn capture_today_cells(driver: &mut SlintDriver, capture_date: &str, regen: bool
 /// trivial settle).
 fn capture_task_view_cells(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
     for cell in TASK_VIEW_CELLS {
+        common::per_cell_capture(driver, cell, &TASK_VIEW_META, capture_date, regen);
+    }
+}
+
+/// The mid-scale short cell's own capture job (the one-cell pattern's
+/// reason lives on [`TASK_VIEW_MID_SHORT_CELLS`]; the trivial settle).
+fn capture_task_view_mid_short_cell(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
+    for cell in TASK_VIEW_MID_SHORT_CELLS {
         common::per_cell_capture(driver, cell, &TASK_VIEW_META, capture_date, regen);
     }
 }
