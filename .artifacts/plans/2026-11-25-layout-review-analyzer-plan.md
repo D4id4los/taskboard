@@ -312,3 +312,17 @@ emitter), the example report + `findings.toml` generated (report ~200–400
 lines depending on finding density), this plan. No Rust, no CI, no
 manifest or golden changes. Total hand-written ~800–1000 lines; total
 diff ~1100–1400.
+
+---
+
+## Amendment 2026-12-22 — #2176 (operator ruling, comment 7947587991)
+
+D6's "no CI wiring, no nextest test, no pre-commit hook" held for the
+analyzer as a whole; the ruling narrows it. The constructed-case pin
+suite (`--self-test`) now runs as one step in `.github/workflows/ci.yml`'s
+`check` job (plan:
+`.artifacts/plans/2026-12-22-layout-analyzer-self-test-ci-plan.md`). The
+corpus posture is unchanged: no CI step runs the corpus, findings stay
+advisory, a corpus run's exit code stays 0-on-completion. D6 remains
+verbatim for the corpus lane; this note, not a rewrite of D1-D9, records
+the narrowing.

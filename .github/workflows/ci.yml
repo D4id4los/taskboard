@@ -103,6 +103,36 @@ jobs:
         # release workflow) against regressions in its golden cases.
         run: python3 scripts/changelog.py self-test
 
+      - name: Layout Review Analyzer Self-Test
+        # Guards scripts/layout_review.py's constructed-case pin suite
+        # (--self-test: the A1/A2/T1/M1/C1/Q1/I1 classification bands,
+        # the #1836 manifest-vs-filename seam, the #1462/#1837
+        # fixture-noise re-grades, the host-edge re-grades, the geometry
+        # detectors, the #1892/#2121 sidecar seams) — until #2176 those
+        # pins ran only when an agent remembered to type the command.
+        # Scope of the 2026-12-22 operator ruling (comment 7947587991):
+        # the pins only — the analyzer's corpus findings stay advisory;
+        # nothing here runs the corpus and nothing gates on a finding.
+        # numpy + Pillow are not guaranteed on the runner image: probe,
+        # then apt with the #1671 retry discipline (the Workflow-lint
+        # step's pattern). The run itself is ~1 s, no build.
+        run: |
+          set -euo pipefail
+          if ! python3 -c 'import numpy, PIL' 2>/dev/null; then
+            apt_opts=(-o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+            install_once() {
+              sudo apt-get "${apt_opts[@]}" update \
+                && sudo apt-get "${apt_opts[@]}" install -y --fix-missing python3-numpy python3-pil \
+                && sudo apt-get "${apt_opts[@]}" install -y python3-numpy python3-pil
+            }
+            if ! install_once; then
+              echo "::warning::apt-get install failed on attempt 1/2 — retrying once after 15s" >&2
+              sleep 15
+              install_once
+            fi
+          fi
+          python3 -B scripts/layout_review.py --self-test
+
       - name: Shellcheck (scripts + git hooks)
         # The authoritative shellcheck run (#1676): the dev-side
         # pre-commit run is best-effort (skipped when the linter is not

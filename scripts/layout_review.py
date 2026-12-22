@@ -3,11 +3,14 @@
 """layout_review.py — offline layout-review analyzer over the golden corpus.
 
 Advisory-first (chunk G3, #1313; plan
-.artifacts/plans/2026-11-25-layout-review-analyzer-plan.md, decisions D1-D9):
-this tool REPORTS layout-invariant findings over the committed goldens; it
-never gates — no CI wiring, no nextest test, no pre-commit hook. The exit
-code is 0 whenever the run completes; nonzero only for tool errors
-(unreadable corpus, manifest mismatch).
+.artifacts/plans/2026-11-25-layout-review-analyzer-plan.md, decisions D1-D9;
+amended 2026-12-22, #2176): this tool REPORTS layout-invariant findings over
+the committed goldens, and the corpus stays ungated — no CI step runs the
+corpus, no nextest test, no pre-commit hook; a corpus run exits 0 whenever
+it completes, nonzero only for tool errors (unreadable corpus, manifest
+mismatch). The one exception is the constructed-case pin suite: --self-test
+runs as a ci.yml check-job step (#2176, 2026-12-22 operator ruling) and
+exits nonzero when a pin fails.
 
 Usage:
     layout_review.py <goldens-dir> [--geometry] [--out findings.toml]
