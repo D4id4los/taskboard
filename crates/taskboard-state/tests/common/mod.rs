@@ -118,6 +118,31 @@ pub fn due_task(
     }
 }
 
+/// The suites' standard label row: unbound, clocks at `T0`.
+#[must_use]
+pub fn label(
+    id: taskboard_domain::LabelId,
+    board: taskboard_domain::BoardId,
+    title: &str,
+    color: &str,
+) -> taskboard_domain::Label {
+    taskboard_domain::Label {
+        id,
+        remote: None,
+        board,
+        title: title.into(),
+        color: taskboard_domain::Color::new(color),
+        deleted: false,
+        clocks: taskboard_domain::entities::LabelClocks {
+            title: ts(T0),
+            color: ts(T0),
+            deleted: ts(T0),
+        },
+        authors: taskboard_domain::entities::LabelAuthors::default(),
+        remote_seen: None,
+    }
+}
+
 /// A live board + one stack ("backlog", id 500) + one open task (id 600)
 /// due at `duedate_secs` — the minimal engine seed for the settings and
 /// reminder suites (single stack/task, so "the" task is well-defined).

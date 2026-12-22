@@ -1473,6 +1473,93 @@ pub fn plan_day_rolls(
         .collect()
 }
 
+/// The publish posture's population (#1770): the create-class ops the
+/// board's live unbound descendants need onto the freshly bound remote,
+/// deduped against the outbox — a freshly built local board's verbs
+/// already queued theirs, and a repeat bind never reaches this path
+/// (the same-binding guard returned earlier). Creates plan stacks,
+/// then labels, then tasks (the push pipeline's `kind_rank` order), the
+/// membership assigns ride their task's create group, and the board
+/// gates close the order: `UpdateBoard` only for an archived board
+/// (the create wire carries title+color only) and one
+/// `FlushBoardAppData` when the board holds document-lane content —
+/// any live task, or any habit row (tombstones included: `habits_for`
+/// emits them so the deletions roam). A queued gate op skips its
+/// enqueue; a bare board earns nothing, so an empty remote board never
+/// gains a sidecar document it never had.
+fn plan_bind_upload_population(
+    app: &AppState,
+    outbox: &[PendingOp],
+    board_id: BoardId,
+    remote: &crate::ids::RemoteBoardId,
+    actions: &mut Vec<PersistenceAction>,
+    ids: &dyn IdGenerator,
+    now: DateTime<Utc>,
+) {
+    let queued = |op: &LocalOp| outbox.iter().any(|pending| &pending.op == op);
+    let live_stacks: std::collections::BTreeSet<StackId> = app
+        .stacks
+        .values()
+        .filter(|s| s.board == board_id && !s.deleted)
+        .map(|s| s.id)
+        .collect();
+    for stack in app.stacks.values() {
+        if stack.board != board_id
+            || stack.deleted
+            || stack.remote.as_ref().is_some_and(|r| r.board == *remote)
+            || queued(&LocalOp::CreateStack(stack.id))
+        {
+            continue;
+        }
+        actions.push(enqueue(LocalOp::CreateStack(stack.id), ids, now));
+    }
+    for label in app.labels.values() {
+        if label.board != board_id
+            || label.deleted
+            || label.remote.as_ref().is_some_and(|r| r.board == *remote)
+            || queued(&LocalOp::CreateLabel(label.id))
+        {
+            continue;
+        }
+        actions.push(enqueue(LocalOp::CreateLabel(label.id), ids, now));
+    }
+    let mut created_tasks: Vec<TaskId> = Vec::new();
+    for task in app.tasks.values() {
+        if !task.is_live()
+            || !live_stacks.contains(&task.stack)
+            || task.remote.as_ref().is_some_and(|r| r.board == *remote)
+            || queued(&LocalOp::CreateTask(task.id))
+        {
+            continue;
+        }
+        actions.push(enqueue(LocalOp::CreateTask(task.id), ids, now));
+        created_tasks.push(task.id);
+    }
+    // The assign rides the task's create group push-side, and the
+    // label's remote id exists by then: CreateLabel groups rank before
+    // task groups and a successful create extends the executor's
+    // overlay in-cycle.
+    for task_id in &created_tasks {
+        for label_id in &app.tasks[task_id].live_labels() {
+            if queued(&LocalOp::AssignLabel(*task_id, *label_id)) {
+                continue;
+            }
+            actions.push(enqueue(LocalOp::AssignLabel(*task_id, *label_id), ids, now));
+        }
+    }
+    if app.boards[&board_id].archived && !queued(&LocalOp::UpdateBoard(board_id)) {
+        actions.push(enqueue(LocalOp::UpdateBoard(board_id), ids, now));
+    }
+    let has_live_task = app
+        .tasks
+        .values()
+        .any(|t| t.is_live() && live_stacks.contains(&t.stack));
+    let has_habit = app.habits.habits.values().any(|h| h.board == board_id);
+    if (has_live_task || has_habit) && !queued(&LocalOp::FlushBoardAppData(board_id)) {
+        actions.push(enqueue(LocalOp::FlushBoardAppData(board_id), ids, now));
+    }
+}
+
 /// Plans one local command against the current view.
 ///
 /// Returns the persistence batch and the receipt. The function is total:
@@ -2593,7 +2680,7 @@ pub fn plan_command(
             board,
             remote,
             connector,
-            upload_local: _,
+            upload_local,
         } => {
             let board_id = live_board_of(app, *board)?;
             let board = &app.boards[&board_id];
@@ -2688,6 +2775,15 @@ pub fn plan_command(
             // resolves and guards the name; the engine is config-blind.
             updated.remote = Some(binding);
             actions.push(PersistenceAction::UpsertBoard(updated));
+            // The publish posture (#1770): the population rides the
+            // SAME plan as the bind — one persist_batch, no window
+            // where the bind committed with its content stranded. A
+            // non-Deck target plans the plain bind: deliberate
+            // leniency, not a refusal — no caller passes `true` for a
+            // files bind, where Deck create ops would strand.
+            if *upload_local && remote.as_deck().is_some() {
+                plan_bind_upload_population(app, outbox, board_id, remote, &mut actions, ids, now);
+            }
             Ok(CommandPlan {
                 actions,
                 outcome: CommandOutcome::Bound { wiped_refs },
@@ -8681,20 +8777,13 @@ mod tests {
     }
 
     #[test]
-    fn bind_board_sets_the_remote_binding_without_an_outbox_op() {
+    fn bind_board_without_upload_leaves_the_outbox_untouched() {
+        // Renamed from `bind_board_sets_the_remote_binding_without_an_outbox_op`
+        // to name the flag it pins (#1770): the assertions are the
+        // original's, verbatim.
         let app = unbound_board_state();
         let outbox: Vec<PendingOp> = Vec::new();
-        let plan = run(
-            &app,
-            &outbox,
-            &StateCommand::BindBoard {
-                board: board_id(),
-                remote: crate::ids::RemoteBoardId::deck(42),
-                connector: crate::test_support::test_connector(),
-                upload_local: false,
-            },
-        )
-        .unwrap();
+        let plan = run(&app, &outbox, &upload_command(false)).unwrap();
         assert_eq!(plan.outcome, CommandOutcome::Bound { wiped_refs: 0 });
         let PersistenceAction::UpsertBoard(updated) = &plan.actions[0] else {
             panic!("first action must be the board upsert");
@@ -8704,6 +8793,528 @@ mod tests {
             crate::test_support::test_binding(crate::ids::RemoteBoardId::deck(42))
         );
         assert_eq!(plan.actions.len(), 1, "bind carries no outbox op");
+
+        // The populated+queued variant plans the same bare bind:
+        // `false` never fans out, whatever the outbox holds.
+        let app = upload_populated_state();
+        let stack_901 = StackId::from(uuid::Uuid::from_u128(u128::from(901u64)));
+        let outbox = vec![op_for(0xB001, LocalOp::CreateStack(stack_901))];
+        let plan = run(&app, &outbox, &upload_command(false)).unwrap();
+        assert_eq!(plan.actions.len(), 1, "no upload, no fan-out");
+    }
+
+    /// The upload fixture: the unbound board made archived, a second
+    /// unbound stack, three live tasks (one with a label membership,
+    /// one archived, one done), one live unbound label, and one habit
+    /// row on the board — the populated restore posture with an empty
+    /// outbox.
+    fn upload_populated_state() -> AppState {
+        let mut app = unbound_board_state();
+        app.boards
+            .get_mut(&board_id())
+            .expect("fixture board")
+            .archived = true;
+        let second = stack(902, false);
+        app.stacks.insert(second.id, second);
+        let stack_901 = StackId::from(uuid::Uuid::from_u128(u128::from(901u64)));
+        let member = {
+            let mut t = task(101, stack_901, false);
+            t.label_memberships.insert(
+                LabelId::from(uuid::Uuid::from_u128(u128::from(501u64))),
+                crate::entities::MembershipState::Added { at: now() },
+            );
+            t
+        };
+        app.tasks.insert(member.id, member);
+        let archived = {
+            let mut t = task(102, stack_901, false);
+            t.archived = true;
+            t
+        };
+        app.tasks.insert(archived.id, archived);
+        let done = {
+            let mut t = task(103, stack_901, false);
+            t.done = Some(now());
+            t
+        };
+        app.tasks.insert(done.id, done);
+        let label = label(501, false);
+        app.labels.insert(label.id, label);
+        let habit = fixture_habit();
+        app.habits.habits.insert(habit.id, habit);
+        app
+    }
+
+    /// The upload fixtures' habit row: a live `PerDay` tracker on the
+    /// fixture board.
+    fn fixture_habit() -> crate::habit::Habit {
+        crate::habit::Habit {
+            id: crate::ids::HabitId::from_uuid(uuid::Uuid::from_u128(600)),
+            board: board_id(),
+            title: "habit".into(),
+            description: String::new(),
+            target: crate::habit::HabitTarget::PerDay(
+                crate::habit::NonZeroCount::new(3).expect("non-zero"),
+            ),
+            order: 0,
+            anchor_time: None,
+            anchor_day: None,
+            paused_until: None,
+            scheduled_days: None,
+            reminder: None,
+            clocks: crate::habit::HabitClocks::all(now()),
+            continued_from: None,
+            deleted: false,
+            by: None,
+            pause_span: None,
+        }
+    }
+
+    /// The plan's outbox enqueues, in action order. (Named past the
+    /// survivorship module's same-shaped `enqueued_ops` — different
+    /// pending-op type.)
+    fn upload_enqueued_ops(plan: &CommandPlan) -> Vec<LocalOp> {
+        plan.actions
+            .iter()
+            .filter_map(|action| match action {
+                PersistenceAction::EnqueueOp(pending) => Some(pending.op),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn upload_command(upload_local: bool) -> StateCommand {
+        StateCommand::BindBoard {
+            board: board_id(),
+            remote: crate::ids::RemoteBoardId::deck(42),
+            connector: crate::test_support::test_connector(),
+            upload_local,
+        }
+    }
+
+    #[test]
+    fn publish_upload_enqueues_unbound_descendants_in_dependency_order() {
+        let app = upload_populated_state();
+        let plan = run(&app, &[], &upload_command(true)).unwrap();
+        assert_eq!(plan.outcome, CommandOutcome::Bound { wiped_refs: 0 });
+        let stack_901 = StackId::from(uuid::Uuid::from_u128(u128::from(901u64)));
+        let stack_902 = StackId::from(uuid::Uuid::from_u128(u128::from(902u64)));
+        let label_501 = LabelId::from(uuid::Uuid::from_u128(u128::from(501u64)));
+        let task_101 = TaskId::from(uuid::Uuid::from_u128(u128::from(101u64)));
+        let task_102 = TaskId::from(uuid::Uuid::from_u128(u128::from(102u64)));
+        let task_103 = TaskId::from(uuid::Uuid::from_u128(u128::from(103u64)));
+        // Stacks, then labels, then tasks (fixture id order — the
+        // BTreeMap walk), the membership assign, then the earned board
+        // gates: the archived edit and the document flush.
+        assert_eq!(
+            upload_enqueued_ops(&plan),
+            vec![
+                LocalOp::CreateStack(stack_901),
+                LocalOp::CreateStack(stack_902),
+                LocalOp::CreateLabel(label_501),
+                LocalOp::CreateTask(task_101),
+                LocalOp::CreateTask(task_102),
+                LocalOp::CreateTask(task_103),
+                LocalOp::AssignLabel(task_101, label_501),
+                LocalOp::UpdateBoard(board_id()),
+                LocalOp::FlushBoardAppData(board_id()),
+            ]
+        );
+        let PersistenceAction::UpsertBoard(updated) = &plan.actions[0] else {
+            panic!("first action must be the board upsert");
+        };
+        assert_eq!(
+            updated.remote,
+            crate::test_support::test_binding(crate::ids::RemoteBoardId::deck(42))
+        );
+    }
+
+    #[test]
+    fn upload_skips_descendants_with_queued_create_ops() {
+        let app = upload_populated_state();
+        let stack_901 = StackId::from(uuid::Uuid::from_u128(u128::from(901u64)));
+        let stack_902 = StackId::from(uuid::Uuid::from_u128(u128::from(902u64)));
+        let label_501 = LabelId::from(uuid::Uuid::from_u128(u128::from(501u64)));
+        let task_101 = TaskId::from(uuid::Uuid::from_u128(u128::from(101u64)));
+        let task_102 = TaskId::from(uuid::Uuid::from_u128(u128::from(102u64)));
+        let task_103 = TaskId::from(uuid::Uuid::from_u128(u128::from(103u64)));
+        let outbox = vec![
+            op_for(0xA001, LocalOp::CreateStack(stack_901)),
+            op_for(0xA002, LocalOp::CreateTask(task_101)),
+            op_for(0xA003, LocalOp::AssignLabel(task_101, label_501)),
+        ];
+        let plan = run(&app, &outbox, &upload_command(true)).unwrap();
+        // The fresh-local posture: the descendants whose creates the
+        // verbs already queued ride out untouched — the fan-out adds
+        // only the creates still missing and the earned gates, never a
+        // duplicate.
+        assert_eq!(
+            upload_enqueued_ops(&plan),
+            vec![
+                LocalOp::CreateStack(stack_902),
+                LocalOp::CreateLabel(label_501),
+                LocalOp::CreateTask(task_102),
+                LocalOp::CreateTask(task_103),
+                LocalOp::UpdateBoard(board_id()),
+                LocalOp::FlushBoardAppData(board_id()),
+            ]
+        );
+    }
+
+    #[test]
+    fn upload_plans_create_for_wiped_stale_ref_descendants() {
+        let mut app = unbound_board_state();
+        let stale = crate::ids::RemoteBoardId::deck(7);
+        let stack_901 = StackId::from(uuid::Uuid::from_u128(u128::from(901u64)));
+        let task_101 = TaskId::from(uuid::Uuid::from_u128(u128::from(101u64)));
+        let label_501 = LabelId::from(uuid::Uuid::from_u128(u128::from(501u64)));
+        let stale_stack = {
+            let mut s = stack(901, false);
+            s.remote = Some(crate::ids::RemoteStackRef {
+                board: stale,
+                stack: crate::ids::RemoteStackId::deck(1),
+            });
+            s
+        };
+        app.stacks.insert(stale_stack.id, stale_stack);
+        let stale_task = {
+            let mut t = task(101, stack_901, false);
+            t.remote = Some(crate::ids::RemoteCardRef {
+                board: stale,
+                stack: crate::ids::RemoteStackId::deck(1),
+                card: crate::ids::RemoteCardId::deck(101),
+            });
+            t
+        };
+        app.tasks.insert(stale_task.id, stale_task);
+        let stale_label = {
+            let mut l = label(501, false);
+            l.remote = Some(crate::ids::RemoteLabelRef {
+                board: stale,
+                label: crate::ids::RemoteLabelId::deck(501),
+            });
+            l
+        };
+        app.labels.insert(stale_label.id, stale_label);
+
+        let plan = run(&app, &[], &upload_command(true)).unwrap();
+        // The restore posture: the wipe and the population are one
+        // plan — every stale ref counts AND its create is planned.
+        assert_eq!(plan.outcome, CommandOutcome::Bound { wiped_refs: 3 });
+        assert_eq!(
+            upload_enqueued_ops(&plan),
+            vec![
+                LocalOp::CreateStack(stack_901),
+                LocalOp::CreateLabel(label_501),
+                LocalOp::CreateTask(task_101),
+                LocalOp::FlushBoardAppData(board_id()),
+            ]
+        );
+        // The wiped rows ride the same batch, refs cleared.
+        let wiped: Vec<bool> = plan.actions[..3]
+            .iter()
+            .map(|action| match action {
+                PersistenceAction::UpsertStack(s) => s.remote.is_none(),
+                PersistenceAction::UpsertTask(t) => {
+                    t.remote.is_none() && t.remote_baseline.is_none()
+                }
+                PersistenceAction::UpsertLabel(l) => l.remote.is_none(),
+                _ => panic!("wipe upserts come first, got {action:?}"),
+            })
+            .collect();
+        assert_eq!(wiped, vec![true, true, true]);
+    }
+
+    #[test]
+    fn upload_skips_bound_and_tombstoned_descendants() {
+        let mut app = unbound_board_state();
+        let target = crate::ids::RemoteBoardId::deck(42);
+        let stack_901 = StackId::from(uuid::Uuid::from_u128(u128::from(901u64)));
+        // A stack already ref'd to the bind target: bound, not ours to
+        // re-create. A tombstoned stack: its delete finalized with the
+        // old board.
+        let bound_stack = {
+            let mut s = stack(903, false);
+            s.remote = Some(crate::ids::RemoteStackRef {
+                board: target,
+                stack: crate::ids::RemoteStackId::deck(3),
+            });
+            s
+        };
+        let stack_903 = bound_stack.id;
+        app.stacks.insert(stack_903, bound_stack);
+        let dead_stack = {
+            let mut s = stack(904, false);
+            s.deleted = true;
+            s.remote = Some(crate::ids::RemoteStackRef {
+                board: crate::ids::RemoteBoardId::deck(7),
+                stack: crate::ids::RemoteStackId::deck(4),
+            });
+            s
+        };
+        app.stacks.insert(dead_stack.id, dead_stack);
+        let bound_task = {
+            let mut t = task(105, stack_903, false);
+            t.remote = Some(crate::ids::RemoteCardRef {
+                board: target,
+                stack: crate::ids::RemoteStackId::deck(3),
+                card: crate::ids::RemoteCardId::deck(105),
+            });
+            t
+        };
+        app.tasks.insert(bound_task.id, bound_task);
+        let dead_task = {
+            let mut t = task(106, stack_901, false);
+            t.deleted = true;
+            t
+        };
+        app.tasks.insert(dead_task.id, dead_task);
+        let live_task = task(101, stack_901, false);
+        app.tasks.insert(live_task.id, live_task);
+        let bound_label = {
+            let mut l = label(502, false);
+            l.remote = Some(crate::ids::RemoteLabelRef {
+                board: target,
+                label: crate::ids::RemoteLabelId::deck(502),
+            });
+            l
+        };
+        app.labels.insert(bound_label.id, bound_label);
+        let dead_label = {
+            let mut l = label(503, false);
+            l.deleted = true;
+            l
+        };
+        app.labels.insert(dead_label.id, dead_label);
+        let live_label = label(501, false);
+        app.labels.insert(live_label.id, live_label);
+
+        let plan = run(&app, &[], &upload_command(true)).unwrap();
+        assert_eq!(plan.outcome, CommandOutcome::Bound { wiped_refs: 0 });
+        // Only the live unbound siblings enqueue; the live bound task
+        // still earns the document flush.
+        assert_eq!(
+            upload_enqueued_ops(&plan),
+            vec![
+                LocalOp::CreateStack(stack_901),
+                LocalOp::CreateLabel(LabelId::from(uuid::Uuid::from_u128(u128::from(501u64)))),
+                LocalOp::CreateTask(TaskId::from(uuid::Uuid::from_u128(u128::from(101u64)))),
+                LocalOp::FlushBoardAppData(board_id()),
+            ]
+        );
+    }
+
+    #[test]
+    fn archived_gate_update_board_only_when_archived() {
+        let mut app = unbound_board_state();
+        app.boards
+            .get_mut(&board_id())
+            .expect("fixture board")
+            .archived = true;
+        let stack_a = StackId::from(uuid::Uuid::from_u128(u128::from(901u64)));
+        let task_a = task(101, stack_a, false);
+        app.tasks.insert(task_a.id, task_a);
+        let board_b = board(802, true);
+        let board_b_id = board_b.id;
+        app.boards.insert(board_b.id, board_b);
+        let stack_b_row = {
+            let mut s = stack(911, false);
+            s.board = board_b_id;
+            s
+        };
+        let stack_b = stack_b_row.id;
+        app.stacks.insert(stack_b, stack_b_row);
+        let task_b = task(111, stack_b, false);
+        app.tasks.insert(task_b.id, task_b);
+
+        let archived = run(
+            &app,
+            &[],
+            &StateCommand::BindBoard {
+                board: board_id(),
+                remote: crate::ids::RemoteBoardId::deck(42),
+                connector: crate::test_support::test_connector(),
+                upload_local: true,
+            },
+        )
+        .unwrap();
+        assert!(upload_enqueued_ops(&archived).contains(&LocalOp::UpdateBoard(board_id())));
+
+        let plain = run(
+            &app,
+            &[],
+            &StateCommand::BindBoard {
+                board: board_b_id,
+                remote: crate::ids::RemoteBoardId::deck(43),
+                connector: crate::test_support::test_connector(),
+                upload_local: true,
+            },
+        )
+        .unwrap();
+        assert!(
+            !upload_enqueued_ops(&plain).contains(&LocalOp::UpdateBoard(board_b_id)),
+            "an unarchived board plans no board update"
+        );
+    }
+
+    #[test]
+    fn flush_gate_only_when_document_content_exists() {
+        // A bare board: no stacks, no tasks, no labels, no habits —
+        // the publish must stay byte-identical to a plain bind.
+        let mut app = unbound_board_state();
+        app.stacks.clear();
+        let plan = run(&app, &[], &upload_command(true)).unwrap();
+        assert_eq!(plan.actions.len(), 1, "a bare board plans no ops");
+        assert!(matches!(plan.actions[0], PersistenceAction::UpsertBoard(_)));
+
+        // A habit row alone is document content: the flush rides alone.
+        let habit = fixture_habit();
+        app.habits.habits.insert(habit.id, habit);
+        let plan = run(&app, &[], &upload_command(true)).unwrap();
+        assert_eq!(
+            upload_enqueued_ops(&plan),
+            vec![LocalOp::FlushBoardAppData(board_id())]
+        );
+    }
+
+    // The fan-out's population law, randomized (#1770): the planned
+    // creates cover each live unbound descendant exactly once in the
+    // push pipeline's kind order, never touch tombstoned or
+    // already-bound rows, and never repeat a pre-queued create.
+    proptest! {
+        #![proptest_config(crate::test_support::proptest_config(64))]
+
+        #[test]
+        fn bind_upload_property_one_create_per_live_unbound_descendant(
+            stack_specs in proptest::collection::vec(
+                (proptest::bool::ANY, proptest::bool::ANY, proptest::bool::ANY),
+                0..6,
+            ),
+            task_specs in proptest::collection::vec(
+                (proptest::bool::ANY, proptest::bool::ANY, proptest::bool::ANY),
+                0..6,
+            ),
+            label_specs in proptest::collection::vec(
+                (proptest::bool::ANY, proptest::bool::ANY, proptest::bool::ANY),
+                0..6,
+            ),
+        ) {
+            // Spec legs: (live, bound to the bind target, create
+            // pre-queued). Stack raws start at 920, tasks at 940 — all
+            // hanging off the FIRST generated stack — labels at 960;
+            // the fixed raws are the BTreeMap walk's order.
+            let stack_raw = |i: usize| 920 + u64::try_from(i).expect("spec fits");
+            let task_raw = |i: usize| 940 + u64::try_from(i).expect("spec fits");
+            let label_raw = |i: usize| 960 + u64::try_from(i).expect("spec fits");
+            let stack_id = |i: usize| {
+                StackId::from(uuid::Uuid::from_u128(u128::from(stack_raw(i))))
+            };
+            let task_id = |i: usize| {
+                TaskId::from(uuid::Uuid::from_u128(u128::from(task_raw(i))))
+            };
+            let label_id = |i: usize| {
+                LabelId::from(uuid::Uuid::from_u128(u128::from(label_raw(i))))
+            };
+            let target = crate::ids::RemoteBoardId::deck(42);
+            let mut app = unbound_board_state();
+            app.stacks.clear();
+            app.tasks.clear();
+            app.labels.clear();
+            let mut queued: Vec<LocalOp> = Vec::new();
+            for (i, (live, bound, prequeued)) in stack_specs.iter().enumerate() {
+                let mut s = stack(stack_raw(i), false);
+                s.deleted = !*live;
+                if *bound {
+                    s.remote = Some(crate::ids::RemoteStackRef {
+                        board: target,
+                        stack: crate::ids::RemoteStackId::deck(
+                            u64::try_from(i).expect("spec fits"),
+                        ),
+                    });
+                }
+                if *live && !*bound && *prequeued {
+                    queued.push(LocalOp::CreateStack(s.id));
+                }
+                app.stacks.insert(s.id, s);
+            }
+            let tasks_home_live = stack_specs.first().is_some_and(|spec| spec.0);
+            for (i, (live, bound, prequeued)) in task_specs.iter().enumerate() {
+                let Some(home) = stack_specs.first().map(|_| stack_id(0)) else {
+                    break;
+                };
+                let mut t = task(task_raw(i), home, false);
+                t.deleted = !*live;
+                if *bound {
+                    t.remote = Some(crate::ids::RemoteCardRef {
+                        board: target,
+                        stack: crate::ids::RemoteStackId::deck(0),
+                        card: crate::ids::RemoteCardId::deck(task_raw(i)),
+                    });
+                }
+                if tasks_home_live && *live && !*bound && *prequeued {
+                    queued.push(LocalOp::CreateTask(t.id));
+                }
+                app.tasks.insert(t.id, t);
+            }
+            for (i, (live, bound, prequeued)) in label_specs.iter().enumerate() {
+                let mut l = label(label_raw(i), false);
+                l.deleted = !*live;
+                if *bound {
+                    l.remote = Some(crate::ids::RemoteLabelRef {
+                        board: target,
+                        label: crate::ids::RemoteLabelId::deck(
+                            u64::try_from(i).expect("spec fits"),
+                        ),
+                    });
+                }
+                if *live && !*bound && *prequeued {
+                    queued.push(LocalOp::CreateLabel(l.id));
+                }
+                app.labels.insert(l.id, l);
+            }
+            let outbox: Vec<PendingOp> = queued
+                .iter()
+                .enumerate()
+                .map(|(i, op)| op_for(u128::from(0xC000 + u64::try_from(i).expect("fits")), *op))
+                .collect();
+
+            let plan = run(&app, &outbox, &upload_command(true)).unwrap();
+            let planned_creates: Vec<LocalOp> = upload_enqueued_ops(&plan)
+                .into_iter()
+                .filter(|op| {
+                    matches!(
+                        op,
+                        LocalOp::CreateStack(_) | LocalOp::CreateTask(_) | LocalOp::CreateLabel(_)
+                    )
+                })
+                .collect();
+
+            // The oracle: per kind, exactly the live unbound
+            // non-pre-queued descendants, once each; stacks then labels
+            // then tasks (the push pipeline's kind rank). Tasks in a
+            // dead home stack are not board descendants at all.
+            let mut expected: Vec<LocalOp> = Vec::new();
+            for (i, (live, bound, prequeued)) in stack_specs.iter().enumerate() {
+                if *live && !*bound && !*prequeued {
+                    expected.push(LocalOp::CreateStack(stack_id(i)));
+                }
+            }
+            for (i, (live, bound, prequeued)) in label_specs.iter().enumerate() {
+                if *live && !*bound && !*prequeued {
+                    expected.push(LocalOp::CreateLabel(label_id(i)));
+                }
+            }
+            if tasks_home_live {
+                for (i, (live, bound, prequeued)) in task_specs.iter().enumerate() {
+                    if *live && !*bound && !*prequeued {
+                        expected.push(LocalOp::CreateTask(task_id(i)));
+                    }
+                }
+            }
+            prop_assert_eq!(planned_creates, expected);
+            let bound = matches!(plan.outcome, CommandOutcome::Bound { .. });
+            prop_assert!(bound);
+        }
     }
 
     #[test]
