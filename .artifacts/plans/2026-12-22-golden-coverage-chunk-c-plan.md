@@ -299,8 +299,16 @@ re-runs both as a drift check and expects these exact lines):
 
 | Surface | UX journey plan | Gate line | Exit |
 |---|---|---|---|
-| settings connections / sign-in (#2032) | `.artifacts/plans/2026-11-14-settings-connections-ux-plan.md` | checks: 73, FOUND: 55, MISSING: 1, AMBIGUOUS: 0, BOUND: 17, INVENTORY-MISS: 0, WAIVED: 0, UNNOMINATED: 0 | 0 |
-| task detail / task-view face (#1837) | `.artifacts/plans/2026-11-14-task-editing-ux-plan.md` | checks: 105, FOUND: 53, MISSING: 17, AMBIGUOUS: 34, BOUND: 1, INVENTORY-MISS: 0, WAIVED: 0, UNNOMINATED: 0 | 0 |
+| settings connections / sign-in (#2032) | `.artifacts/plans/2026-11-14-settings-connections-ux-plan.md` | checks: 73, FOUND: 55, MISSING: 1, AMBIGUOUS: 0, BOUND: 17, INVENTORY-MISS: 0, WAIVED: 0, UNNOMINATED: 0 | 1 |
+| task detail / task-view face (#1837) | `.artifacts/plans/2026-11-14-task-editing-ux-plan.md` | checks: 105, FOUND: 53, MISSING: 17, AMBIGUOUS: 34, BOUND: 1, INVENTORY-MISS: 0, WAIVED: 0, UNNOMINATED: 0 | 1 |
+
+(Exit-column correction, stage 3 2026-12-22: the originally recorded `0`
+was impossible with these lines — `--gate` returns 1 whenever
+MISSING + AMBIGUOUS + INVENTORY-MISS + UNNOMINATED is nonzero
+(`scripts/ux-coverage.sh`, unchanged since #1727, 2026-12-02), and both
+plans carry standing MISSING/AMBIGUOUS rows. The LINES are the drift
+oracle — they re-measured identical at review; the gate's exit 1 flags
+those plans' standing debt, not chunk-caused drift.)
 
 (#2098 and the analyzer guard are engine/harness-side; no surface, no
 plan.)
