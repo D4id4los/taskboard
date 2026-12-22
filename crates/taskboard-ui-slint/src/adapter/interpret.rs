@@ -353,6 +353,14 @@ impl Adapter {
                 match target {
                     Some(task) => {
                         Self::dismiss_tooltip(window);
+                        // B3b (the modality rule, #1254; Decision 28,
+                        // #1990): an armed independent popover closes
+                        // before the overlay mounts — closes-the-other,
+                        // never refuse (clause 4). The #1711 Today
+                        // redirect routes here past the total masks
+                        // (the direct dispatch_action seam never sees
+                        // them), so this arm carries the settle.
+                        self.settle_sibling_popovers(window, None);
                         self.view_state.open_track_entries(task)
                     }
                     None => Vec::new(),

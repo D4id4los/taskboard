@@ -756,6 +756,17 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
          settle is the row's remaining face",
     ),
     (
+        "timer-setter",
+        "track-entries-modal-host",
+        "ExclusiveByAdapter",
+        "Decision 1 (#1905): the TrackEntriesOpen landing arm runs \
+         settle_sibling_popovers before open_track_entries — the \
+         Today task-row Ctrl+Shift+i redirect's direct face carries \
+         the settle (dispatch_action routes past the setter's total \
+         mask, the #2111 option-B ruling — the us4_s6 journey pins \
+         the settle)",
+    ),
+    (
         "habits-pause",
         "habit-history",
         "ExclusiveByMask",

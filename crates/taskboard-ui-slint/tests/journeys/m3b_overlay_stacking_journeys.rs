@@ -2592,6 +2592,51 @@ fn us4_s3_habit_history_takeover_closes_armed_popovers() {
     });
 }
 
+/// `us4_s6` (#1905, Decision 1): the track-entries opener settles the
+/// armed timer-setter before the modal mounts (clause 4,
+/// closes-the-other). The funnel tier the `TimerSetter` total mask
+/// cannot see: the direct route (`dispatch_action` — the automation
+/// seam) carries the Today task-row `Ctrl+Shift+i` redirect
+/// (`HabitHistory` flipped to `TaskTrackEntries`) straight past the
+/// mask into the `TrackEntriesOpen` landing arm, so the arm itself
+/// must run `settle_sibling_popovers` — the modal mounts over Today
+/// with the setter disarmed (exactly one `TimeField`-hosting parent).
+#[test]
+fn us4_s6_track_entries_open_over_the_armed_setter_settles_it() {
+    let (_fx, state) = fixture::journey_state();
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        // Seat the Today walk cursor on the fixture's overdue task row
+        // (the batch2b `us1_s1` shape): the walk seats BEFORE the
+        // arming — the setter's FocusScope consumes walk arrows while
+        // it holds.
+        harness.handle.dispatch_action(ActionId::NavFirstItem);
+        harness.driver.advance_time(0);
+        open_setter(harness);
+        // The direct route the mask never sees: the Today redirect
+        // flips the chord's id to `TaskTrackEntries` (the walk subject
+        // is the task) and the `TrackEntriesOpen` arm mounts the modal.
+        harness.handle.dispatch_action(ActionId::HabitHistory);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::Today,
+            "the modal mounts over Today (the redirect's direct face)"
+        );
+        assert!(
+            harness.handle.window().get_task_model().track_entries_open,
+            "the track-entries modal mounted over the armed setter"
+        );
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the landing arm settles the armed setter before the modal \
+             mounts (clause 4, closes-the-other) — at most one \
+             TimeField-hosting parent mounted at once"
+        );
+        harness.assert_commands(&[]);
+    });
+}
+
 /// The "Calendar grid" scope's realized window-space origin and size
 /// (the picker panel's rect: the grid scope is the picker's root).
 fn picker_grid_origin(harness: &Harness) -> (f32, f32) {
