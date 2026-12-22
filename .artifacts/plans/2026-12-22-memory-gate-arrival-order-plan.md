@@ -992,3 +992,64 @@ D4/D6 (§3) and the fixture rows 1/8; say so before stage 2 dispatch.
   waiter-list addition (the FREE/HELD contract is the machine interface;
   a queue view is a new surface for a follow-up), the cold-clippy cost
   itself (#2211), and the two-locks overlap (#1820, needs-design).
+
+## 16. Stage-3 correction record (2026-12-22)
+
+Measured corrections to this plan, recorded by the stage-3 review
+(reviewed at base `dda77d2ce`). The landed code and fixture already
+carry all three; this section corrects the PLAN text — §4a's two
+snippets and §5's RED expectation — which stages never edit in place.
+
+1. **§4a `ticket_mint`'s scan line is broken on non-numeric ticket
+   names — the landed scan guards the name first.** On this box's bash
+   5.3.9, the plan's `n=$(( 10#${path##*/t} )) 2>/dev/null || n=0`
+   against a non-gate-shaped name (measured in a scratch repo, never
+   the live ticket dir): the arithmetic expansion error message LEAKS
+   past the `2>/dev/null`; the `|| n=0` fallback NEVER RUNS (the
+   aborted expansion skips it, so `n` keeps a stale value from a
+   previous iteration — a silent mis-scan, worse than a crash surface);
+   and the enclosing scan loop ABORTS mid-iteration, so tickets sorting
+   after the garbage name are never seen (a colliding mint then
+   retries against the same abort until the 50-attempt cap fails
+   open). Whether the shell itself dies is context-dependent (a bare
+   aborting loop at end of script exits 1). The landed scan matches
+   `^[0-9]{1,10}$` and only then arithmetics, taking `n=0` otherwise —
+   identical semantics for every gate-minted name. Fixture row 5's
+   `tdeadbeef` plant pins it.
+2. **§4a's ticket-dir spelling dropped the slash.**
+   `${lock_file%/memory-gate.lock}-tickets` yields `<gitdir>-tickets`
+   BESIDE `.git` (measured: `/repo/.git-tickets`), contradicting D1.
+   The landed spelling is
+   `${lock_file%/memory-gate.lock}/memory-gate-tickets`, also in the
+   dir-unavailable WARNING text.
+3. **§5's RED expectation for row 1 did not hold — the discriminating
+   RED is row 5.** The fixture's arrival-order row (row 1) did NOT
+   redden against the pre-change gate: 6 valid invocations (18 rounds,
+   oldest-first every time) by stage 2, plus the stage-3 probe (rows
+   10, 1, 2, 3, 4 ok; `FAIL: malformed_ticket_is_skipped_and_collected:
+   the malformed ticket was not collected` at row 5, where the fixture
+   fail-fasts; row 8 would redden next — the old gate has no fail-open
+   path). Cause: predicate-gated launching locks the waiters' re-park
+   phases to launch order and the kernel wakes its flock wait queue
+   head-first, so the pre-change gate also hands off oldest-first on an
+   idle box; §1's 1-of-4 draw came from SIMULTANEOUS launches (racy
+   park order), which §2 fact 12 itself rejects for GREEN determinism.
+   §5's P(fail) ≈ 97% estimate is therefore void for this protocol.
+
+Stage-3 verdict on a deterministic handout-order RED (dispatch item
+1(i)): **none exists without racy launches or scheduler
+interference.** The old gate's waiters park ~continuously (`flock -w`
+IS the sleep between windows), so every release finds the competition
+set parked and the wake order follows park order on this kernel;
+desynchronizing park order from arrival order requires (a) simultaneous
+launches — racy by construction, flaky in both directions, already
+rejected by §2 fact 12 — or (b) scheduler interference (e.g. SIGSTOP
+of the oldest waiter inside its flock window), whose GREEN-side wakeup
+semantics for a stopped flock waiter are kernel-version-dependent and
+would put the new gate's determinism at risk. Row 1 therefore stands as
+the GREEN-side pin of D4's singleton-competition handout; rows 3/4 pin
+the pid-wrap and reboot defenses against a WRONG new implementation;
+rows 5/8 carry the discriminating RED on the pre-change gate. The
+fixture's bite-proof and row-1 comments state this measured truth
+(amended into the chunk commit 4215107dc).
+
