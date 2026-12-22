@@ -834,6 +834,27 @@ impl FakeEngine {
                         task.deleted = true;
                     }
                 }
+                StateCommand::DeleteHabit { habit } => {
+                    // The domain's DeleteHabit grammar (command.rs:4378): the row
+                    // tombstones; the log/events maps are never touched (D-H5). A
+                    // repeat tombstones a dead row — the accepted no-op falls out of
+                    // the same write. Fixture continuity, not an oracle (the file's
+                    // contract comment).
+                    if let Some(row) = state.habits.habits.get_mut(&habit) {
+                        row.deleted = true;
+                    }
+                    // The roster re-projection's continuity half: the engine derives
+                    // the roster at every publish (taskboard-state core.rs:151); the
+                    // fake folds the habits half with the domain's journal-free
+                    // tombstone fold (roster.rs:168) — the labels/journal sections
+                    // carry verbatim (the verb never touches them).
+                    state.roster.tombstoned_habits =
+                        taskboard_domain::RestoreRoster::derive_tombstones(
+                            &state.labels,
+                            &state.habits,
+                        )
+                        .tombstoned_habits;
+                }
                 // The wave-1 board edit verbs (#357): the settle
                 // stamps the field and pushes the face (before/after —
                 // the undo applies `before`, the redo re-applies
