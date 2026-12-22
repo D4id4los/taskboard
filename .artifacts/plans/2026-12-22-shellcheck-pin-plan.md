@@ -658,12 +658,6 @@ keyword on #2226).
    any other issue with a close keyword (#2226 and #2243 are named as
    related, untouched-by-keyword). main is branch-protected: never
    merge.
-   Linting run is the direct CI proof (the install step's resolution +
-   version lines and the Shellcheck step's `version: 0.11.0` must show
-   green in the log). Close with exactly: `Closes #2240`. Do not link
-   any other issue with a close keyword (#2226 and #2243 are named as
-   related, untouched-by-keyword). main is branch-protected: never
-   merge.
 
 7. Backlog issues: open/comment on `backlog:` GitHub issues
    autonomously for any out-of-scope finding (AGENTS §7 standing
