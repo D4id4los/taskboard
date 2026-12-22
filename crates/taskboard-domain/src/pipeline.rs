@@ -2837,22 +2837,7 @@ mod tests {
 
         // (a) A populated TaskClocks serializes exactly the clock set.
         let e = crate::entities::BoardClocks::epoch();
-        let clocks = crate::entities::TaskClocks {
-            title: e,
-            description: e,
-            duedate: e,
-            scheduled: e,
-            done: e,
-            position: e,
-            effort: e,
-            importance: e,
-            urgency: e,
-            recur: e,
-            kind: e,
-
-            archived: e,
-            deleted: e,
-        };
+        let clocks = crate::entities::TaskClocks::stamped(e);
         let clock_keys_value = serde_json::to_value(clocks).unwrap();
         let clock_keys: BTreeSet<&str> = clock_keys_value
             .as_object()

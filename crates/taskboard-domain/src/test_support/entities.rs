@@ -299,7 +299,6 @@ pub fn mint_stack(raw: u128, board: crate::BoardId, title: &str) -> crate::entit
 /// `raw` and `title` (order 0).
 #[must_use]
 pub fn mint_task(raw: u128, stack: crate::StackId, title: &str) -> crate::entities::Task {
-    let e = epoch();
     crate::entities::Task {
         id: crate::TaskId::from(uuid::Uuid::from_u128(raw)),
         remote: None,
@@ -318,24 +317,26 @@ pub fn mint_task(raw: u128, stack: crate::StackId, title: &str) -> crate::entiti
         kind: crate::entities::TaskKind::Standard,
         archived: false,
         deleted: false,
-        clocks: crate::entities::TaskClocks {
-            title: e,
-            description: e,
-            duedate: e,
-            scheduled: e,
-            done: e,
-            position: e,
-            effort: e,
-            importance: e,
-            urgency: e,
-            recur: e,
-            kind: e,
-            archived: e,
-            deleted: e,
-        },
+        clocks: crate::entities::TaskClocks::stamped(epoch()),
         authors: crate::entities::TaskAuthors::default(),
         remote_seen: None,
         remote_baseline: None,
+    }
+}
+
+/// A live, open, standard task of `stack` (the [`mint_task`] defaults)
+/// whose clocks are uniformly stamped at `at` — the shape a freshly
+/// written row carries.
+#[must_use]
+pub fn stamped_task(
+    raw: u128,
+    stack: crate::StackId,
+    title: &str,
+    at: chrono::DateTime<chrono::Utc>,
+) -> crate::entities::Task {
+    crate::entities::Task {
+        clocks: crate::entities::TaskClocks::stamped(at),
+        ..mint_task(raw, stack, title)
     }
 }
 
@@ -383,5 +384,24 @@ mod mint_tests {
             crate::TaskId::from(uuid::Uuid::from_u128(3)),
             "the id is exactly Uuid::from_u128(raw)"
         );
+    }
+
+    /// One behavior, lowest layer (AGENTS §5): the row builder is
+    /// [`mint_task`] with the clocks uniformly stamped at `at` — the id
+    /// is exactly `Uuid::from_u128(raw)` and nothing else differs.
+    #[test]
+    fn stamped_task_overrides_only_the_clocks() {
+        use chrono::TimeZone as _;
+        let stack = crate::StackId::from(uuid::Uuid::from_u128(9));
+        let at = chrono::Utc.timestamp_opt(1_766_300_000, 0).unwrap();
+        let stamped = stamped_task(3, stack, "t", at);
+        assert_eq!(
+            stamped.id,
+            crate::TaskId::from(uuid::Uuid::from_u128(3)),
+            "the id is exactly Uuid::from_u128(raw)"
+        );
+        let mut expected = mint_task(3, stack, "t");
+        expected.clocks = crate::entities::TaskClocks::stamped(at);
+        assert_eq!(stamped, expected);
     }
 }

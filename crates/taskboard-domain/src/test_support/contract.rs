@@ -542,23 +542,7 @@ fn ts(secs: i64) -> chrono::DateTime<Utc> {
 }
 
 fn clock_at(secs: i64) -> TaskClocks {
-    let t = Utc.timestamp_opt(secs, 0).unwrap();
-    TaskClocks {
-        title: t,
-        description: t,
-        duedate: t,
-        scheduled: t,
-        done: t,
-        position: t,
-        effort: t,
-        importance: t,
-        urgency: t,
-        recur: t,
-        kind: t,
-
-        archived: t,
-        deleted: t,
-    }
+    TaskClocks::stamped(Utc.timestamp_opt(secs, 0).unwrap())
 }
 
 /// Executor-free await via the built-in no-op waker: polls once and panics

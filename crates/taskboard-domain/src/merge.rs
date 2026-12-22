@@ -295,31 +295,12 @@ pub fn adopt_remote_task(remote: &RemoteTask, id: TaskId, ctx: &RemoteIndex) -> 
 
         archived: remote.archived,
         deleted: false,
-        clocks: clocks_from(remote.last_modified),
+        clocks: crate::entities::TaskClocks::stamped(remote.last_modified),
         // Deck adoption stamps author `None` (the authorless lane).
         authors: crate::entities::TaskAuthors::default(),
         remote_seen: Some(remote.last_modified),
         remote_baseline: Some(RemoteTaskBaseline::of(remote)),
     })
-}
-
-fn clocks_from(ts: DateTime<Utc>) -> crate::entities::TaskClocks {
-    crate::entities::TaskClocks {
-        title: ts,
-        description: ts,
-        duedate: ts,
-        scheduled: ts,
-        done: ts,
-        position: ts,
-        effort: ts,
-        importance: ts,
-        urgency: ts,
-        recur: ts,
-        kind: ts,
-
-        archived: ts,
-        deleted: ts,
-    }
 }
 
 fn resolve_local_stack(
@@ -3757,21 +3738,7 @@ mod tests {
             // excluded from the clause set by construction (never read).
             let mut settled = task;
             settled.remote_seen = Some(seen);
-            settled.clocks = crate::entities::TaskClocks {
-                title: below,
-                description: below,
-                duedate: below,
-                scheduled: below,
-                done: below,
-                position: below,
-                effort: below,
-                importance: below,
-                urgency: below,
-                recur: below,
-                kind: below,
-                archived: below,
-                deleted: below,
-            };
+            settled.clocks = crate::entities::TaskClocks::stamped(below);
             settled.label_memberships = settled
                 .label_memberships
                 .into_keys()
@@ -8691,21 +8658,7 @@ mod duplicate_reconcile_tests {
             kind: crate::entities::TaskKind::Standard,
             archived: false,
             deleted: false,
-            clocks: TaskClocks {
-                title: ts(BASE),
-                description: ts(BASE),
-                duedate: ts(BASE),
-                scheduled: ts(BASE),
-                done: ts(BASE),
-                position: ts(BASE),
-                effort: ts(BASE),
-                importance: ts(BASE),
-                urgency: ts(BASE),
-                recur: ts(BASE),
-                kind: ts(BASE),
-                archived: ts(BASE),
-                deleted: ts(BASE),
-            },
+            clocks: TaskClocks::stamped(ts(BASE)),
             authors: crate::entities::TaskAuthors::default(),
             remote_seen: bound_card.map(|_| ts(BASE)),
             remote_baseline: None,
