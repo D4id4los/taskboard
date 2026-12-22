@@ -169,6 +169,46 @@ need a second copy of the config vocabulary in the producer — the
 fork the house rejects (documented leniency at the function, per the
 A1 policy). Verified inert: no consumer key is a bare section name.
 
+> **Amendment (stage 3, 2026-12-22, PR #2212's CI round 2 — supersedes
+> the leniency policy above):** CI's "Run Tests" step exports
+> `TASKBOARD_PTY_TEST_GAP_LOG` (`.github/workflows/ci.yml`), the whole
+> workspace suite runs under it, and the raw-prefix set reported
+> `pty.test.gap_log` — the settings-snapshot fixture that plants no
+> pins pinned `snapshot.env_overridden.is_empty()` (`ui.rs:1534`) and
+> went red on CI while the suite was green locally twice (the dev box
+> sets no `TASKBOARD_*` variable; the consumer-inertness analysis held,
+> but the RAW set itself is asserted too — the plan's inertness argument
+> covered consumers only). **The re-chosen registry: the set is the
+> walked paths that decode as settings of the config schema** —
+> `KNOWN_SECTIONS` (13 names, the schema's own section spellings,
+> drift-pinned by `every_known_section_decodes_a_real_field`) plus ONE
+> decode probe per env-pinned section subtree (`section_names_settings`:
+> defaults + the section's subdict → `extract::<AppConfig>()`; every
+> section and every nested value struct denies unknown fields, and
+> `AppConfig` itself drops unknown roots — hence the registry). The
+> leniency keys (`ui_theme`, the secrets/bootstrap pair, the sandbox
+> sentinels, CI's `pty.*`) leave the set, exactly as the pre-#2147
+> value diff ignored them — and no second hand-written vocabulary was
+> needed: the registry is the schema's own decode, which is why this
+> variant was chosen over the plan's filtering objection. **Leaf
+> granularity was rejected**: the acceptance unit is the section
+> SUBTREE because three subtrees carry required fields
+> (`kiosk.rotation` needs both keys, `ui.window_geometry` four,
+> `ui.alarm_window_placement` two) — a lone-leaf fragment fails its own
+> decode, so per-leaf acceptance would darken those fact spellings even
+> for full pins; a successful subtree decode vouches for every leaf
+> under it, and an error verdict is boot-breaking (the whole config
+> extracts from the merged chain), so the rejection class is
+> unobservable on a booted app. **Accepted corner (#2221, needs a
+> ruling — do not decide here):** a lone-leaf pin over a FILE-complete
+> required-fields subtree boots via figment's deep merge while the
+> defaults-only probe rejects it, so the fact spelling stays dark
+> (display-only: no `config set` knob and no editor field writes these
+> subtrees); the pre-#2147 value diff reported that corner because it
+> read the file. New test: `a_non_setting_variable_is_not_reported`
+> (its own test — the extended truth table hit
+> `clippy::too_many_lines`).
+
 **Map-key container rule rationale**: the fact rows spell map subtrees
 WHOLE — `ui.keymap.overrides` (`ui.rs:1076`), `ui.stack_widths`
 (`:1084`), `ui.window_geometry` (`:1089`) — and match by exact
