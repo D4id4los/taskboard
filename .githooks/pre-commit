@@ -73,6 +73,12 @@ fi
 # scripts/commit-clippy-mode.sh (self-tested by
 # tests/scripts/commit-clippy-mode-test.sh); `--preflight` is a
 # memory-gate mode, not a bypass — AGENTS §10's un-gated-cargo law holds.
+#
+# #2211 (operator decision 19, 2026-12-22): a docs-only commit in a lane
+# whose target dir has never built skips the clippy step entirely —
+# nothing Rust is staged, so the run cannot change clippy's verdict; the
+# non-clippy steps above still ran and the first Rust commit in this lane
+# is gated as today.
 mode="$(scripts/commit-clippy-mode.sh)"
 case "$mode" in
   preflight)
@@ -82,6 +88,9 @@ case "$mode" in
   gated)
     echo "[pre-commit] memory-gate: cargo clippy --workspace --all-targets -- -D warnings"
     scripts/memory-gate.sh -- cargo clippy --workspace --all-targets --quiet -- -D warnings
+    ;;
+  skip)
+    echo "[pre-commit] clippy skipped: docs-only commit and this lane's target dir has never built (#2211) — the steps above still ran; the first Rust commit here is gated as today"
     ;;
   *)
     echo "[pre-commit] commit-clippy-mode returned unknown verdict: $mode" >&2

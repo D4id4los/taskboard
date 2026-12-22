@@ -210,8 +210,9 @@ jobs:
 
       - name: Commit-Clippy-Mode Fixture Test
         # Pins scripts/commit-clippy-mode.sh (#1274/#1424/#1675): the
-        # docs-only preflight admission, the gated conservative defaults,
-        # and the Cargo 1.100 debug/build warmth layout. Every
+        # docs-only preflight admission, the docs-only skip in a
+        # never-built lane (#2211), the gated conservative defaults, and
+        # the Cargo 1.100 debug/build warmth layout. Every
         # tests/scripts/*-test.sh must run here (#1675) — a red script
         # test that only fails on dev boxes sat unnoticed on main.
         run: bash tests/scripts/commit-clippy-mode-test.sh

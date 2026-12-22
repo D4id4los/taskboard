@@ -142,12 +142,12 @@ got8g="$(run_gate_probe "$wt" "CI=true" -- bash "$root/scripts/run-quality-gates
 echo "ok 8 - memory-gate and run-quality-gates auto-export in worktrees, skip CI/main, honor explicit override"
 
 # 9. commit-clippy-mode.sh checks the scheme-D branch dir's debug/.fingerprint
-#    in agent worktrees (cold -> gated, warm -> preflight).
+#    in agent worktrees (cold -> skip #2211, warm -> preflight).
 echo "doc edit" > "$wt/README.md"
 git -C "$wt" add README.md
 rm -rf "$troot/feat-agent-branch/debug"
 mode_cold="$(cd "$wt" && env -u CARGO_TARGET_DIR -u CI -u GITHUB_ACTIONS TASKBOARD_TARGET_ROOT="$troot" bash "$root/scripts/commit-clippy-mode.sh")"
-[[ "$mode_cold" == "gated" ]] || fail "9: cold branch target dir gave '$mode_cold', want gated"
+[[ "$mode_cold" == "skip" ]] || fail "9: cold branch target dir gave '$mode_cold', want skip"
 mkdir -p "$troot/feat-agent-branch/debug/.fingerprint/stub"
 mode_warm="$(cd "$wt" && env -u CARGO_TARGET_DIR -u CI -u GITHUB_ACTIONS TASKBOARD_TARGET_ROOT="$troot" bash "$root/scripts/commit-clippy-mode.sh")"
 [[ "$mode_warm" == "preflight" ]] || fail "9: warm branch target dir gave '$mode_warm', want preflight"
