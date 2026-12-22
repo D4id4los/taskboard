@@ -148,7 +148,16 @@ stand-in — is unchanged and prescribed in §5/§6).
      the old memory gate. The arrival-order row is the GREEN-side pin
      of the new handout (D4's singleton competitor), NOT a
      discriminating RED; the fixture header states this measured truth
-     (the #2210 fixture's bite-proof pattern).
+     (the #2210 fixture's bite-proof pattern). **Stage-3 correction
+     (2026-12-22 review probe):** "NOT a discriminating RED" is too
+     strong — the review probe observed the UN-EDITED wrapper hand the
+     lock to the LATER waiter ('w2-r1' before 'w1-r1', round 1, w1
+     provably inside its wait with three wait messages): the old loop
+     leaves the flock queue at every poll timeout (re-park), so the
+     queue order at the release instant is a phase race, not a
+     contract. Row 2 CAN redden on the pre-#2230 wrapper; row 6
+     remains the deterministic discriminator. The fixture header
+     states this.
 8. **The existing wrapper fixture is a drift gate** —
    `tests/scripts/run-quality-gates-test.sh` (3 rows: bash -n `:33`,
    no-coverage `:46-50`, five documented §10 commands `:54-64`), CI
@@ -170,7 +179,7 @@ stand-in — is unchanged and prescribed in §5/§6).
     FIXTURE worktrees (their own git dirs — never the live lock);
     `tests/scripts/run-quality-gates-test.sh` (drift gate, source
     read); `tests/scripts/memory-gate-test.sh` (the memory gate gains
-    one comment line, 4d). All three re-run green as neighbour
+    one two-line comment, 4d). All three re-run green as neighbour
     regression evidence.
 11. **Mixed fleet during stage 2/3 is safe** — same analysis as #2210
     plan §2 fact 10: other lanes run their OWN worktree copies of the
@@ -256,7 +265,7 @@ stand-in — is unchanged and prescribed in §5/§6).
   behavior including the CI registration. No runtime kill-switch env
   var (a permanent second mode to test and document, for a risk whose
   bounded worst cases equal today's behavior — #2210's D7 reasoning).
-- **D8 — Scope: the wrapper only (+ the one comment line in
+- **D8 — Scope: the wrapper only (+ the one two-line comment in
   memory-gate.sh).** A deliberate COPY of #2210's ticket handout with
   cross-reference comments in both directions (the house pattern, §1)
   — NOT a shared-module refactor. `gate-lock-liveness.sh` untouched
@@ -520,14 +529,16 @@ dir live in the fixture repo's own `.git/` — the live
 - The fixture NEVER runs the bare-block (full-suite) form — it would
   run the whole §10 suite; the bare block's shape stays with the
   drift gate. All rows use the arbitrary-command form.
-- Bite-proof (measured, §2 facts 7a/7b/7d): reverting the chunk
-  commit does NOT redden row 2 (the arrival-order row: predicate-gated
-  launches re-park in launch order and the kernel wakes its flock
-  queue head-first — `w1 w2` measured on the UN-EDITED wrapper). The
-  discriminating RED is row 6 (the collection asserts fail on the
-  ticket-ignoring wrapper — planted malformed ticket still present,
-  measured) and then row 9 (no fail-open path — zero WARNING lines,
-  measured). Row 2 is the GREEN-side pin of the new handout. Deleting
+- Bite-proof (measured, §2 facts 7a/7b/7d; corrected by the stage-3
+  review probe — see §2 fact 7d's correction): reverting the chunk
+  commit re-reddens the fixture. The deterministic discriminator is
+  row 6 (the collection asserts fail on the ticket-ignoring wrapper —
+  planted malformed ticket still present, measured) and then row 9
+  (no fail-open path — zero WARNING lines, measured). Row 2 CAN also
+  redden on the pre-#2230 wrapper (the old loop's poll-timeout
+  re-park makes the flock queue order at the release instant a phase
+  race; 'w2-r1' before 'w1-r1' measured once by the review probe) and
+  is the deterministic GREEN-side pin on the new wrapper. Deleting
   the ci.yml step re-breaks the #1675 registration.
 
 Helpers mirrored from `memory-gate-test.sh` with the wrapper spellings:
@@ -561,8 +572,10 @@ machine contracts and D6's one-WARNING count, all marked *):
    2 lines; assert W1 then W2 and both exit 0. Predicate-gated
    launching is LOAD-BEARING (simultaneous launches mint in
    launch-race order — flaky for non-gate reasons). GREEN-side pin of
-   D4 (W2 never parks while W1's ticket is live); NOT a discriminating
-   RED (§ header bite-proof).
+   D4 (W2 never parks while W1's ticket is live); against the
+   pre-#2230 wrapper its RED is draw-dependent — the old handout
+   order is arbitrary (§ header bite-proof, §2 fact 7d's correction);
+   row 6 is the deterministic discriminator.
 3. `dead_pid_ticket_is_stale` — pre-plant `t0000000001`
    `pid=999999999 startticks=1 boot=<current>`; single waiter acquires
    within deadline, exit 0. GREEN from start on the old wrapper (it
@@ -639,10 +652,11 @@ truncates the name into a YAML comment):
 `check-workflows.py` accepts it (name + non-empty run;
 `scripts/check-workflows.py:379-393`).
 
-### 4d. `scripts/memory-gate.sh` — one comment line (cross-reference)
+### 4d. `scripts/memory-gate.sh` — one comment, two physical lines (cross-reference)
 
 In the `# ---- #2210 arrival-order tickets` block comment (after
-`:265`'s "never /tmp" line), add ONE line:
+`:265`'s "never /tmp" line), add ONE comment — the fenced snippet
+below, both physical lines verbatim:
 
 ```bash
 # Duplicated for the suite wrapper: scripts/run-quality-gates.sh
@@ -668,7 +682,11 @@ Committed as the stub first, filled second; stages 2–3 never edit it
    (measured §2 facts 7a/7d): rows 1-5 PASS (row 2 oldest-first —
    `w1 w2` measured on the un-edited wrapper), row 6 FAILS
    deterministically at the collection assert (planted files still
-   present — measured); the fixture fail-fasts there. Row 9's RED is
+   present — measured); the fixture fail-fasts there. (Stage-3 note,
+   2026-12-22: the RED may fail-fast at row 2 instead — the review
+   probe observed the draw reordering round 1 on the un-edited
+   wrapper, §2 fact 7d's correction; either red row proves the
+   direction.) Row 9's RED is
    already first-hand measured (fact 7b: zero WARNING lines, want
    exactly 1) — quote row 6's FAIL and cite §2 fact 7b for row 9
    ("would redden next"), the #2210 round's protocol; optionally
@@ -711,14 +729,16 @@ Committed as the stub first, filled second; stages 2–3 never edit it
 6. **Bite-proof (which revert re-reddens what)**: reverting the chunk
    commit re-reddens row 6 (mechanism gone — §2 fact 7a, measured) and
    then row 9 (no fail-open path — §2 fact 7b, measured); row 2 stops
-   pinning the handout but stays green (the §4b header states this).
-   Deleting only the ci.yml step re-breaks the #1675 registration.
-   4d's comment line has no bite target (comment-only).
+   pinning the handout and MAY redden there too — the draw on the old
+   wrapper is arbitrary (§2 fact 7d's stage-3 correction; the §4b
+   header states this). Deleting only the ci.yml step re-breaks the
+   #1675 registration. 4d's comment has no bite target (comment-only).
 
 ## 6. Local gate (stage 2 and stage 3)
 
 Pre-commit hooks fire on commit automatically (fmt + clippy through
-the memory gate; this chunk edits memory-gate.sh by ONE comment line —
+the memory gate; this chunk edits memory-gate.sh by one two-line
+comment —
 the hook's hold path is behaviorally the landed gate). A scripts-only
 chunk stages no Rust-relevant path: `cargo fmt` is a no-op and the
 workspace suite is NOT run locally — CI's Test Execution job is the
