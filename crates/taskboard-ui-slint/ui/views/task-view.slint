@@ -1680,17 +1680,10 @@ export component TaskView inherits FocusScope {
                 changed effort-focus-nonce => {
                     if (FocusFacts.anchor-kind == 6) { effort-field.grab-focus(); }
                 }
-                // The push re-seed (the DueEditor idiom): the
-                // adapter's seed wins whenever it differs from the
-                // field's own text — a subject switch or an external
-                // effort change rewrites the field; the typed echo is
-                // a no-op.
-                property <string> effort-seed: root.task.effort-text;
-                changed effort-seed => {
-                    if (effort-field.text != root.task.effort-text) {
-                        effort-field.text = root.task.effort-text;
-                    }
-                }
+                // The push re-seed rides the field's own channel (the
+                // #2118 mirror law): the mount seed paints at init,
+                // and every post-mount model move re-seeds through
+                // the TextField's `changed initial-text` handler.
             }
 
             // The labels section (UX R-3 D-2, #789): the subject's
