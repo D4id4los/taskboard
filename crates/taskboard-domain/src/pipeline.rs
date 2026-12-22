@@ -1183,8 +1183,20 @@ pub fn apply_sync_report_with_index(
             present_refs.insert((echo.id.board, echo.id.card));
         }
     }
-    let present_stack_refs: std::collections::BTreeSet<RemoteStackRef> =
+    let mut present_stack_refs: std::collections::BTreeSet<RemoteStackRef> =
         snapshot.stacks.iter().map(|s| s.id).collect();
+    // The post-push listing can lag the write (ADR 0007's fourth force):
+    // an applied stack echo is push-time presence evidence, fresher than
+    // the listing. No delete echo exists — R9c finalizes deletes before
+    // the echo match — so an applied echo can only attest presence.
+    for outcome in pushes {
+        if let PushResult::Applied {
+            echo: Some(RemoteEcho::Stack(echo)),
+        } = &outcome.result
+        {
+            present_stack_refs.insert(echo.id);
+        }
+    }
     let reminder_rules = folds
         .folded_rules
         .as_ref()
@@ -1283,8 +1295,19 @@ pub fn apply_sync_report_with_index(
             tracing::debug!(rule = RULE_R3, stack_id = ?id, stack = ?remote_ref, "stack absence tombstoned");
         }
     }
-    let present_label_refs: std::collections::BTreeSet<crate::ids::RemoteLabelRef> =
+    let mut present_label_refs: std::collections::BTreeSet<crate::ids::RemoteLabelRef> =
         snapshot.labels.iter().map(|l| l.id).collect();
+    // Same law as the stacks lane above: the post-push listing can lag
+    // the write, and an applied label echo is push-time presence
+    // evidence (no delete echo exists — R9c finalizes first).
+    for outcome in pushes {
+        if let PushResult::Applied {
+            echo: Some(RemoteEcho::Label(echo)),
+        } = &outcome.result
+        {
+            present_label_refs.insert(echo.id);
+        }
+    }
     let bound_label_refs: Vec<(LabelId, crate::ids::RemoteLabelRef)> = labels
         .iter()
         .filter(|(_, l)| l.board == board_id)
@@ -4088,6 +4111,94 @@ mod tests {
             "no second create"
         );
         assert_eq!(events_of(&app).len(), 0);
+    }
+
+    // ---- R3's stacks/labels lanes count a create echo (#2232) ------
+
+    #[test]
+    fn create_stack_echo_survives_a_stale_same_cycle_listing() {
+        // Same-cycle create: R9 binds the stack from the push echo, but
+        // the post-push listing can lag the write. The echo is presence
+        // evidence — the fresh stack must not tombstone (and so not
+        // cascade-destroy its cards) in its first cycle.
+        let mut state = AppState::default();
+        let board = base_board();
+        state.boards.insert(board.id, board);
+        let mut created = local_stack();
+        created.remote = None;
+        created.remote_seen = None;
+        let stack_id = created.id;
+        state.stacks.insert(stack_id, created);
+        let create_op = pending(LocalOp::CreateStack(stack_id), 558);
+        let stale_listing = single_stack_snapshot(vec![], BASE + 60);
+        let echo = remote_stack(9, BASE + 60);
+        let echo_ref = echo.id;
+
+        let app = apply_sync_report(
+            &state,
+            &[create_op],
+            &stale_listing,
+            &[PushOutcome {
+                op: OpId(uuid::Uuid::from_u128(558)),
+                result: PushResult::Applied {
+                    echo: Some(RemoteEcho::Stack(echo)),
+                },
+            }],
+            DateTime::<chrono::Utc>::MAX_UTC,
+            &CountingIds::default(),
+            ts(BASE + 60),
+            &crate::test_support::test_connector(),
+            &crate::messages::AppDataEvidence::Absent,
+            crate::capabilities::DeckFeatures::CONSERVATIVE,
+            test_day(),
+        );
+
+        let merged = &app.0.stacks[&stack_id];
+        assert!(!merged.deleted, "the echo's stack is present");
+        assert_eq!(merged.remote, Some(echo_ref));
+    }
+
+    #[test]
+    fn create_label_echo_survives_a_stale_same_cycle_listing() {
+        // Same-cycle create: R9 binds the label from the push echo, but
+        // the post-push listing can lag the write. The echo is presence
+        // evidence — the fresh label must not tombstone (and so not
+        // strip its memberships) in its first cycle.
+        let mut state = AppState::default();
+        let board = base_board();
+        state.boards.insert(board.id, board);
+        let mut created = bound_label(9);
+        created.remote = None;
+        created.remote_seen = None;
+        let label_id = created.id;
+        state.labels.insert(label_id, created);
+        let create_op = pending(LocalOp::CreateLabel(label_id), 559);
+        let stale_listing = single_stack_snapshot(vec![], BASE + 60);
+        let echo = remote_label(9, BASE + 60);
+        let echo_ref = echo.id;
+
+        let app = apply_sync_report(
+            &state,
+            &[create_op],
+            &stale_listing,
+            &[PushOutcome {
+                op: OpId(uuid::Uuid::from_u128(559)),
+                result: PushResult::Applied {
+                    echo: Some(RemoteEcho::Label(echo)),
+                },
+            }],
+            DateTime::<chrono::Utc>::MAX_UTC,
+            &CountingIds::default(),
+            ts(BASE + 60),
+            &crate::test_support::test_connector(),
+            &crate::messages::AppDataEvidence::Absent,
+            crate::capabilities::DeckFeatures::CONSERVATIVE,
+            test_day(),
+        );
+
+        let merged = &app.0.labels[&label_id];
+        assert!(!merged.deleted, "the echo's label is present");
+        assert_eq!(merged.remote, Some(echo_ref));
     }
 
     #[test]
