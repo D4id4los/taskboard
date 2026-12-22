@@ -300,6 +300,25 @@ scripts/memory-gate.sh cargo nextest run -p taskboard-ui-slint --test atlas_suit
   a STOP** (shadow-flip or worse: restore, report). PNGs must show NO
   diff lines. If the atlas suite runs flaky: never fix it here — comment
   the observation on issue #1888 and re-run once.
+- **CORRECTION (stage 2, 2026-12-23, dispatcher-sanctioned): the
+  full-binary regen spelling needs `--no-fail-fast`.** Measured on this
+  chunk: in `TASKBOARD_REGEN_GOLDENS=1` mode every capture test
+  re-records its cells and then deliberately fails ("atlas cells
+  regenerated — review the PNG + sidecar diff before landing",
+  `tests/atlas/common.rs:104`); nextest's fail-fast then cancels the
+  queue (~0.35 s in) and the cells owned by tests that sort after the
+  first failing job are never reached — here the seven cells of
+  `tests/atlas/surfaces.rs`, whose module sorts last
+  (`catalogue` < `harness_selftest` < `legacy_remount` < `primary` <
+  `settle_hooks` < `surfaces`); three full-binary re-runs produced
+  byte-identical coverage (61/68 sidecars, the same seven unreached).
+  This is #2171's mechanism; the working full-corpus spelling is the
+  same command with `--no-fail-fast` appended (one run reaches all 69
+  tests; already-regenerated cells rewrite byte-identically modulo the
+  capture byte). The #2171-recorded per-test alternative stays valid.
+  The compare-mode suite is the decisive oracle afterwards: every cell
+  must compare equal and `git status` must show exactly the
+  re-baselined sidecars.
 
 ### 5d. The dedupe/doc corrections — D4, riding the edit (a) or alone (b).
 
@@ -460,7 +479,11 @@ BRANCH-A (ruling: corpus extension accepted):
    atlas_suites.rs:6-9 — the ONLY TASKBOARD_REGEN_GOLDENS=1 command this
    chunk may run, per the ruling):
    TASKBOARD_REGEN_GOLDENS=1 scripts/memory-gate.sh cargo nextest run
-   -p taskboard-ui-slint --test atlas_suites   (background + polls)
+   -p taskboard-ui-slint --test atlas_suites --no-fail-fast
+   (background + polls; stage-2 correction, see §5c: without
+   --no-fail-fast the regen-mode capture tests' deliberate failures
+   cancel the queue and the surfaces.rs cells are never reached,
+   #2171's mechanism — measured 2026-12-23)
    Then review the diff: ONLY *.geometry.toml modified; additions-only
    rows (each a depth-1 element of the dumped component, e.g.
    AppWindow::key-root) + capture-line bumps; NO PNG diff lines; NO
