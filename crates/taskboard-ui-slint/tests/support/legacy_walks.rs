@@ -303,6 +303,40 @@ pub fn settings_request_dance(
     driver.advance_time(0);
 }
 
+/// The settings rest posture's dance (#2032, Decision 53 option a):
+/// the settings-visit staging with NOTHING in flight — the mount's
+/// auto-listings answered empty and drained, the settings view opened
+/// and gated on its typed precondition, then every request the visit
+/// itself queues answered empty and drained. No refresh click: nothing
+/// ever enters the `pending` machine (the auto-list lane never sets
+/// it), so `busy` stays false and the view's normal `TextButton`s render
+/// ENABLED — the posture the enabled-buttons golden pins. Contrast
+/// [`settings_request_dance`], whose refresh click parks `pending` and
+/// disables them into the snapshot. The caller owns the mount and the
+/// lane's halves, and asserts the typed preconditions at the capture
+/// site (the D-3 law keeps them visible where the snapshot is taken).
+pub fn settings_rest_dance(
+    driver: &mut SlintDriver,
+    handle: &UiHandle,
+    requests_rx: &mut tokio::sync::mpsc::Receiver<taskboard_ui_slint::requests::UiRequest>,
+) {
+    drain_mount_auto_listings(requests_rx);
+    handle.drain_auto_listings();
+    handle.dispatch_action(ActionId::AppSettings);
+    driver.advance_time(0);
+    assert_eq!(
+        handle.window().get_current_view(),
+        View::Settings,
+        "typed precondition: the settings view is mounted"
+    );
+    // The settings visit's own auto-list requests: the same
+    // answer-empty drain as the mount's (one definition — the shared
+    // helper's law), then the drain pass and a delivery tick.
+    drain_mount_auto_listings(requests_rx);
+    handle.drain_auto_listings();
+    driver.advance_time(0);
+}
+
 /// The alarm-window capture's fixture mint: the enriched state plus
 /// one Alarm-rung alarm ("tea is ready") delivered 30 minutes before
 /// the pin (the presentation filter's awaiting set).
