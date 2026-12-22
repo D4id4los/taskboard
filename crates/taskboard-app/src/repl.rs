@@ -1226,13 +1226,14 @@ pub async fn run_session_with_parts(
         Ok(app) => app,
         Err(err) => return crate::commands::report_to(io, &CommandError::from(err)),
     };
-    // The roaming re-merge observer (the #701 consumption round,
-    // US-2/S2): the REPL session is a session-shaped boot — the
-    // daemon/kiosk tail spawns the same actor in `boot_and_serve`; a
-    // fleet ingest applies live here too, no restart.
-    let _settings_merge = crate::settings_merge::spawn(
-        &app.system,
-        &app.engine,
+    // The session config actors (the #909 live-reload watcher + the
+    // #701 roaming re-merge observer, #1998): the REPL session is a
+    // session-shaped boot — the daemon/kiosk tail spawns the same pair
+    // in `boot_and_serve`; a foreign config edit folds live and a
+    // fleet ingest applies live here too, no restart. One resolved
+    // write path feeds both actors.
+    let _session_config_actors = crate::bootstrap::spawn_session_config_actors(
+        &app,
         crate::config::AppConfig::write_path(config_path.clone()),
     );
     let connector_names: Vec<String> = match crate::connectors::configured_connectors(&app.config) {

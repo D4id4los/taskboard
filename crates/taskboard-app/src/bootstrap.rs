@@ -1995,25 +1995,55 @@ pub fn spawn_system_event_logger(
     })
 }
 
-/// The config live-reload watcher's spawn (journey W-3, #909): the
-/// actor task receives the engine handle and the resolved config path
-/// (the single path-resolution rule — `AppConfig::write_path`) and
-/// respects the daemon's shutdown ordering by exiting on the system
+/// The pair of config actors one session-shaped boot runs (the #909
+/// live-reload watcher, journey W-3; the #701 roaming re-merge
+/// observer, US-2/S2): one resolved write path feeds both, and both
+/// respect the session's shutdown ordering by exiting on the system
 /// bus's `Shutdown` broadcast — the same graceful signal every other
-/// actor drains on, so it never outlives the engine and never holds
-/// the shutdown sequence open (it is not joined by [`App::shutdown`]).
+/// actor drains on, so neither outlives the engine and neither holds
+/// the shutdown sequence open (neither is joined by [`App::shutdown`]).
 ///
-/// Returns the spawned actor's join handle (`None` on the typed
-/// setup-failure fallback — the watcher is disabled for the session
-/// and one `ConfigReloadOutcome::WatcherDisabled` broadcast fired;
-/// journey US-1/S1's escape).
+/// The single path-resolution rule stays [`crate::config::AppConfig::write_path`]:
+/// the caller resolves once (`write_path(Some(p))` returns `p`
+/// unchanged) and passes the same resolved path in; the helper splits
+/// it across both spawns.
+///
+/// Called by the three session entries (`boot_and_serve`,
+/// `boot_desktop_core`, `run_session_with_parts`); the one-shot verb
+/// boots never call it.
+///
+/// `watcher` is `None` on the typed setup-failure fallback (journey
+/// US-1/S1's escape): the watcher is disabled for the session, ONE
+/// `ConfigReloadOutcome::WatcherDisabled` broadcast fired, and no
+/// task spawned — never a poll fallback, never a panic. The observer
+/// does not depend on the watcher's platform setup: `remerge` always
+/// spawns.
 #[must_use]
-pub fn spawn_config_watcher(
+pub fn spawn_session_config_actors(
     app: &App,
-    config_path: Option<std::path::PathBuf>,
-) -> Option<tokio::task::JoinHandle<()>> {
-    let resolved = crate::config::AppConfig::write_path(config_path);
-    crate::config_watcher::spawn(&app.system, &app.engine, resolved)
+    resolved_config_path: std::path::PathBuf,
+) -> SessionConfigActors {
+    SessionConfigActors {
+        watcher: crate::config_watcher::spawn(
+            &app.system,
+            &app.engine,
+            resolved_config_path.clone(),
+        ),
+        remerge: crate::settings_merge::spawn(&app.system, &app.engine, resolved_config_path),
+    }
+}
+
+/// Both session config actors' join handles. The entries hold them
+/// (`let _session_config_actors = …`, exactly like the older `let
+/// _watcher` / `let _settings_merge` bindings) — dropping a tokio
+/// join handle detaches, so hold-or-drop is behaviourally identical;
+/// the handles exist for the shutdown-ordering tests.
+pub struct SessionConfigActors {
+    /// The config live-reload watcher; `None` on the typed
+    /// setup-failure fallback.
+    pub watcher: Option<tokio::task::JoinHandle<()>>,
+    /// The roaming re-merge observer; always spawns.
+    pub remerge: tokio::task::JoinHandle<()>,
 }
 
 /// Gives the boot cycle's first pull (a `Syncing` → settled
@@ -3525,50 +3555,61 @@ mod device_identity_tests {
     }
 }
 
-/// The config live-reload watcher's bootstrap seam tests (journey
-/// W-3, #909).
+/// The session config actors' bootstrap seam tests (journey W-3,
+/// #909; the pair, #1998).
 #[cfg(test)]
 mod config_watcher_tests {
     use super::*;
     use crate::test_support::StandaloneFixture;
 
     /// `us1_s1_watcher_spawns_with_engine_handle_and_shutdown_ordering`
-    /// (journey US-1/S1 + W-3): the watcher spawns against a booted
-    /// core with the engine handle and the resolved config path, and
-    /// the graceful `Shutdown` broadcast ends it — the shutdown
-    /// ordering contract, asserted on the join handle.
+    /// (journey US-1/S1 + W-3; the name is the 2026-11-18 config-reload
+    /// plan's W-3 evidence and stays): the config actor pair spawns
+    /// against a booted core — the watcher with the engine handle and
+    /// the resolved config path, the observer beside it — and the
+    /// graceful `Shutdown` broadcast ends both (the shutdown ordering
+    /// contract, asserted on both join handles).
     #[tokio::test]
     async fn us1_s1_watcher_spawns_with_engine_handle_and_shutdown_ordering() {
         let fixture = crate::test_support::standalone_boot_fixture("watch-spawn").await;
-        let handle = spawn_config_watcher(&fixture.app, Some(fixture.config_path.clone()))
-            .expect("the watcher spawned");
+        let actors = spawn_session_config_actors(&fixture.app, fixture.config_path.clone());
+        let watcher = actors.watcher.expect("the watcher spawned");
 
         // Shutdown ordering: the same graceful broadcast every other
-        // actor drains on ends the watcher.
+        // actor drains on ends the pair.
         fixture
             .app
             .system
             .send(SystemEvent::Shutdown)
-            .expect("the watcher subscribes");
-        tokio::time::timeout(std::time::Duration::from_secs(10), handle)
+            .expect("the config actors subscribe");
+        tokio::time::timeout(std::time::Duration::from_secs(10), watcher)
             .await
             .expect("the watcher ended on Shutdown within the budget")
             .expect("the watcher task joined cleanly");
+        tokio::time::timeout(std::time::Duration::from_secs(10), actors.remerge)
+            .await
+            .expect("the observer ended on Shutdown within the budget")
+            .expect("the observer task joined cleanly");
         fixture.app.shutdown().await;
     }
 
     /// The typed setup-failure fallback (US-1/S1 escape): a resolved
     /// path whose parent directory does not exist refuses the watch —
-    /// no task spawns, ONE typed `WatcherDisabled` broadcast fires,
-    /// and the session degrades (never a poll fallback, never a
-    /// panic).
+    /// no watcher task spawns, ONE typed `WatcherDisabled` broadcast
+    /// fires, and the session degrades (never a poll fallback, never a
+    /// panic). The observer half is independent of the watcher's
+    /// platform setup: it still spawns and still drains the graceful
+    /// `Shutdown`.
     #[tokio::test]
     async fn a_setup_failure_degrades_typed_with_one_watcher_disabled_broadcast() {
         let fixture = crate::test_support::standalone_boot_fixture("watch-fallback").await;
         let mut events = fixture.app.system.subscribe();
         let missing = fixture.app_dir_missing_config();
-        let handle = spawn_config_watcher(&fixture.app, Some(missing));
-        assert!(handle.is_none(), "no task spawned on the fallback");
+        let actors = spawn_session_config_actors(&fixture.app, missing);
+        assert!(
+            actors.watcher.is_none(),
+            "no watcher task spawned on the fallback"
+        );
         let mut disabled = 0_u32;
         while let Ok(event) = events.try_recv() {
             if matches!(
@@ -3579,6 +3620,15 @@ mod config_watcher_tests {
             }
         }
         assert_eq!(disabled, 1, "one typed broadcast, never a loop");
+        fixture
+            .app
+            .system
+            .send(SystemEvent::Shutdown)
+            .expect("the observer subscribes");
+        tokio::time::timeout(std::time::Duration::from_secs(10), actors.remerge)
+            .await
+            .expect("the observer ended on Shutdown within the budget")
+            .expect("the observer task joined cleanly");
         fixture.app.shutdown().await;
     }
 

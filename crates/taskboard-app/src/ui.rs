@@ -1275,18 +1275,48 @@ pub fn status_source_of(
     }
 }
 
+/// The desktop session's pre-UI boot half — the D5 session-seam
+/// precedent (`run_session_with_parts`): the scale-escape hatch, the
+/// UI-settings projection, credential store, notifier sink, the core
+/// boot, and the session config actors. Extracted from `run_desktop`
+/// (#1998) so the boot half is drivable hermetically
+/// (`BootIdentity::At`, the #1013 seam) while `run_desktop` keeps only
+/// the mount/run tail — deliberately untested thin main-glue; the
+/// forwarder and config carry the tests.
+pub(crate) struct DesktopCore {
+    /// The booted core.
+    pub app: crate::bootstrap::App,
+    /// The projected UI hand-over settings (the tail fills the
+    /// snapshot/export/connector fields before the mount).
+    pub ui_settings: taskboard_ui_slint::UiSettings,
+    /// The resolved config write path — one path for the config actors
+    /// and the tail's request workspace.
+    pub config_write_path: std::path::PathBuf,
+    /// The session config actors' join handles (#1998). The entries
+    /// hold them (`let _session_config_actors = …`); a dropped tokio
+    /// join handle detaches, so hold-or-drop is behaviourally
+    /// identical — the handles exist for the shutdown-ordering tests.
+    pub session_config_actors: crate::bootstrap::SessionConfigActors,
+}
+
+/// Boots the desktop session's core: everything [`run_desktop`] needs
+/// before the command-channel tail, over an explicit [`crate::bootstrap::BootIdentity`]
+/// identity home (the production entry passes `Platform`; the entry
+/// journey passes a fixture tempdir, #1013).
+///
 /// # Errors
 ///
-/// Bootstrap, mount, and event-loop failures, as typed errors.
-#[allow(clippy::too_many_lines)] // one lifecycle sequence, kept flat (the run_kiosk precedent)
-pub async fn run_desktop(
+/// Bootstrap failures, typed (`color_eyre`-wrapped, the lifecycle's
+/// existing error class).
+pub(crate) async fn boot_desktop_core(
     config: crate::config::AppConfig,
     config_write_path: std::path::PathBuf,
-) -> color_eyre::Result<()> {
+    identity: crate::bootstrap::BootIdentity,
+) -> color_eyre::Result<DesktopCore> {
     // D13: the env var is read before anything slint-side.
     observe_scale_escape_hatch();
 
-    let (mut ui_settings, keymap_findings) =
+    let (ui_settings, keymap_findings) =
         resolve_ui_settings(&config.ui, resolve_day_start(&config).1);
     surface_keymap_findings(&keymap_findings);
     let store = crate::secrets::resolve_credential_store(
@@ -1295,16 +1325,50 @@ pub async fn run_desktop(
     );
     let sink =
         crate::bootstrap::resolve_notifier_sink(&config, crate::ui::FrontendPosture::DesktopUi);
-    let app =
-        crate::bootstrap::bootstrap(config, store, sink, crate::ui::FrontendPosture::DesktopUi)
-            .await?;
+    let app = crate::bootstrap::bootstrap_in(
+        config,
+        store,
+        sink,
+        identity,
+        crate::ui::FrontendPosture::DesktopUi,
+    )
+    .await?;
 
-    // The roaming re-merge observer (the #701 consumption round,
-    // US-2/S2): the desktop session is a session-shaped boot — the
-    // daemon/kiosk tail spawns the same actor in `boot_and_serve`; a
-    // fleet ingest applies live here too, no restart.
-    let _settings_merge =
-        crate::settings_merge::spawn(&app.system, &app.engine, config_write_path.clone());
+    // The session config actors (#1998): the desktop session is a
+    // session-shaped boot — the daemon/kiosk tail spawns the same pair
+    // in `boot_and_serve`; a foreign config edit folds live and a
+    // fleet ingest applies live here too, no restart. One resolved
+    // write path feeds both actors.
+    let session_config_actors =
+        crate::bootstrap::spawn_session_config_actors(&app, config_write_path.clone());
+
+    Ok(DesktopCore {
+        app,
+        ui_settings,
+        config_write_path,
+        session_config_actors,
+    })
+}
+
+/// # Errors
+///
+/// Bootstrap, mount, and event-loop failures, as typed errors.
+#[allow(clippy::too_many_lines)] // one lifecycle sequence, kept flat (the run_kiosk precedent)
+pub async fn run_desktop(
+    config: crate::config::AppConfig,
+    config_write_path: std::path::PathBuf,
+) -> color_eyre::Result<()> {
+    let DesktopCore {
+        app,
+        mut ui_settings,
+        config_write_path,
+        session_config_actors: _session_config_actors,
+    } = boot_desktop_core(
+        config,
+        config_write_path,
+        crate::bootstrap::BootIdentity::Platform,
+    )
+    .await?;
 
     // The hand-over (D6): the app keeps the receiver half of the
     // command channel and forwards; the UI never sees an EngineHandle.
@@ -2402,6 +2466,115 @@ mod tests {
             .expect("the actor ended on Shutdown")
             .expect("the observer task joined cleanly");
         app.shutdown().await;
+    }
+
+    /// The bare-desktop session boot's foreign-edit journey (#1998):
+    /// `boot_desktop_core` spawns the config actor pair, so a foreign
+    /// config-file edit folds live — the `ConfigReload` outcome is
+    /// `Applied`, the merged effective snapshot applies, and the home
+    /// row publishes — without a restart. Deliberately no journey
+    /// token in the name (an extra `us7_s1_*` fn in this file could
+    /// flip the 2026-12-16 consumption plan's US-7/S1 row AMBIGUOUS
+    /// under the ux-coverage gate's k-candidate rule; the step is
+    /// already bound to `config_watcher`'s `us7_s1`). No exact-stamp
+    /// assertion: this journey runs the actor's `SystemClock`; stamp
+    /// exactness stays pinned at `us7_s1` with `FrozenClock` (one
+    /// behaviour, one test, lowest layer).
+    #[tokio::test]
+    async fn desktop_session_boot_folds_a_foreign_config_edit_and_publishes_live() {
+        // Dated pin: the ambient gate (`clean_ambient`'s doc, #1113).
+        if !crate::test_support::clean_ambient() {
+            return;
+        }
+        // The `standalone_boot_fixture` construction, hand-built (the
+        // entry under test is `boot_desktop_core`, not the fixture's
+        // `bootstrap_in` path): a tempdir config file seeded roam-less.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config_path = dir.path().join("taskboard-desktop.toml");
+        std::fs::write(&config_path, "[reminders]\ntick_secs = 30\n").expect("seed config");
+        let mut config = crate::config::AppConfig::default();
+        config.storage.db_path = Some(dir.path().join("taskboard.db"));
+        config.sync.backend = Some(crate::config::SyncBackend::Standalone);
+        // The config came from this file: the boot merge reads the roam
+        // set's explicit keys from the decode's own provenance.
+        config.source_path = Some(config_path.clone());
+        config.validate().expect("config valid");
+
+        let core = boot_desktop_core(
+            config,
+            config_path.clone(),
+            crate::bootstrap::BootIdentity::At(dir.path().to_owned()),
+        )
+        .await
+        .expect("the desktop core booted");
+        // Subscribe before the edit: no event is missed.
+        let mut reloads = core.app.system.subscribe();
+        // One scheduler turn: the just-spawned watcher's first poll
+        // runs its boot-decode memory seed synchronously (`run`'s
+        // head). The foreign edit below must land strictly after that
+        // seed — the pass diffs against it — or the publish leg sees
+        // no delta (the current-thread test runtime would otherwise
+        // defer the seed past the edit).
+        tokio::task::yield_now().await;
+
+        // The foreign edit: a roam-set key appears in the file; the
+        // real inotify bridge + quiet window run for real.
+        crate::test_support::stage_foreign_config_edit(&config_path);
+
+        // The reload lands inside a real-time budget (an OS-timed
+        // delivery; a miss fails the test honestly — the `us1_s1`
+        // real-time-budget precedent).
+        let outcome = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            loop {
+                match reloads.recv().await {
+                    Ok(taskboard_domain::SystemEvent::ConfigReload(outcome)) => break outcome,
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                        panic!("the system bus closed before a ConfigReload arrived");
+                    }
+                }
+            }
+        })
+        .await
+        .expect("the reload lands inside the budget");
+        assert_eq!(
+            outcome,
+            taskboard_domain::ConfigReloadOutcome::Applied,
+            "{outcome:?}"
+        );
+
+        // The fold's two published effects, read typed through the one
+        // staging getters (the sharing rule).
+        let published = core.app.engine.shared_state().load();
+        assert_eq!(
+            crate::test_support::foreign_edit_due_soon_days(&published),
+            7,
+            "the merged effective snapshot applied"
+        );
+        assert_eq!(
+            crate::test_support::foreign_edit_home_row(&published),
+            Some(taskboard_domain::RoamingSettingValue::DueSoonDays(
+                taskboard_domain::DueSoonDays::new(7).expect("in range")
+            )),
+            "the foreign edit published"
+        );
+
+        // Shutdown ordering: the graceful broadcast ends the pair.
+        let actors = core.session_config_actors;
+        let watcher = actors.watcher.expect("the watcher spawned");
+        core.app
+            .system
+            .send(taskboard_domain::SystemEvent::Shutdown)
+            .expect("the config actors subscribe");
+        tokio::time::timeout(std::time::Duration::from_secs(10), watcher)
+            .await
+            .expect("the watcher ended on Shutdown within the budget")
+            .expect("the watcher task joined cleanly");
+        tokio::time::timeout(std::time::Duration::from_secs(10), actors.remerge)
+            .await
+            .expect("the observer ended on Shutdown within the budget")
+            .expect("the observer task joined cleanly");
+        core.app.shutdown().await;
     }
 
     use std::sync::{Arc, Mutex};
