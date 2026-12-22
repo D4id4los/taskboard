@@ -244,8 +244,11 @@ pub fn matches(golden: &Rgba8Image, candidate: &Rgba8Image) -> Result<(), String
 /// versions** without a semver break. **Drift law:** a
 /// `png`/`flate2`/`miniz_oxide`/`fdeflate` version bump that moves the
 /// bytes therefore fails the corpus re-encode test and requires a
-/// **whole-corpus regen commit** (`TASKBOARD_REGEN_GOLDENS=1`, one
-/// drift source, reviewed as its own PNG diff). Never hand-edit PNGs;
+/// **whole-corpus regen commit** (`TASKBOARD_REGEN_GOLDENS=1` in the
+/// tier's documented whole-corpus spelling — `--no-fail-fast` whenever
+/// the run reaches more than one regen marker;
+/// `docs/testing_strategy.org` §7 — one drift source, reviewed as its
+/// own PNG diff). Never hand-edit PNGs;
 /// never mix encoder-version churn with content churn.
 ///
 /// # Errors
