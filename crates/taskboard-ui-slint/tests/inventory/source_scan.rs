@@ -364,6 +364,29 @@ pub(crate) fn all_ui_slint_files() -> Vec<std::path::PathBuf> {
     files
 }
 
+/// The flat `.slint` walk of the two mounted-content directories,
+/// `ui/views/` then `ui/compositions/`, each directory's listing
+/// sorted, `.slint`-extension-gated (case-sensitive). Shared by
+/// `view_mount_inventory` and `widget_policy_inventory` — the
+/// "self-maintaining walk" both census docs describe. Deliberately
+/// NOT recursive: a directory nested under either root is invisible,
+/// exactly as in the flat walks these members have always run. The
+/// recursive whole-tree walk is `all_ui_slint_files`.
+pub(crate) fn view_and_composition_slint_files() -> Vec<std::path::PathBuf> {
+    let ui = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui");
+    let mut files = Vec::new();
+    for dir in ["views", "compositions"] {
+        let mut found: Vec<_> = std::fs::read_dir(ui.join(dir))
+            .expect("the ui subdirectories exist")
+            .map(|e| e.expect("readable directory entry").path())
+            .filter(|p| p.extension().is_some_and(|e| e == "slint"))
+            .collect();
+        found.sort();
+        files.extend(found);
+    }
+    files
+}
+
 /// #1710 gate (OBS-7): in every `.slint` file under `ui/`, any
 /// hover-only `TouchArea` inside a container that also hosts
 /// `IconButton`s must be declared BEFORE the subtree containing the

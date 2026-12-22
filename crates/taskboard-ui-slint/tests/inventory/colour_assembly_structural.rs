@@ -28,9 +28,11 @@
 //!    preview echo, no markable shape for fold 3's patterns) cannot
 //!    join unrecorded.
 
-use crate::source_scan::{Blanked, ComponentDecl, declared_components, is_exported};
+use crate::source_scan::{
+    Blanked, ComponentDecl, all_ui_slint_files, declared_components, is_exported,
+};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const ASSEMBLY: &str = "ColourPickerAssembly";
 const WIDGET_FILE: &str = "widgets/colour-pickers.slint";
@@ -78,24 +80,6 @@ const PATTERNS: &[&str] = &[
     "six hex digits",
     "Low contrast (< 3:1)",
 ];
-
-fn all_ui_slint_files() -> Vec<PathBuf> {
-    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-        for entry in std::fs::read_dir(dir).expect("ui dir readable") {
-            let path = entry.expect("dir entry").path();
-            if path.is_dir() {
-                walk(&path, out);
-            } else if path.extension().is_some_and(|ext| ext == "slint") {
-                out.push(path);
-            }
-        }
-    }
-    let ui = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui");
-    let mut files = Vec::new();
-    walk(&ui, &mut files);
-    files.sort();
-    files
-}
 
 /// (ui/-relative path, blanked source) of every `.slint` under `ui/`.
 fn load_ui() -> Vec<(String, Blanked)> {

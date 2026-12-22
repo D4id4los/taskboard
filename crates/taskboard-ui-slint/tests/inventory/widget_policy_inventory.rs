@@ -28,7 +28,7 @@
 //!    entry).
 
 use crate::inventory_common::ExemptionRow;
-use crate::source_scan::Blanked;
+use crate::source_scan::{Blanked, view_and_composition_slint_files};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -156,11 +156,7 @@ fn scanned_files() -> Vec<PathBuf> {
             (path.extension().is_some_and(|ext| ext == "slint")).then_some(path)
         })
         .collect();
-    for dir in ["views", "compositions"] {
-        for entry in std::fs::read_dir(ui.join(dir)).expect("subdir readable") {
-            files.push(entry.expect("dir entry").path());
-        }
-    }
+    files.extend(view_and_composition_slint_files());
     files.sort();
     files
 }

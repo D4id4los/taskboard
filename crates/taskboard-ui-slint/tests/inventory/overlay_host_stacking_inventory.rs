@@ -23,7 +23,7 @@
 //! blanked-source matcher, so comments and string literals never
 //! vote and the assertions are whitespace-tolerant.
 
-use crate::source_scan::Blanked;
+use crate::source_scan::{Blanked, all_ui_slint_files};
 use std::path::PathBuf;
 
 fn blanked_ui(filename: &str) -> Blanked {
@@ -1374,24 +1374,6 @@ fn the_menu_host_carries_the_c4_deadspace_knob_gated_off_in_compact_mode() {
     );
 }
 
-fn ui_slint_files() -> (PathBuf, Vec<PathBuf>) {
-    let ui_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui");
-    let mut stack = vec![ui_root.clone()];
-    let mut slint_files = Vec::new();
-    while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).expect("ui dir reads") {
-            let path = entry.expect("dir entry reads").path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.extension().and_then(|e| e.to_str()) == Some("slint") {
-                slint_files.push(path);
-            }
-        }
-    }
-    slint_files.sort();
-    (ui_root, slint_files)
-}
-
 /// The quick-list children's parent totality (M3b B2c, the plan's
 /// pinned structural fact): every `TimeField` consumer nests under an
 /// overlay-host parent — the widget instantiates only inside the
@@ -1408,7 +1390,8 @@ fn every_time_field_consumer_nests_under_an_overlay_host_parent() {
     // two simultaneously — start and end); no other view, composition,
     // or widget file may instantiate it without joining the per-parent
     // child-panel grammar.
-    let (ui_root, slint_files) = ui_slint_files();
+    let ui_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui");
+    let slint_files = all_ui_slint_files();
     let expected_consumers = [
         ("compositions/date-picker.slint", 1),
         ("compositions/timer-setter.slint", 1),
@@ -1647,7 +1630,8 @@ fn the_capture_target_dropdown_nests_as_child_and_leaves_dropdown_host_for_views
     // `Dropdown`, and among all `ModalDialogHost` bodies in
     // `app-window.slint`, only `CaptureOverlay` (inside `capture-unit`)
     // hosts one.
-    let (ui_root, slint_files) = ui_slint_files();
+    let ui_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui");
+    let slint_files = all_ui_slint_files();
     let expected_dd_files = [
         ("compositions/board-bar.slint", 2usize),
         ("compositions/capture-overlay.slint", 1),

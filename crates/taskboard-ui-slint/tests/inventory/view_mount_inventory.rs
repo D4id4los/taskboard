@@ -21,7 +21,9 @@
 //! 2. no stale exemptions — each exemption names a live (component,
 //!    callback) pair and a predicate that still witnesses a site.
 
-use crate::source_scan::{Blanked, ComponentDecl, declared_components, is_exported};
+use crate::source_scan::{
+    Blanked, ComponentDecl, declared_components, is_exported, view_and_composition_slint_files,
+};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -223,19 +225,12 @@ impl Registry {
 /// `ui/app-window.slint` plus the views/ and compositions/ walks,
 /// sorted for a deterministic scan. The walk (not a literal list)
 /// keeps the file set self-maintaining: a new view or composition
-/// file is covered the day it lands.
+/// file is covered the day it lands — delegated to the shared
+/// `source_scan::view_and_composition_slint_files` walk.
 fn scanned_files() -> Vec<PathBuf> {
     let ui = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui");
     let mut files = vec![ui.join("app-window.slint")];
-    for dir in ["views", "compositions"] {
-        let mut found: Vec<_> = std::fs::read_dir(ui.join(dir))
-            .expect("the ui subdirectories exist")
-            .map(|e| e.expect("readable directory entry").path())
-            .filter(|p| p.extension().is_some_and(|e| e == "slint"))
-            .collect();
-        found.sort();
-        files.extend(found);
-    }
+    files.extend(view_and_composition_slint_files());
     files
 }
 
