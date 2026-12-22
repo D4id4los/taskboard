@@ -10,6 +10,7 @@
 //! The render clock is frozen (`UiSettings::clock`), so every
 //! clock-derived seed and expectation derives from the pin.
 
+use crate::journeys_support::{pinned_today, run_series_pause_journey};
 use crate::support;
 
 use support::driver::JourneyDriver as _;
@@ -93,12 +94,6 @@ fn pause_journey(
         harness.driver.advance_time(0);
         job(harness, habit);
     });
-}
-
-/// The pin's running day under the harness calendar (the seeds' and
-/// expectations' shared date vocabulary — never the wall clock).
-fn pinned_today() -> chrono::NaiveDate {
-    fixture::harness_calendar().today(fixture::PINNED_NOW)
 }
 
 /// The window-open instant of a fixture date (the span resolution's
@@ -604,46 +599,8 @@ fn the_past_start_commit_refuses_and_holds_the_editor_open() {
 /// span over the viewed subject.
 #[test]
 fn the_series_picker_routes_the_staged_start() {
-    let (fx, mut state) = fixture::journey_state_at(fixture::PINNED_NOW);
-    let task = fx.task0;
-    let recur = taskboard_domain::RecurRule {
-        series: taskboard_domain::SeriesId::from_uuid(uuid::Uuid::now_v7()),
-        anchor: pinned_today(),
-        pattern: taskboard_domain::RecurPattern::Daily {
-            every: taskboard_domain::EveryDays::new(1).expect("1 is a valid interval"),
-        },
-        bound: taskboard_domain::RecurBound::None,
-        continued_from: None,
-        paused_until: None,
-        pause_span: None,
-    };
-    let mut row = state.tasks.get(&task).expect("fixture task").clone();
-    row.recur = Some(recur);
-    state.tasks.insert(task, row);
-    let settings = UiSettings {
-        clock: Some(fixture::PINNED_NOW),
-        ..UiSettings::default()
-    };
-    support::harness::run_journey_with_settings(state, settings, move |harness| {
-        // The task-detail mount (the entries-overlay golden cell's
-        // capture idiom, minus the overlay open).
-        harness
-            .handle
-            .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFocusBoard);
-        harness
-            .handle
-            .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFirstItem);
-        harness
-            .handle
-            .dispatch_action(taskboard_ui_slint::actions::ActionId::TaskEdit);
-        harness.driver.advance_time(0);
+    run_series_pause_journey(move |harness| {
         let window = harness.handle.window();
-        window.invoke_task_recur_pause_asked();
-        harness.driver.advance_time(0);
-        assert!(
-            window.get_task_model().recur_pause_open,
-            "the editor mounted"
-        );
         // The ruled visible labels (operator ruling 2026-12-16, the
         // Decision 15 amendment): the series picker's lead-in uses the
         // noun the surface already speaks ("Pause series" — the row's
@@ -686,52 +643,13 @@ fn the_series_picker_routes_the_staged_start() {
 /// engine's `InvalidPauseSpan` refusal was never seen.
 #[test]
 fn the_series_pause_past_through_refuses_and_holds_the_editor_open() {
-    let (fx, mut state) = fixture::journey_state_at(fixture::PINNED_NOW);
-    let task = fx.task0;
-    let recur = taskboard_domain::RecurRule {
-        series: taskboard_domain::SeriesId::from_uuid(uuid::Uuid::now_v7()),
-        anchor: pinned_today(),
-        pattern: taskboard_domain::RecurPattern::Daily {
-            every: taskboard_domain::EveryDays::new(1).expect("1 is a valid interval"),
-        },
-        bound: taskboard_domain::RecurBound::None,
-        continued_from: None,
-        paused_until: None,
-        pause_span: None,
-    };
-    let mut row = state.tasks.get(&task).expect("fixture task").clone();
-    row.recur = Some(recur);
-    state.tasks.insert(task, row);
-    let settings = UiSettings {
-        clock: Some(fixture::PINNED_NOW),
-        ..UiSettings::default()
-    };
-    support::harness::run_journey_with_settings(state, settings, move |harness| {
-        // The task-detail mount (the staged-start leg's recipe).
-        harness
-            .handle
-            .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFocusBoard);
-        harness
-            .handle
-            .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFirstItem);
-        harness
-            .handle
-            .dispatch_action(taskboard_ui_slint::actions::ActionId::TaskEdit);
+    run_series_pause_journey(move |harness| {
+        let window = harness.handle.window();
+        // The STARTS field stays untouched (the empty field plans
+        // today); the typed through-date is yesterday.
+        let through = pinned_today() - chrono::Duration::days(1);
+        window.invoke_task_recur_pause_accepted(through.to_string().into());
         harness.driver.advance_time(0);
-        {
-            let window = harness.handle.window();
-            window.invoke_task_recur_pause_asked();
-            harness.driver.advance_time(0);
-            assert!(
-                window.get_task_model().recur_pause_open,
-                "the editor mounted"
-            );
-            // The STARTS field stays untouched (the empty field plans
-            // today); the typed through-date is yesterday.
-            let through = pinned_today() - chrono::Duration::days(1);
-            window.invoke_task_recur_pause_accepted(through.to_string().into());
-            harness.driver.advance_time(0);
-        }
         harness.assert_commands(&[]);
         let window = harness.handle.window();
         assert!(
@@ -753,45 +671,8 @@ fn the_series_pause_past_through_refuses_and_holds_the_editor_open() {
 /// accept shape, it is not a red demonstration).
 #[test]
 fn the_series_pause_future_through_still_dispatches_and_closes() {
-    let (fx, mut state) = fixture::journey_state_at(fixture::PINNED_NOW);
-    let task = fx.task0;
-    let recur = taskboard_domain::RecurRule {
-        series: taskboard_domain::SeriesId::from_uuid(uuid::Uuid::now_v7()),
-        anchor: pinned_today(),
-        pattern: taskboard_domain::RecurPattern::Daily {
-            every: taskboard_domain::EveryDays::new(1).expect("1 is a valid interval"),
-        },
-        bound: taskboard_domain::RecurBound::None,
-        continued_from: None,
-        paused_until: None,
-        pause_span: None,
-    };
-    let mut row = state.tasks.get(&task).expect("fixture task").clone();
-    row.recur = Some(recur);
-    state.tasks.insert(task, row);
-    let settings = UiSettings {
-        clock: Some(fixture::PINNED_NOW),
-        ..UiSettings::default()
-    };
-    support::harness::run_journey_with_settings(state, settings, move |harness| {
-        // The task-detail mount (the staged-start leg's recipe).
-        harness
-            .handle
-            .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFocusBoard);
-        harness
-            .handle
-            .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFirstItem);
-        harness
-            .handle
-            .dispatch_action(taskboard_ui_slint::actions::ActionId::TaskEdit);
-        harness.driver.advance_time(0);
+    run_series_pause_journey(move |harness| {
         let window = harness.handle.window();
-        window.invoke_task_recur_pause_asked();
-        harness.driver.advance_time(0);
-        assert!(
-            window.get_task_model().recur_pause_open,
-            "the editor mounted"
-        );
         // The STARTS field stays untouched (the empty field plans
         // today); the typed through-date is nine days out.
         let through = pinned_today() + chrono::Duration::days(9);
@@ -836,46 +717,8 @@ fn the_series_pause_future_through_still_dispatches_and_closes() {
 /// hand the focus back (the popover-settle law's shape).
 #[test]
 fn the_series_pause_disarm_resets_the_editing_facts() {
-    let (fx, mut state) = fixture::journey_state_at(fixture::PINNED_NOW);
-    let task = fx.task0;
-    let recur = taskboard_domain::RecurRule {
-        series: taskboard_domain::SeriesId::from_uuid(uuid::Uuid::now_v7()),
-        anchor: pinned_today(),
-        pattern: taskboard_domain::RecurPattern::Daily {
-            every: taskboard_domain::EveryDays::new(1).expect("1 is a valid interval"),
-        },
-        bound: taskboard_domain::RecurBound::None,
-        continued_from: None,
-        paused_until: None,
-        pause_span: None,
-    };
-    let mut row = state.tasks.get(&task).expect("fixture task").clone();
-    row.recur = Some(recur);
-    state.tasks.insert(task, row);
-    let settings = UiSettings {
-        clock: Some(fixture::PINNED_NOW),
-        ..UiSettings::default()
-    };
-    support::harness::run_journey_with_settings(state, settings, move |harness| {
-        // The task-detail mount (the entries-overlay golden cell's
-        // capture idiom, minus the overlay open).
-        harness
-            .handle
-            .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFocusBoard);
-        harness
-            .handle
-            .dispatch_action(taskboard_ui_slint::actions::ActionId::NavFirstItem);
-        harness
-            .handle
-            .dispatch_action(taskboard_ui_slint::actions::ActionId::TaskEdit);
-        harness.driver.advance_time(0);
+    run_series_pause_journey(move |harness| {
         let window = harness.handle.window();
-        window.invoke_task_recur_pause_asked();
-        harness.driver.advance_time(0);
-        assert!(
-            window.get_task_model().recur_pause_open,
-            "the editor mounted"
-        );
         assert_eq!(
             harness.text_focus_count(),
             1,

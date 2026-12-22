@@ -813,6 +813,75 @@ pub(crate) fn seed_daily_recur(state: &mut AppState, task: TaskId) {
     state.tasks.get_mut(&task).expect("fixture task").recur = Some(recur);
 }
 
+/// The pin's running day under the harness calendar (the seeds' and
+/// expectations' shared date vocabulary — never the wall clock).
+///
+/// One definition workspace-wide since #2189 (promoted verbatim from
+/// the `pause_span_journeys` file-local helper).
+pub(crate) fn pinned_today() -> chrono::NaiveDate {
+    fixture::harness_calendar().today(fixture::PINNED_NOW)
+}
+
+/// The series-pause legs' recur rule (the #2189 recipe's mint): a
+/// fresh v7 series id, the daily every-1 pattern anchored on the
+/// caller's date, unbounded, nothing paused.
+pub(crate) fn daily_recur_rule(anchor: chrono::NaiveDate) -> taskboard_domain::RecurRule {
+    taskboard_domain::RecurRule {
+        series: taskboard_domain::SeriesId::from_uuid(uuid::Uuid::now_v7()),
+        anchor,
+        pattern: taskboard_domain::RecurPattern::Daily {
+            every: taskboard_domain::EveryDays::new(1).expect("1 is a valid interval"),
+        },
+        bound: taskboard_domain::RecurBound::None,
+        continued_from: None,
+        paused_until: None,
+        pause_span: None,
+    }
+}
+
+/// The series-pause legs' shared staging (#2189 — the four inline
+/// copies in `pause_span_journeys` hoisted into ONE recipe): a fresh
+/// `journey_state_at(PINNED_NOW)` mint per call (fresh UUIDs — every
+/// leg drives its own fixture instance) with the daily every-1 recur
+/// rule anchored on `pinned_today` inserted on the fixture's `task0`,
+/// run over the frozen render clock. The leg closure receives the
+/// harness with the task-detail mounted and the recur-pause editor
+/// armed (`recur_pause_open` holds).
+pub(crate) fn run_series_pause_journey<R>(leg: impl FnOnce(&mut Harness) -> R + Send + 'static) -> R
+where
+    R: Send + 'static,
+{
+    let (fx, mut state) = fixture::journey_state_at(fixture::PINNED_NOW);
+    let task = fx.task0;
+    let mut row = state.tasks.get(&task).expect("fixture task").clone();
+    row.recur = Some(daily_recur_rule(pinned_today()));
+    state.tasks.insert(task, row);
+    let settings = UiSettings {
+        clock: Some(fixture::PINNED_NOW),
+        ..UiSettings::default()
+    };
+    support::harness::run_journey_with_settings(state, settings, move |harness| {
+        // The task-detail mount (the entries-overlay golden cell's
+        // capture idiom, minus the overlay open).
+        for action in [
+            ActionId::NavFocusBoard,
+            ActionId::NavFirstItem,
+            ActionId::TaskEdit,
+        ] {
+            harness.handle.dispatch_action(action);
+        }
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        window.invoke_task_recur_pause_asked();
+        harness.driver.advance_time(0);
+        assert!(
+            window.get_task_model().recur_pause_open,
+            "the editor mounted"
+        );
+        leg(harness)
+    })
+}
+
 /// The review journal ledger with exactly one live Day entry of known
 /// attributes (the strip leg's fixture; the surfacing-card pin's own
 /// entry cleared — the ledger pins a single known row).
