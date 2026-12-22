@@ -493,9 +493,9 @@ def entry_axes(entry: dict) -> tuple[dict | None, str | None]:
     return axes, None
 
 
-def content_mask(rgb: np.ndarray) -> np.ndarray:
-    """Background-keyed content: deviation from the corner-sampled modal
-    background above CONTENT_FLOOR on any channel."""
+def corner_background(rgb: np.ndarray) -> np.ndarray:
+    """The corner-sampled modal background (the content_mask sampler,
+    factored out for panel_glyphs' scrim gate, #1912)."""
     h, w = rgb.shape[:2]
     corners = np.concatenate(
         [
@@ -505,7 +505,22 @@ def content_mask(rgb: np.ndarray) -> np.ndarray:
             rgb[h - 8 :, w - 8 :].reshape(-1, 3),
         ]
     )
-    bg = np.median(corners, axis=0)
+    return np.median(corners, axis=0)
+
+
+def canvas_scrim_flags(gbg_t: tuple[int, int, int]) -> tuple[bool, bool]:
+    """The scrimmed-canvas guard (#1492 dark, #1674 light + canvas guard):
+    one definition shared by detect_q1's recovery predicate and
+    panel_glyphs' second-pass gate (#1912)."""
+    dark = max(gbg_t) <= DARK_SCRIM_GLOBAL_BG_MAX and gbg_t != DARK_BACKGROUND_RGB
+    light = LIGHT_SCRIM_BG_MIN <= min(gbg_t) and max(gbg_t) <= LIGHT_SCRIM_BG_MAX
+    return dark, light
+
+
+def content_mask(rgb: np.ndarray) -> np.ndarray:
+    """Background-keyed content: deviation from the corner-sampled modal
+    background above CONTENT_FLOOR on any channel."""
+    bg = corner_background(rgb)
     return (np.abs(rgb - bg).max(axis=2) > CONTENT_FLOOR), bg
 
 
@@ -959,6 +974,119 @@ def classify_glyphs(components: list[tuple[int, int, int, int]], scale: float) -
     return glyphs
 
 
+# Panel second pass depth (#1912): corpus solids nest at most two deep
+# (dialog panel → swatch row → glyph); the cap bounds recursion
+# deterministically. Calibration note, never widened per finding.
+PANEL_PASS_DEPTH = 3
+
+# A dropped component re-thresholds against its interior fill only when it
+# is PANEL-scale: its longer side reaches this logical size (the issue's own
+# "> 150x100 px giant component" measure, #1912). Smaller solids (window-
+# switcher chips, list-row bands, day cells) keep today's behaviour — a
+# measured corpus guard: re-thresholding the 117x48 chrome chips produced
+# chip-fill-vs-chip-fill "lines" (the sampled "ink" was the neighbouring
+# chip's fill, 87% of the line box's pixels), a false-positive family the
+# floor removes. Calibration note, never widened per finding.
+PANEL_MIN_SIDE_LOGICAL = 150.0
+
+# ...and when it FILLS ITS BOUNDING BOX: at least this fraction of the
+# component's bbox area is masked pixels. A dialog panel is a solid sheet
+# (corpus: 0.69-1.00); the sparse large components this excludes (window-
+# switcher chip rows 0.13-0.19, the thin day-review progress strip 0.06)
+# produced fill-vs-fill sampler artifacts, not discovered text. Calibration
+# note, never widened per finding.
+PANEL_MIN_BBOX_FILL = 0.5
+
+# A dropped component re-thresholds against its interior fill only when the
+# fill is genuinely SOLID: the modal colour of the component's own masked
+# pixels must cover at least this fraction (the same >50% law
+# _peel_container_fill uses). A mixed component (e.g. a wide text band) has
+# no single interior background to extract.
+PANEL_SOLID_FRACTION = 0.5
+
+
+def panel_glyphs(
+    mask: np.ndarray,
+    rgb: np.ndarray,
+    scale: float,
+    components: list[tuple[int, int, int, int]],
+) -> tuple[list[tuple[int, int, int, int]], np.ndarray]:
+    """Local-panel background extraction (#1912): on a scrimmed canvas
+    (the modal-golden class — the same canvas guard detect_q1 already
+    uses), every PANEL-scale component classify_glyphs dropped for size
+    gets a second thresholding pass INSIDE its bounding box against the
+    component's dominant fill colour, so text swallowed by a solid
+    dialog-panel fill (the whole panel plus everything inside it is one
+    giant masked component when the fill differs from the corner-sampled
+    global_bg by more than CONTENT_FLOOR) is still discovered as glyph
+    candidates. Nested panel-scale solids recurse (panel → swatch row →
+    glyph) up to PANEL_PASS_DEPTH. Returns (glyph boxes in global
+    coordinates, the mask to sample Q1 with): the returned mask
+    republishes each re-thresholded interior so a discovered line's padded
+    box carries its TRUE local background (the panel fill) instead of the
+    empty-noncontent fallback to the scrim corner — the fallback made the
+    dark-scrim recovery un-blend panel ink as if it were scrimmed canvas
+    ink and manufactured compliant ratios (a false negative on top of the
+    discovery blindness). Glyph boxes already discovered at the top level
+    (text on sub-floor inner surfaces is visible to both passes) or
+    duplicated within the pass are dropped — re-adding them would inflate
+    existing lines' member counts and flip Q1's multi-component gate."""
+    gbg_t = tuple(int(v) for v in corner_background(rgb))
+    dark_scrim_canvas, light_scrim_canvas = canvas_scrim_flags(gbg_t)
+    if not (dark_scrim_canvas or light_scrim_canvas):
+        return [], mask  # unscrimmed canvas: exactly today's behaviour
+
+    def panel_scale(x0: int, y0: int, x1: int, y1: int) -> bool:
+        return max(x1 - x0 + 1, y1 - y0 + 1) >= PANEL_MIN_SIDE_LOGICAL * scale
+
+    dropped = [
+        c
+        for c in components
+        if (
+            (c[2] - c[0] + 1) > GLYPH_MAX_WIDTH_LOGICAL * scale
+            or (c[3] - c[1] + 1) > GLYPH_MAX_HEIGHT_LOGICAL * scale
+        )
+        and panel_scale(*c)
+        and mask[c[1] : c[3] + 1, c[0] : c[2] + 1].mean() >= PANEL_MIN_BBOX_FILL
+    ]
+    out: list[tuple[int, int, int, int]] = []
+    seen: set[tuple[int, int, int, int]] = set(classify_glyphs(components, scale))
+    published = mask.copy()
+    # Each frame slices its own arrays: (mask, rgb, box-in-mask-coords,
+    # origin-of-mask-in-global, nesting level).
+    stack = [(mask, rgb, box, 0, 0, 0) for box in dropped]
+    while stack:
+        m, im, (x0, y0, x1, y1), ox, oy, lvl = stack.pop()
+        sub_m = m[y0 : y1 + 1, x0 : x1 + 1]
+        sub = im[y0 : y1 + 1, x0 : x1 + 1]
+        if sub_m.mean() < PANEL_MIN_BBOX_FILL:
+            continue  # not a panel-scale sheet (nested frames re-check)
+        px = sub[sub_m]
+        if px.size == 0:
+            continue
+        vals, cnts = np.unique(px, axis=0, return_counts=True)
+        top = int(np.argmax(cnts))
+        if int(cnts[top]) < PANEL_SOLID_FRACTION * px.shape[0]:
+            continue  # not a solid fill: no local background to extract
+        fill = vals[top].astype(np.int16)
+        local = np.abs(sub - fill).max(axis=2) > CONTENT_FLOOR
+        published[y0 + oy : y1 + oy + 1, x0 + ox : x1 + ox + 1] = local
+        comps2 = connected_components(local)
+        for gx0, gy0, gx1, gy1 in classify_glyphs(comps2, scale):
+            g = (gx0 + x0 + ox, gy0 + y0 + oy, gx1 + x0 + ox, gy1 + y0 + oy)
+            if g not in seen:
+                seen.add(g)
+                out.append(g)
+        if lvl + 1 < PANEL_PASS_DEPTH:
+            for bx0, by0, bx1, by1 in comps2:
+                if (
+                    (bx1 - bx0 + 1) > GLYPH_MAX_WIDTH_LOGICAL * scale
+                    or (by1 - by0 + 1) > GLYPH_MAX_HEIGHT_LOGICAL * scale
+                ) and panel_scale(bx0, by0, bx1, by1):
+                    stack.append((local, sub, (bx0, by0, bx1, by1), ox + x0, oy + y0, lvl + 1))
+    return out, published
+
+
 def group_lines(glyphs: list[tuple[int, int, int, int]], scale: float) -> list:
     """Merge glyph clusters into text lines: two glyphs join when their
     vertical centres differ by at most LINE_CENTRE_TOL_FRACTION of the
@@ -1012,7 +1140,10 @@ def group_lines(glyphs: list[tuple[int, int, int, int]], scale: float) -> list:
 
 
 def detect_t1(
-    mask: np.ndarray, scale: float, components: list[tuple[int, int, int, int]] | None = None
+    mask: np.ndarray,
+    scale: float,
+    components: list[tuple[int, int, int, int]] | None = None,
+    extra_glyphs: list[tuple[int, int, int, int]] | None = None,
 ) -> tuple[list[dict], str | None, list]:
     """INV-T1 font-size ladder (tier-2 connected-component estimator).
 
@@ -1023,10 +1154,15 @@ def detect_t1(
     covers the ladder judgment's honesty only, never the lines
     themselves). Below T1_MIN_LINES lines the ladder judgment suppresses
     with an explicit, recorded note (an honest skip — never silent).
+    `extra_glyphs` (#1912) are the panel second-pass glyph candidates
+    (panel_glyphs); they join the classification output before grouping.
     """
     if components is None:
         components = connected_components(mask)
-    lines = group_lines(classify_glyphs(components, scale), scale)
+    glyphs = classify_glyphs(components, scale)
+    if extra_glyphs:
+        glyphs = glyphs + list(extra_glyphs)
+    lines = group_lines(glyphs, scale)
     if len(lines) < T1_MIN_LINES:
         return [], f"T1: skipped (n={len(lines)} lines; needs ≥ {T1_MIN_LINES})", lines
 
@@ -1181,12 +1317,7 @@ def detect_q1(
     button tile), the dominant container fill peels into `bg` so the inner
     ink is judged against its true container surface."""
     gbg_t = tuple(int(v) for v in global_bg)
-    dark_scrim_canvas = (
-        max(gbg_t) <= DARK_SCRIM_GLOBAL_BG_MAX and gbg_t != DARK_BACKGROUND_RGB
-    )
-    light_scrim_canvas = (
-        LIGHT_SCRIM_BG_MIN <= min(gbg_t) and max(gbg_t) <= LIGHT_SCRIM_BG_MAX
-    )
+    dark_scrim_canvas, light_scrim_canvas = canvas_scrim_flags(gbg_t)
     findings = []
     for line in lines:
         finding = _eval_q1_line(
@@ -1657,9 +1788,10 @@ def analyze_golden(
     findings += detect_m1(mask, scale)
     findings += detect_a1(mask, scale)
     findings += detect_a2(mask, scale)
-    t1, skip, lines = detect_t1(mask, scale, components)
+    panel_glyph_boxes, q1_mask = panel_glyphs(mask, rgb, scale, components)
+    t1, skip, lines = detect_t1(mask, scale, components, extra_glyphs=panel_glyph_boxes)
     findings += t1
-    findings += detect_q1(mask, lines, scale, rgb, bg)
+    findings += detect_q1(q1_mask, lines, scale, rgb, bg)
     findings += detect_i1(components, scale, name, lines)
     skips = [skip] if skip else []
     for f in findings:
@@ -2141,9 +2273,10 @@ def self_test() -> bool:
         out += detect_m1(mask, scale)
         out += detect_a1(mask, scale)
         out += detect_a2(mask, scale)
-        t1, _, lines = detect_t1(mask, scale, components)
+        panel_glyph_boxes, q1_mask = panel_glyphs(mask, rgb, scale, components)
+        t1, _, lines = detect_t1(mask, scale, components, extra_glyphs=panel_glyph_boxes)
         out += t1
-        out += detect_q1(mask, lines, scale, rgb, bg)
+        out += detect_q1(q1_mask, lines, scale, rgb, bg)
         out += detect_i1(components, scale, name, lines)
         for f in out:
             f["grade"] = grade_for(f, name)
@@ -2464,6 +2597,69 @@ def self_test() -> bool:
         "Q1 unscrimmed white modal panel on light-scrim canvas → sub-floor fires verbatim (scrim=False)",
         len(fs) == 1 and fs[0]["grade"] == "fix-now" and not fs[0].get("scrim"),
     )
+    # --- Modal-panel discovery (#1912) --------------------------------------
+    # The real modal shape the pins above do NOT build: a scrimmed canvas
+    # whose dialog panel is a large SOLID fill distinct from the
+    # corner-sampled global_bg by > CONTENT_FLOOR — today the whole panel
+    # (fill + everything inside) is one giant masked component that
+    # classify_glyphs drops, so the panel's text is never discovered and
+    # T1/Q1 never inspect it. Measured corpus values (2026-12-22, see
+    # .artifacts/reports/2026-12-22-layout-review-modal-mask-report.md):
+    # dark canvas corner (19,21,28) / panel fill (38,42,53) (capture-overlay
+    # family); light canvas corner (136,137,140) / panel fill (238,240,242)
+    # (focus-overlay-light-1.0-1000).
+    def modal_fixture(ink: tuple, panel: tuple, bg: tuple, ems: list[float]) -> Image.Image:
+        im = _canvas(300, 200, bg=bg)
+        _rect(im, 10, 10, 289, 189, color=panel)
+        for k, em_k in enumerate(ems):
+            h_line = max(3, round(em_k * EM_FRACTION))
+            y = 24 + k * 26
+            for j in range(3):
+                x0 = 20 + j * 14
+                _rect(im, x0, y, x0 + 9, y + h_line - 1, color=ink)
+        return im
+
+    dark_ink = (90, 95, 110)  # genuinely sub-floor on the dark panel fill
+    r_dpanel = contrast_ratio(dark_ink, (38, 42, 53))
+    fs = [
+        f
+        for f in findings_of(modal_fixture(dark_ink, (38, 42, 53), (19, 21, 28), [14, 14]))
+        if f["invariant"] == "Q1"
+    ]
+    check(
+        "Q1 dark modal panel (sub-floor ink on the dialog panel fill over a scrimmed canvas) → fix-now inside the panel",
+        len(fs) == 2
+        and all(f["grade"] == "fix-now" for f in fs)
+        and all(10 <= f["region"][0] and f["region"][1] + f["region"][3] <= 190 for f in fs)
+        and r_dpanel < 4.5,
+    )
+    light_ink = (170, 170, 170)  # #aaaaaa ≈ 2.0:1 on the light panel fill
+    r_lpanel = contrast_ratio(light_ink, (238, 240, 242))
+    fs = [
+        f
+        for f in findings_of(
+            modal_fixture(light_ink, (238, 240, 242), (136, 137, 140), [14, 14])
+        )
+        if f["invariant"] == "Q1"
+    ]
+    check(
+        "Q1 light modal panel (#aaaaaa on the dialog panel fill over a light-scrim canvas) → fix-now verbatim (scrim=False)",
+        len(fs) == 2
+        and all(f["grade"] == "fix-now" and not f.get("scrim") for f in fs)
+        and r_lpanel < 4.5,
+    )
+    fs = [
+        f
+        for f in findings_of(
+            modal_fixture(dark_ink, (38, 42, 53), (19, 21, 28), [14, 14, 14, 14, 24])
+        )
+        if f["invariant"] == "T1"
+    ]
+    check(
+        "T1 modal-panel discovery (five panel lines, one off-rung em 24) → exactly one off-rung finding",
+        len(fs) == 1 and fs[0]["em"] > 20,
+    )
+    # --- end Modal-panel discovery (#1912) ----------------------------------
     # U-2 local-noise floor pin (#1674): 1/255 rounding fringe (19,21,27) on
     # secondary Theme.background (20,22,28) over global_bg Theme.surface
     # (29,32,40) crosses global CONTENT_FLOOR (|27-40|=13) but deviates by 1
