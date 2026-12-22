@@ -3,7 +3,7 @@ name = "settings-1.0-1000"
 axes = { scale = 1.0, width = 1000, height = 900 }
 window = { logical-width = 1000.0, logical-height = 900.0 }
 reachable = true
-capture = "2026-12-19"
+capture = "2026-12-22"
 
 [[element]]
 id = ""
@@ -58,7 +58,7 @@ id = ""
 label = "Files"
 role = "Text"
 type = "RoleText"
-rect = { x = 480.000, y = 617.000, w = 64.000, h = 33.000 }
+rect = { x = 464.000, y = 617.000, w = 64.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -66,7 +66,7 @@ id = ""
 label = "Files"
 role = "Text"
 type = "RoleText"
-rect = { x = 508.000, y = 678.000, w = 64.000, h = 33.000 }
+rect = { x = 476.000, y = 678.000, w = 64.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -90,7 +90,7 @@ id = ""
 label = "No Sync · Local Only"
 role = "Text"
 type = "Badge"
-rect = { x = 627.000, y = 678.000, w = 118.000, h = 33.000 }
+rect = { x = 595.000, y = 678.000, w = 118.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -98,7 +98,7 @@ id = ""
 label = "No Sync · Local Only"
 role = "Text"
 type = "RoleText"
-rect = { x = 631.000, y = 678.000, w = 110.000, h = 33.000 }
+rect = { x = 599.000, y = 678.000, w = 110.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -146,7 +146,7 @@ id = ""
 label = "Synced via this Connection"
 role = "Text"
 type = "Badge"
-rect = { x = 585.000, y = 617.000, w = 154.000, h = 33.000 }
+rect = { x = 569.000, y = 617.000, w = 154.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -154,7 +154,7 @@ id = ""
 label = "Synced via this Connection"
 role = "Text"
 type = "RoleText"
-rect = { x = 589.000, y = 617.000, w = 146.000, h = 33.000 }
+rect = { x = 573.000, y = 617.000, w = 146.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -170,7 +170,7 @@ id = ""
 label = "alice @ https://nextcloud.example"
 role = "Text"
 type = "RoleText"
-rect = { x = 40.000, y = 491.000, w = 854.000, h = 33.000 }
+rect = { x = 40.000, y = 491.000, w = 838.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -178,7 +178,7 @@ id = ""
 label = "board"
 role = "Text"
 type = "RoleText"
-rect = { x = 580.000, y = 678.000, w = 39.000, h = 33.000 }
+rect = { x = 548.000, y = 678.000, w = 39.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -186,7 +186,7 @@ id = ""
 label = "dev"
 role = "Text"
 type = "RoleText"
-rect = { x = 552.000, y = 617.000, w = 25.000, h = 33.000 }
+rect = { x = 536.000, y = 617.000, w = 25.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -194,7 +194,7 @@ id = ""
 label = "dev"
 role = "Text"
 type = "RoleText"
-rect = { x = 817.000, y = 819.000, w = 64.000, h = 33.000 }
+rect = { x = 801.000, y = 819.000, w = 64.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
@@ -266,7 +266,7 @@ id = "Dropdown::field-text"
 label = "Publish a local board…"
 role = "Text"
 type = "RoleText"
-rect = { x = 511.000, y = 739.000, w = 445.000, h = 25.000 }
+rect = { x = 519.000, y = 739.000, w = 437.000, h = 25.000 }
 opacity = 1.000
 
 [[element]]
@@ -426,7 +426,7 @@ id = "SettingsView::deck-publish-picker"
 label = ""
 role = "None"
 type = "SettingsPicker"
-rect = { x = 499.000, y = 739.000, w = 477.000, h = 25.000 }
+rect = { x = 507.000, y = 739.000, w = 469.000, h = 25.000 }
 opacity = 1.000
 
 [[element]]

@@ -60,6 +60,11 @@ export component TextButton inherits Rectangle {
     // Observation seam for widget_framework_probe (#1674, `StatusNotice::
     // text-color-out` precedent): mirrors the rendered label colour.
     out property <color> label-color-out: label-text.text-color;
+    // Observation seam for widget_framework_probe (#2204, the same
+    // precedent): the label's preferred width — the min-width law's
+    // operand, so the probe pins read the sizing arithmetic off the
+    // mounted widget.
+    out property <length> label-preferred-width-out: label-text.preferred-width;
     // The host's grab seam: the FocusScope overlay is widget-internal,
     // so the mount-focus must ride a named function.
     public function request-focus() {
@@ -141,7 +146,7 @@ export component TextButton inherits Rectangle {
         ? max(Theme.space-6 * 4, label-text.preferred-width + 2 * Theme.space-2)
         : root.size == TextButtonSize.compact
             ? label-text.preferred-width + 2 * Theme.space-2
-            : label-text.preferred-width;
+            : label-text.preferred-width + 2 * Theme.space-2;
     // Slint forbids a simultaneous `min-height` binding, so the floor
     // term rides the `max()` inside the `height` binding — the
     // realized law is identical (the height can never drop below the
