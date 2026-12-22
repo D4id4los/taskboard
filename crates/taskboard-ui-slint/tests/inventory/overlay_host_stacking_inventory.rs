@@ -767,6 +767,36 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
          the settle)",
     ),
     (
+        "timer-setter",
+        "editor-overlay",
+        "ExclusiveByAdapter",
+        "decisions 16/17 (#1905, #2234): the view-binding belt in \
+         refresh_forced disarms the Today-born setter on any root \
+         swap — the editor overlay mounts only on task-detail, and \
+         opening a task IS the root swap, so the belt closes the \
+         setter on the same pass (the us4_s7 journey pins the leg)",
+    ),
+    (
+        "habits-quota",
+        "editor-overlay",
+        "ExclusiveByAdapter",
+        "decision 17 (#2234): the same view-binding belt disarms the \
+         Today-born quota popover on any root swap (its chord face is \
+         its own HabitQuota total mask, #1744 — the belt covers the \
+         direct routes; the us4_s8 journey pins the leg)",
+    ),
+    (
+        "habits-pause",
+        "editor-overlay",
+        "ExclusiveByAdapter",
+        "decision 17 (#2234): the same view-binding belt disarms the \
+         Today-born pause editor on any root swap — the stale-anchor \
+         face (the panel would render over the wrong view pinned to a \
+         Today section) retires with the belt; its chord face is its \
+         own HabitPause total mask (#2150); the us4_s9 journey pins \
+         the leg",
+    ),
+    (
         "habits-pause",
         "habit-history",
         "ExclusiveByMask",

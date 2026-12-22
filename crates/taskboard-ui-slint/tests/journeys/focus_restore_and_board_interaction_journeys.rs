@@ -358,7 +358,14 @@ fn us2_s2_the_setter_walk_stays_inside_the_panel() {
         harness.driver.advance_time(0);
     }
     let (_fixture, state) = fixture::journey_state();
-    support::harness::run_journey(state, move |harness| {
+    // The Today root (no central board escape): the setter is
+    // Today-born (#1905/#2234 — the view-binding belt disarms a
+    // Today-born popover over any other view), and this pin is the
+    // PANEL's walk containment, a view-agnostic property — the
+    // fixture rides the popover's birth view. The escape variant's
+    // board mount would arm the setter over Board, a state the ruled
+    // belt closes on the arming pass itself.
+    support::harness::run_journey_no_escape(state, move |harness| {
         harness.handle.window().invoke_timers_setter_opened();
         harness.driver.advance_time(0);
         assert!(
@@ -455,7 +462,9 @@ fn us2_s2_the_setter_walk_stays_inside_the_panel() {
 #[test]
 fn us2_s2_shift_tab_wraps_backwards_onto_the_commit_stop() {
     let (_fixture, state) = fixture::journey_state();
-    support::harness::run_journey(state, move |harness| {
+    // The Today root (no central board escape) — the setter is
+    // Today-born (#1905/#2234), the twin pin's fixture alignment.
+    support::harness::run_journey_no_escape(state, move |harness| {
         harness.handle.window().invoke_timers_setter_opened();
         harness.driver.advance_time(0);
         assert!(

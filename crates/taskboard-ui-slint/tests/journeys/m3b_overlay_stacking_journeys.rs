@@ -2637,6 +2637,227 @@ fn us4_s6_track_entries_open_over_the_armed_setter_settles_it() {
     });
 }
 
+/// `us4_s7` (#1905, decisions 16/17, the ruled option 1 — the
+/// view-binding belt): the timer-setter is born on Today (its only
+/// openers are the Today view's header affordances), so a root swap
+/// away from Today disarms it on the same reconciliation pass —
+/// decision 16's "coming back to Today shows it closed". The direct
+/// route (`dispatch_action`) is the face the total mask cannot see:
+/// opening the task (`TaskEdit` → `Activate` → `activate_focused`
+/// swaps the root to `TaskDetail`) while the setter is armed used to
+/// leave `timer-unit` mounted over the new view — the issue's path-2
+/// witness.
+#[test]
+fn us4_s7_view_change_disarms_the_today_bound_setter() {
+    let (_fx, state) = fixture::journey_state();
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        // Seat the Today walk cursor on the fixture's overdue task row
+        // (the batch2b `us1_s1` shape), then arm the setter over it.
+        harness.handle.dispatch_action(ActionId::NavFirstItem);
+        harness.driver.advance_time(0);
+        open_setter(harness);
+        // Leave Today by the task-open class: the root swap runs ONE
+        // pass (`replace_root`'s `RefreshNow` → `refresh_forced`).
+        harness.handle.dispatch_action(ActionId::TaskEdit);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::TaskDetail,
+            "the task opened (the root swapped to TaskDetail)"
+        );
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the view-binding belt disarms the Today-born setter on \
+             the root swap (decisions 16/17)"
+        );
+        // Decision 16's return leg: coming back to Today shows it
+        // CLOSED (the flag dropped, not hidden).
+        harness.handle.dispatch_action(ActionId::ViewToday);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::Today,
+            "back on Today"
+        );
+        assert!(
+            !harness.handle.window().get_timer_setter_open(),
+            "the return to Today shows the setter closed (the flag \
+             was dropped, not hidden)"
+        );
+        harness.assert_commands(&[]);
+    });
+}
+
+/// `us4_s8` (#2234, decisions 16/17 — the view-binding belt's quota
+/// leg): the habit-quota popover is born on Today (the row-phrase
+/// affordance exists only in the Today view), so leaving Today — by
+/// the flip-class route AND by the task-open class — disarms it on
+/// the same reconciliation pass, and the return to Today shows it
+/// closed. On the un-edited tree it rode every root swap still
+/// armed — the popover over Board is the defect witness.
+#[test]
+fn us4_s8_view_change_disarms_the_armed_habit_quota_popover() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        // Arm the quota through the row-phrase SEAM (the us4_s1
+        // idiom) and pin the exclusive armed state.
+        harness.handle.window().invoke_habits_quota_edit_asked(0);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            popovers(harness),
+            Popovers {
+                setter: false,
+                quota: true,
+                pause: false
+            },
+            "the quota popover armed alone"
+        );
+        // Leave Today by the flip-class route (the direct route the
+        // mask cannot see): the root swap runs ONE pass.
+        harness.handle.dispatch_action(ActionId::NavFocusBoard);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::Board,
+            "the flip left Today"
+        );
+        assert!(
+            !harness.handle.window().get_habits_quota_open(),
+            "the view-binding belt disarms the Today-born quota \
+             popover on the root swap (decisions 16/17)"
+        );
+        // Decision 16's return leg: coming back to Today shows it
+        // closed.
+        harness.handle.dispatch_action(ActionId::ViewToday);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_habits_quota_open(),
+            "the return to Today shows the quota popover closed"
+        );
+        // Re-arm, then leave by the task-open class: the quota dies
+        // with the root swap to TaskDetail, and neither sibling arms.
+        harness.handle.window().invoke_habits_quota_edit_asked(0);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            popovers(harness),
+            Popovers {
+                setter: false,
+                quota: true,
+                pause: false
+            },
+            "the quota re-armed on Today"
+        );
+        harness.handle.dispatch_action(ActionId::NavFirstItem);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::TaskEdit);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::TaskDetail,
+            "the task opened (the root swapped to TaskDetail)"
+        );
+        assert_eq!(
+            popovers(harness),
+            Popovers {
+                setter: false,
+                quota: false,
+                pause: false
+            },
+            "the task-open class disarms the quota too; no sibling arms"
+        );
+        harness.assert_commands(&[]);
+    });
+}
+
+/// `us4_s9` (#2234, decisions 16/17 — the view-binding belt's pause
+/// leg): the habit-pause editor is born on Today (the row-affordance
+/// exists only in the Today view) and its on-anchor pins the panel to
+/// a Today habits section, so on the un-edited tree the armed editor
+/// rendered over the WRONG view after a root swap — the stale-anchor
+/// witness decision 17 names. The belt disarms it on the same pass,
+/// and the return to Today shows it closed.
+#[test]
+fn us4_s9_view_change_disarms_the_armed_habit_pause_editor() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+        // Arm the pause editor through the row-affordance SEAM (the
+        // us4_s3 pause-leg idiom) and pin the exclusive armed state.
+        harness.handle.window().invoke_habits_pause_asked(0);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            popovers(harness),
+            Popovers {
+                setter: false,
+                quota: false,
+                pause: true
+            },
+            "the pause editor armed alone"
+        );
+        // Leave Today by the flip-class route: the root swap runs ONE
+        // pass.
+        harness.handle.dispatch_action(ActionId::NavFocusBoard);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::Board,
+            "the flip left Today"
+        );
+        assert!(
+            !harness.handle.window().get_habits_pause_open(),
+            "the view-binding belt disarms the Today-born pause \
+             editor on the root swap (decisions 16/17) — the \
+             stale-anchor panel no longer renders over the wrong view"
+        );
+        // Decision 16's return leg: coming back to Today shows it
+        // closed.
+        harness.handle.dispatch_action(ActionId::ViewToday);
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_habits_pause_open(),
+            "the return to Today shows the pause editor closed"
+        );
+        // Re-arm, then leave by the task-open class: the editor dies
+        // with the root swap to TaskDetail, and neither sibling arms.
+        harness.handle.window().invoke_habits_pause_asked(0);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            popovers(harness),
+            Popovers {
+                setter: false,
+                quota: false,
+                pause: true
+            },
+            "the pause editor re-armed on Today"
+        );
+        harness.handle.dispatch_action(ActionId::NavFirstItem);
+        harness.driver.advance_time(0);
+        harness.handle.dispatch_action(ActionId::TaskEdit);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::TaskDetail,
+            "the task opened (the root swapped to TaskDetail)"
+        );
+        assert_eq!(
+            popovers(harness),
+            Popovers {
+                setter: false,
+                quota: false,
+                pause: false
+            },
+            "the task-open class disarms the editor too; no sibling arms"
+        );
+        harness.assert_commands(&[]);
+    });
+}
+
 /// The "Calendar grid" scope's realized window-space origin and size
 /// (the picker panel's rect: the grid scope is the picker's root).
 fn picker_grid_origin(harness: &Harness) -> (f32, f32) {

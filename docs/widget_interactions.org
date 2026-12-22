@@ -678,6 +678,15 @@ landed):
 | Command palette, export dialog, and the flow chords (capture, focus overlay, review walk) — B3b | the =OpenPalette= / =ExportDialogOpen= / =BeginCapture= / =ToggleFocusMode= / =OpenReviewWalk= arms in =src/adapter/interpret.rs= | the three popovers (the SETTER's chord face is masked too (#2111 option B) — its remaining settle rows are the direct dispatch_action routes' cross-close; the quota, the pause editor (#2150), the series pause (#2154) and the date editors (#2158) arms are defensive — their own total masks already block every chord; the #2154 re-pin: the pause editor's five chord-route rows read ExclusiveByMask; since #2157 the capture dialog's own =CaptureDialog= total mask blocks its chord face the same way — the =BeginCapture= arm settles the three popovers and its =ExclusiveByMask= rows pin the reverse face) |
 | Habit history (=open_habit_history_from_subject= — the =(Flow::None, UiEffect::HabitHistoryOpen)= arm and the =on_habit_editor_history_clicked= seam; Decision 28, #1990; the palette's id-exact habit commit =settle_palette_target= at the =apply_palette_invoke= funnel, the =(Flow::Palette, UiEffect::ShowTask)= arm, and the =on_palette_row_activated= seam; #2006) | =src/adapter/effects.rs= | the three popovers (the export dialog's shape: the SETTER's chord face is masked too (#2111) — the settle arm remains its direct-route cross-close; the quota, the pause editor (#2150), the series pause (#2154) and the date editors (#2158) arms are defensive — their own total masks already block every chord; the capture dialog's (#2157) is defensive the same way). The Today task-row redirect (the =HabitHistory= → =TaskTrackEntries= flip, #1711/#1638) lands in the =TrackEntriesOpen= arm, which carries the settle — Decision 28's guarantee follows the flip (the us4_s6 journey pins the direct face) |
 
+View binding (decisions 16 and 17, #1905/#2234): the three Today-born
+popovers carry a view-binding belt beside the kiosk-belt/menu-disarm
+twins in =refresh_forced= — any root swap away from Today disarms the
+armed setter / quota / pause on the same reconciliation pass (each
+through its funnel tail minus the nested refresh, one settle for the
+belt), so a return to Today always shows them closed; the
+leaving-class settle (=interpret.rs=, the =settle_flows_on_leaving=
+block) stays FLOWS-only and settles no popover.
+
 Pointer-grammar note: the twins' DIRECT openers are pointer clicks
 outside the other popover's panel, so the first underlay eats the
 second opener's click — the direct pointer face was always
