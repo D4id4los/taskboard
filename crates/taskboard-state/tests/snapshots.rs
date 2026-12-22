@@ -513,7 +513,7 @@ async fn s3_sync_ingestion_binds_and_pulls() {
             if bound {
                 break;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            tokio::time::advance(std::time::Duration::from_millis(5)).await;
         }
     })
     .await
@@ -606,7 +606,7 @@ async fn s4_sync_resolution_drains_outbox() {
             {
                 break;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            tokio::time::advance(std::time::Duration::from_millis(5)).await;
         }
     })
     .await
@@ -705,7 +705,7 @@ async fn s6_network_lost_restored_cycle() {
             if s.repo.snapshot().sync.aggregate().phase == SyncPhase::Offline {
                 break;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            tokio::time::advance(std::time::Duration::from_millis(5)).await;
         }
     })
     .await
@@ -739,7 +739,7 @@ async fn s6_network_lost_restored_cycle() {
             {
                 break;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            tokio::time::advance(std::time::Duration::from_millis(5)).await;
         }
     })
     .await
@@ -1105,7 +1105,7 @@ async fn s10_boards_reset() {
             if !s.repo.snapshot().validators.is_empty() {
                 break;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            tokio::time::advance(std::time::Duration::from_millis(5)).await;
         }
     })
     .await
@@ -2121,7 +2121,7 @@ async fn wait_for_task(s: &Scenario, done: impl Fn(&taskboard_domain::Task) -> b
             if hit {
                 break;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            tokio::time::advance(std::time::Duration::from_millis(5)).await;
         }
     })
     .await
@@ -3300,7 +3300,7 @@ async fn wait_for_outbox(s: &Scenario, expected: usize, why: &'static str) {
             if s.repo.snapshot().outbox.len() == expected {
                 break;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            tokio::time::advance(std::time::Duration::from_millis(5)).await;
         }
     })
     .await

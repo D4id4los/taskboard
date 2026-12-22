@@ -210,7 +210,7 @@ async fn wait_draining(handle: &taskboard_state::EngineHandle) {
             {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(5)).await;
+            tokio::time::advance(Duration::from_millis(5)).await;
         }
     })
     .await
@@ -1914,7 +1914,7 @@ async fn engine_stays_a_daemon_when_commands_and_reports_close() {
             if state.load_full().sync.aggregate().phase == SyncPhase::Offline {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(5)).await;
+            tokio::time::advance(Duration::from_millis(5)).await;
         }
     })
     .await
@@ -3282,7 +3282,7 @@ async fn a_quiet_day_is_a_full_no_op() {
                 0,
                 "a quiet day must not signal StateUpdated"
             );
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            tokio::time::advance(Duration::from_millis(20)).await;
         }
     })
     .await
@@ -4049,7 +4049,7 @@ fn wire_entry(id_raw: u128, text: &str, updated_secs: i64) -> ImportedReflection
 async fn quiesced_pointer(handle: &taskboard_state::EngineHandle) -> Arc<AppState> {
     let mut last = handle.shared_state().load_full();
     loop {
-        tokio::time::sleep(Duration::from_millis(5)).await;
+        tokio::time::advance(Duration::from_millis(5)).await;
         let now = handle.shared_state().load_full();
         if Arc::ptr_eq(&now, &last) {
             return now;
@@ -4300,9 +4300,9 @@ async fn u3_closed_user_data_lane_keeps_serving_commands() {
     let mut h = harness().await;
     let (closed_tx, _) = tokio::sync::mpsc::channel::<UserDataReport>(1);
     drop(std::mem::replace(&mut h.user_data_tx, closed_tx));
-    // Give the loop a chance to observe the closure, then prove it is
-    // alive and serving.
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    // Step the paused clock 20 ms — the advance is the observation
+    // opportunity the closed lane gets — then prove it is alive and serving.
+    tokio::time::advance(Duration::from_millis(20)).await;
     let outcome = h
         .handle
         .execute(StateCommand::CreateStack {
@@ -4857,7 +4857,7 @@ async fn survivor_closing_only_the_commands_lane_keeps_the_loop_alive() {
             if !repo.batches().is_empty() {
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(5)).await;
+            tokio::time::advance(Duration::from_millis(5)).await;
         }
     })
     .await
@@ -5019,7 +5019,7 @@ async fn survivor_a_settings_only_user_data_report_lands() {
             {
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(5)).await;
+            tokio::time::advance(Duration::from_millis(5)).await;
         }
     })
     .await
