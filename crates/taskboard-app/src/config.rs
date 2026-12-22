@@ -17,8 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use figment::Figment;
 use figment::providers::{Env, Format, Serialized, Toml};
+use figment::{Figment, Profile, Provider};
 use serde::{Deserialize, Serialize};
 
 use taskboard_sync_nextcloud::SyncActorConfig;
@@ -1654,24 +1654,60 @@ impl AppConfig {
         Ok(config)
     }
 
-    /// The dotted config keys whose effective value differs from the
-    /// file layer's — the env-override overlay the settings editor
-    /// surfaces per key, read-only (the GUI-settings-editor plan
-    /// D1/D16). Sorted and deduped by construction (`BTreeSet`). Pure
-    /// over the two decodes of one file: the provider difference is
-    /// the only input. The set is sampled at hand-over (env vars are
-    /// process-boot state in practice; nothing in the codebase
-    /// mutates its own env).
+    /// The dotted config keys the environment layer provides — the
+    /// env-locked presence set. The ruling on #2147 is presence
+    /// regardless of value: a pin whose value equals the file's still
+    /// shadows every later file edit, so it is reported (and its
+    /// edits refused) exactly like a deviating one — the app never
+    /// silently ignores a write. Sorted and deduped by construction
+    /// (`BTreeSet`).
     ///
-    /// # Errors
+    /// The source is direct provider introspection: the same `Env`
+    /// provider object the merge chain installs ([`env_provider`]),
+    /// asked for its own data dict and walked to figment-normalized
+    /// dotted paths — never a decode-and-reserialize of the env layer
+    /// (a pin at its default value would serialize away under the
+    /// `skip_serializing_if` skips while still shadowing the file).
+    /// One construction for both readers, so casing, prefix,
+    /// `__`-splitting, and empty-segment filtering cannot drift from
+    /// the merge order.
     ///
-    /// The read classes of [`Self::extract_raw`] /
-    /// [`Self::extract_file_only`].
-    #[allow(clippy::result_large_err)] // the figment source, same shape
-    pub fn env_overridden_keys(path: Option<&Path>) -> Result<BTreeSet<String>, ConfigError> {
-        let file_only = Self::extract_file_only(path)?;
-        let effective = Self::extract_raw(path)?;
-        Ok(diff_keys(&file_only, &effective))
+    /// Only paths that name a setting of the config schema are
+    /// reported ([`section_names_settings`]): a `TASKBOARD_*` variable
+    /// that names no setting is not a setting and is not reported —
+    /// CI exports `TASKBOARD_PTY_TEST_GAP_LOG`, and the near-miss
+    /// `TASKBOARD_UI_THEME`, the secrets/bootstrap pair, and the
+    /// sandbox sentinels leave the set with it, exactly as the
+    /// pre-#2147 value diff ignored them. A pin whose value cannot
+    /// decode into its own real field classifies the same way: it
+    /// refuses the boot at load (typed [`ConfigError::Decode`]), so
+    /// no badge or refusal is ever consulted on it.
+    ///
+    /// Pure over the process env: the set is sampled at hand-over (env
+    /// vars are process-boot state in practice; nothing in the
+    /// codebase mutates its own env). Presence never reads the file —
+    /// the pre-#2147 value diff's path parameter existed to locate the
+    /// file layer and is gone with it.
+    ///
+    /// # Panics
+    ///
+    /// Only on figment-internal contract breaks, both impossible by
+    /// construction: `Env::data` returning an `Err` (figment 0.10.19's
+    /// implementation is unconditionally `Ok` — its value parse is
+    /// `.expect("infallible")`), or the map missing the provider's own
+    /// `Profile::Default` key (`Profile::collect` stores exactly it).
+    #[must_use]
+    pub fn env_overridden_keys() -> BTreeSet<String> {
+        // figment 0.10.19's `Env::data` is unconditionally `Ok` (its
+        // value parse is `.expect("infallible")`), so a `Result` here
+        // would be a dead error class.
+        let data = env_provider()
+            .data()
+            .expect("figment 0.10.19's `Env::data` is unconditionally `Ok`");
+        let dict = data
+            .get(&Profile::Default)
+            .expect("`Env::data` stores under the provider's own default profile");
+        keys_env_provides(dict)
     }
 
     /// The resolved HTTP client timeouts (`connect`, `read`) for the
@@ -2379,13 +2415,126 @@ pub(crate) fn url_is_cleartext(raw: &str) -> bool {
     )
 }
 
+/// The config's section names — the root segment a `TASKBOARD_*`
+/// variable's dotted path must start with to decode into a setting at
+/// all. Figment drops unknown root keys silently (the
+/// `TASKBOARD_UI_THEME` near-miss, #1511), while every section denies
+/// unknown fields, so a candidate path that starts here AND decodes is
+/// exactly a setting of the config schema. Drift-pinned by
+/// `every_known_section_decodes_a_real_field`.
+const KNOWN_SECTIONS: [&str; 13] = [
+    "app",
+    "nextcloud",
+    "storage",
+    "sync",
+    "reminders",
+    "ui",
+    "kiosk",
+    "web",
+    "ipc",
+    "preferences",
+    "focus",
+    "files_sync",
+    "export",
+];
+
+/// `true` iff the env fragment under `section` names settings of the
+/// config schema: the section is a [`KNOWN_SECTIONS`] name, and a
+/// figment chain of defaults plus the section's whole env subdict
+/// decodes — the same `deny_unknown_fields` contract `config set`'s
+/// unknown-key refusal rides (#2147's CI finding: a `TASKBOARD_*`
+/// variable that names no setting is not a setting and is not
+/// reported; CI exports `TASKBOARD_PTY_TEST_GAP_LOG`).
+///
+/// The acceptance unit is the section SUBTREE, not the single leaf:
+/// one decode per env-pinned section, and a decode that succeeds
+/// vouches for every leaf under it (including a required-fields
+/// struct's siblings — `kiosk.rotation` needs both its keys, so a
+/// lone-leaf fragment would fail its own decode). An error verdict
+/// rejects the section's leaves wholesale, which is unobservable:
+/// figment extracts the whole config from the merged chain, so a
+/// section fragment that cannot decode breaks the boot itself (typed
+/// [`ConfigError::Decode`] at load) — no badge or refusal is ever
+/// consulted on it.
+fn section_names_settings(section: &str, subdict: &figment::value::Dict) -> bool {
+    if !KNOWN_SECTIONS.contains(&section) {
+        return false;
+    }
+    let mut probe = figment::value::Dict::new();
+    probe.insert(section.to_owned(), subdict.clone().into());
+    Figment::from(Serialized::defaults(AppConfig::default()))
+        .merge(Serialized::defaults(probe))
+        .extract::<AppConfig>()
+        .is_ok()
+}
+
+/// The `TASKBOARD_*` env layer as ONE shared construction: the merge
+/// chain ([`figment`]) and the presence producer
+/// ([`AppConfig::env_overridden_keys`]) both install this exact
+/// provider object, so casing, prefix, `__`-splitting, and filtering
+/// cannot drift between what decodes and what reports (#2147).
+fn env_provider() -> Env {
+    Env::prefixed(ENV_PREFIX).split("__")
+}
+
+/// The presence walk over an env-provided dict: every leaf under a
+/// section whose subtree names settings of the config schema
+/// ([`section_names_settings`]) contributes its dotted path, and a
+/// leaf nested at depth >= 3 (a map/struct subtree entry —
+/// `ui.keymap.overrides.<uuid>`) also contributes its immediate
+/// container's path, the whole-subtree spelling the facts vocabulary
+/// spells and matches by exact membership (`ui.rs::settings_facts`).
+/// Section containers (depth 1) are never emitted: no consumer spells
+/// one, and a bare `"web"` entry would be noise in every exact-set
+/// assertion. Arrays and scalars are leaves — the whole-leaf rule
+/// (the env cannot express arrays today, but the walk is total).
+fn keys_env_provides(dict: &figment::value::Dict) -> BTreeSet<String> {
+    fn walk(
+        dict: &figment::value::Dict,
+        path: &mut Vec<String>,
+        keys: &mut BTreeSet<String>,
+        accepted: &BTreeMap<String, bool>,
+    ) {
+        for (key, value) in dict {
+            path.push(key.clone());
+            if let figment::value::Value::Dict(_, nested) = value {
+                walk(nested, path, keys, accepted);
+            } else if path
+                .first()
+                .is_some_and(|section| accepted.get(section).copied().unwrap_or(false))
+            {
+                keys.insert(path.join("."));
+                if path.len() >= 3 {
+                    keys.insert(path[..path.len() - 1].join("."));
+                }
+            }
+            path.pop();
+        }
+    }
+    // One acceptance verdict per env-pinned section subtree; the walk
+    // consults it by the leaf's first path segment.
+    let accepted: BTreeMap<String, bool> = dict
+        .iter()
+        .map(|(section, value)| {
+            let names_settings = match value {
+                figment::value::Value::Dict(_, subdict) => section_names_settings(section, subdict),
+                _ => false, // a bare root leaf names no section field
+            };
+            (section.clone(), names_settings)
+        })
+        .collect();
+    let mut keys = BTreeSet::new();
+    walk(dict, &mut Vec::new(), &mut keys, &accepted);
+    keys
+}
+
 /// The provider chain (binding, plan §4.1).
 fn figment(path: Option<PathBuf>) -> Figment {
     warn_theme_env_near_miss();
     let path = path.unwrap_or_else(|| PathBuf::from(DEFAULT_CONFIG_PATH));
     Figment::from(Serialized::defaults(AppConfig::default()))
         .merge(Toml::file(path)) // absent file contributes nothing
-        .merge(Env::prefixed(ENV_PREFIX).split("__"))
+        .merge(env_provider())
 }
 
 /// The theme env key's canonical spelling: the nested-ladder form the
@@ -2577,83 +2726,6 @@ fn sandboxed_default_refusal_core(
     }
 }
 
-/// The dotted-key leaf diff of two decoded config trees (the
-/// env-override overlay's pure core): both sides serialize to JSON,
-/// and every leaf path whose values differ is reported as its dotted
-/// key, sorted and deduped by the `BTreeSet`. Array-valued subtrees
-/// (e.g. `sync.connectors`) diff as whole leaves — a per-element
-/// attribution would be a rendering policy, not a diff fact.
-pub(crate) fn diff_keys(file_only: &AppConfig, effective: &AppConfig) -> BTreeSet<String> {
-    let left = serde_json::to_value(file_only).unwrap_or(serde_json::Value::Null);
-    let right = serde_json::to_value(effective).unwrap_or(serde_json::Value::Null);
-    let mut keys = BTreeSet::new();
-    collect_diffs(&left, &right, &mut Vec::new(), &mut keys);
-    keys
-}
-
-/// The recursive half of [`diff_keys`]: objects diff key-wise; equal
-/// leaves contribute nothing; everything else that differs is one
-/// dotted leaf.
-fn collect_diffs(
-    left: &serde_json::Value,
-    right: &serde_json::Value,
-    path: &mut Vec<String>,
-    keys: &mut BTreeSet<String>,
-) {
-    match (left, right) {
-        (serde_json::Value::Object(a), serde_json::Value::Object(b)) => {
-            for key in a.keys().chain(b.keys()) {
-                path.push(key.clone());
-                collect_diffs(
-                    a.get(key).unwrap_or(&serde_json::Value::Null),
-                    b.get(key).unwrap_or(&serde_json::Value::Null),
-                    path,
-                    keys,
-                );
-                path.pop();
-            }
-        }
-        _ => {
-            if left != right {
-                // The whole-table-skipped sections' collapse (#1887):
-                // the absent-table default's `skip_serializing_if`
-                // omits the table outright, so a section at its default
-                // on one side diffs as the collapsed parent key
-                // ("web"), which no per-key consumer contains-matches.
-                // Whole-table skips exist only on `AppConfig`'s own
-                // fields, so a depth-1 (object, absent) mismatch is
-                // exactly that class: re-diff against an empty object
-                // so the present side's serialized leaves register per
-                // key. Deeper collapses (`kiosk.rotation`,
-                // `ui.stack_widths`, `ui.window_geometry`,
-                // `ui.keymap.overrides`, `sync.connectors`) are
-                // themselves the fact keys — whole leaves, never
-                // exploded. Sound because every field of every
-                // table-skipped section skips exactly at its
-                // struct-default value, so a serialized leaf is exactly
-                // a deviation from the absent side's default.
-                match (left, right) {
-                    (serde_json::Value::Object(_), serde_json::Value::Null)
-                    | (serde_json::Value::Null, serde_json::Value::Object(_))
-                        if path.len() == 1 =>
-                    {
-                        let empty = serde_json::Value::Object(serde_json::Map::new());
-                        collect_diffs(
-                            if left.is_null() { &empty } else { left },
-                            if right.is_null() { &empty } else { right },
-                            path,
-                            keys,
-                        );
-                    }
-                    _ => {
-                        keys.insert(path.join("."));
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// The host-presence half of `DeckClient::new`'s URL rules, without
 /// constructing a client: scheme http/https, a non-empty host, and no
 /// userinfo in the authority (F12-02 — reqwest never applies URL
@@ -2775,16 +2847,17 @@ mod tests {
     use figment::value::Dict;
     use std::time::Duration;
 
-    // -- the env-override diff (W-10/W-11, GUI settings editor) ----
+    // -- the env-locked presence set (W-10/W-11, #2147) ------------
 
     const DIFF_SEED: &str = "[ui]\nscale = 1.5\ndue_soon_days = 3\n\
          [sync]\npoll_interval_secs = 30\n\
          [reminders]\ntick_secs = 1\n";
 
-    /// The effective decode the W-10 cases inject env overrides
-    /// through: a map-backed provider (never process env — the
-    /// deterministic-by-construction rule), nested dicts spelling
-    /// dotted keys.
+    /// The effective decode over the W-11 seed: defaults → the seed
+    /// toml → the injected env dict (a map-backed provider, never
+    /// process env — the deterministic-by-construction rule). Since
+    /// #2147 only the empty-env equivalence (W-11) drives it: the
+    /// presence rows feed their dicts straight to the walk.
     fn effective_with(env: Dict) -> AppConfig {
         let mut config: AppConfig = Figment::from(Serialized::defaults(AppConfig::default()))
             .merge(Toml::string(DIFF_SEED))
@@ -2806,42 +2879,35 @@ mod tests {
     #[test]
     fn env_overridden_keys_truth_table() {
         // No env: empty set.
-        let keys = diff_keys(&file_only(), &effective_with(Dict::new()));
-        assert!(keys.is_empty(), "no override, no keys: {keys:?}");
+        let keys = keys_env_provides(&Dict::new());
+        assert!(keys.is_empty(), "no env, no keys: {keys:?}");
 
-        // An env override of a file key names exactly that dotted key.
+        // An env-provided key names exactly its dotted path (a depth-2
+        // leaf: no container spelling).
         let mut env = Dict::new();
         env.insert(
             "sync".into(),
             Dict::from([("poll_interval_secs".into(), 90.into())]).into(),
         );
-        let keys = diff_keys(&file_only(), &effective_with(env));
+        let keys = keys_env_provides(&env);
         assert_eq!(
             keys,
             ["sync.poll_interval_secs".to_owned()].into_iter().collect()
         );
 
-        // An env key absent from the file is in the set (the file
-        // layer leaves the default standing; the env moves the
-        // effective value).
+        // A key under a section the file does not carry is in the
+        // set: presence reads the env layer alone — the file is not an
+        // input.
         let mut env = Dict::new();
         env.insert(
             "app".into(),
             Dict::from([("shutdown_timeout_secs".into(), 3.into())]).into(),
         );
-        let keys = diff_keys(&file_only(), &effective_with(env));
+        let keys = keys_env_provides(&env);
         assert!(keys.contains("app.shutdown_timeout_secs"));
 
-        // Identical values are not a diff.
-        let mut env = Dict::new();
-        env.insert(
-            "sync".into(),
-            Dict::from([("poll_interval_secs".into(), 30.into())]).into(),
-        );
-        let keys = diff_keys(&file_only(), &effective_with(env));
-        assert!(!keys.contains("sync.poll_interval_secs"), "{keys:?}");
-
-        // Nested-section keys diff correctly, several at once.
+        // Several sections at once: exactly the provided leaves,
+        // sorted.
         let mut env = Dict::new();
         env.insert(
             "ui".into(),
@@ -2851,7 +2917,7 @@ mod tests {
             "reminders".into(),
             Dict::from([("tick_secs".into(), 60.into())]).into(),
         );
-        let keys = diff_keys(&file_only(), &effective_with(env));
+        let keys = keys_env_provides(&env);
         assert_eq!(
             keys,
             ["reminders.tick_secs", "ui.scale"]
@@ -2861,23 +2927,24 @@ mod tests {
             "sorted and deduped by construction"
         );
 
-        // The whole-table-skipped sections (#1887): the absent-table
-        // default skips the section outright, so a deviating pin used
-        // to collapse to the parent key — it registers per key.
+        // The whole-table-skipped sections (#1887): presence needs no
+        // explode — the walk reports exactly the provided key. The
+        // value diff's table-presence artifact (`web.enabled`) is not
+        // env-provided and leaves the set; its VALUE still flips
+        // through the in-table default (us4_s8 pins that column).
         let mut env = Dict::new();
         env.insert(
             "web".into(),
             Dict::from([("refresh_secs".into(), 15.into())]).into(),
         );
-        let keys = diff_keys(&file_only(), &effective_with(env));
+        let keys = keys_env_provides(&env);
         assert_eq!(
             keys,
-            ["web.enabled", "web.refresh_secs"]
+            ["web.refresh_secs"]
                 .into_iter()
                 .map(str::to_owned)
                 .collect::<BTreeSet<_>>(),
-            "the collapsed web section registers per key (the enabled \
-             deviation is the table-presence artifact, honestly reported)"
+            "exactly the provided key — no `web.enabled` artifact (#2147)"
         );
 
         let mut env = Dict::new();
@@ -2885,67 +2952,164 @@ mod tests {
             "ipc".into(),
             Dict::from([("enabled".into(), false.into())]).into(),
         );
-        let keys = diff_keys(&file_only(), &effective_with(env));
+        let keys = keys_env_provides(&env);
         assert_eq!(
             keys,
             ["ipc.enabled".to_owned()].into_iter().collect(),
-            "the collapsed ipc section registers per key"
+            "presence reports the key regardless of value"
         );
 
-        // A pin whose value equals the file layer's is not a diff (the
-        // pinned contract above, held for the collapsed class too;
-        // #2147 owns the presence-vs-deviation semantics question).
+        // A map-subtree entry at depth 4: the facts vocabulary spells
+        // the container WHOLE (`ui.keymap.overrides`) and matches by
+        // exact membership (`commands/config.rs`, `adapter/settings.rs`),
+        // so the leaf contributes its path AND its immediate
+        // container's — the whole-subtree spelling stays lit.
         let mut env = Dict::new();
         env.insert(
-            "web".into(),
-            Dict::from([("enabled".into(), false.into())]).into(),
+            "ui".into(),
+            Dict::from([(
+                "keymap".into(),
+                Dict::from([(
+                    "overrides".into(),
+                    Dict::from([(
+                        "0f0e0d0c-1111-2222-3333-456789abcdef".into(),
+                        "board".into(),
+                    )])
+                    .into(),
+                )])
+                .into(),
+            )])
+            .into(),
         );
-        let keys = diff_keys(&file_only(), &effective_with(env));
-        assert!(
-            keys.is_empty(),
-            "a value-equal pin over the skipped table is not a diff: {keys:?}"
-        );
-    }
-
-    /// A pin that returns a whole-table-skipped section to its default,
-    /// over a file whose table is non-default, reports the FILE side's
-    /// deviating leaves — the (present, absent) mirror of the truth
-    /// table's collapse rows (#1887).
-    #[test]
-    fn a_pin_back_to_the_default_reports_the_file_side_leaves() {
-        let seed = format!("{DIFF_SEED}[web]\nenabled = true\n");
-        let file = AppConfig::decode_file_only_str(&seed).expect("the file decodes");
-        let mut env = Dict::new();
-        env.insert(
-            "web".into(),
-            Dict::from([("enabled".into(), false.into())]).into(),
-        );
-        let mut effective: AppConfig = Figment::from(Serialized::defaults(AppConfig::default()))
-            .merge(Toml::string(&seed))
-            .merge(Serialized::defaults(env))
-            .extract()
-            .expect("the injected chain decodes");
-        if effective.storage.db_path.is_none() {
-            effective.storage.db_path = default_db_path();
-        }
-        let keys = diff_keys(&file, &effective);
+        let keys = keys_env_provides(&env);
         assert_eq!(
             keys,
-            ["web.enabled".to_owned()]
-                .into_iter()
-                .collect::<BTreeSet<_>>()
+            [
+                "ui.keymap.overrides",
+                "ui.keymap.overrides.0f0e0d0c-1111-2222-3333-456789abcdef",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>(),
+            "the depth-4 leaf contributes its container spelling too"
         );
     }
 
-    /// The depth-1 guard's other half (#1887): a deeper collapse — a
-    /// nested table that itself skips at `None` (`kiosk.rotation`) —
-    /// diffs as the ONE whole leaf, the fact row's own key. The
-    /// explode must never fire at depth >= 2: shattering into
-    /// `kiosk.rotation.modes` / `kiosk.rotation.dwell_secs` would
-    /// reintroduce the collapsed-key bug one level down, where no
-    /// consumer contains-matches.
+    /// A `TASKBOARD_*` variable naming no config setting is not
+    /// reported (#2147's CI finding: CI exports
+    /// `TASKBOARD_PTY_TEST_GAP_LOG`; a variable that names no setting
+    /// is not a setting, so the env layer's inert keys — the near-miss
+    /// `ui_theme`, the secrets/bootstrap pair — are not reported
+    /// either, exactly as the pre-#2147 value diff ignored them).
     #[test]
-    fn a_deeper_collapse_stays_a_whole_leaf() {
+    fn a_non_setting_variable_is_not_reported() {
+        let mut env = Dict::new();
+        env.insert(
+            "pty".into(),
+            Dict::from([(
+                "test".into(),
+                Dict::from([("gap_log".into(), "/var/tmp/pty-gap".into())]).into(),
+            )])
+            .into(),
+        );
+        let keys = keys_env_provides(&env);
+        assert!(
+            keys.is_empty(),
+            "a TASKBOARD_* variable naming no setting is not reported: {keys:?}"
+        );
+    }
+
+    /// [`KNOWN_SECTIONS`]'s drift pin: every registered section name
+    /// decodes a real field of that very section, so a rename, a
+    /// removal, or a new section that forgot the registry fails here
+    /// until it follows.
+    #[test]
+    fn every_known_section_decodes_a_real_field() {
+        let probes: [(&str, figment::value::Dict); 13] = [
+            ("app", Dict::from([("mode".into(), "daemon".into())])),
+            (
+                "nextcloud",
+                Dict::from([("server_url".into(), "https://c.example".into())]),
+            ),
+            (
+                "storage",
+                Dict::from([("db_path".into(), "/tmp/probe.db".into())]),
+            ),
+            ("sync", Dict::from([("backend".into(), "nextcloud".into())])),
+            ("reminders", Dict::from([("enabled".into(), true.into())])),
+            ("ui", Dict::from([("scale".into(), 1.0.into())])),
+            (
+                "kiosk",
+                Dict::from([(
+                    "fixed_board".into(),
+                    "00000000-0000-0000-0000-000000000000".into(),
+                )]),
+            ),
+            ("web", Dict::from([("enabled".into(), true.into())])),
+            ("ipc", Dict::from([("enabled".into(), true.into())])),
+            (
+                "preferences",
+                Dict::from([("day_start_time".into(), "05:30".into())]),
+            ),
+            ("focus", Dict::from([("enabled".into(), true.into())])),
+            ("files_sync", Dict::from([("enabled".into(), true.into())])),
+            (
+                "export",
+                Dict::from([("open_after_export".into(), true.into())]),
+            ),
+        ];
+        for (section, fields) in probes {
+            let mut dict = Dict::new();
+            dict.insert(section.to_owned(), fields.into());
+            Figment::from(Serialized::defaults(AppConfig::default()))
+                .merge(Serialized::defaults(dict))
+                .extract::<AppConfig>()
+                .unwrap_or_else(|err| panic!("the {section} section probe must decode: {err}"));
+        }
+    }
+
+    /// The #2147 ruling: presence, regardless of value. A pin whose
+    /// value EQUALS the file layer's still shadows every later file
+    /// edit for that key, so it is env-locked exactly like a deviating
+    /// one — the pre-#2147 "identical values are not a diff" contract
+    /// is superseded. Both corners: a plain section field and a pin
+    /// over a whole-table-skipped section (the value diff reported
+    /// nothing for either).
+    #[test]
+    fn a_value_equal_pin_still_reports_presence() {
+        let mut env = Dict::new();
+        env.insert(
+            "sync".into(),
+            Dict::from([("poll_interval_secs".into(), 30.into())]).into(),
+        );
+        let keys = keys_env_provides(&env);
+        assert!(
+            keys.contains("sync.poll_interval_secs"),
+            "a value-equal pin is env-locked presence (#2147 ruling): {keys:?}"
+        );
+
+        let mut env = Dict::new();
+        env.insert(
+            "web".into(),
+            Dict::from([("enabled".into(), false.into())]).into(),
+        );
+        let keys = keys_env_provides(&env);
+        assert!(
+            keys.contains("web.enabled"),
+            "a value-equal pin over the skipped table is presence too \
+             (#2147 ruling): {keys:?}"
+        );
+    }
+
+    /// The #1887 reviewer pin's invariant, transferred to presence
+    /// (#2147): a depth-2 subtree pin (`kiosk.rotation`) contributes
+    /// the whole-subtree spelling the facts vocabulary spells — the
+    /// container rule (a leaf at depth >= 3 also emits its immediate
+    /// container's path) keeps the fact row lit, and the per-field
+    /// leaves ride along. The old guard pinned the value diff; this
+    /// pins the same consumer spelling under the presence walk.
+    #[test]
+    fn a_deep_subtree_pin_reports_the_fact_spelling() {
         let mut env = Dict::new();
         env.insert(
             "kiosk".into(),
@@ -2959,37 +3123,44 @@ mod tests {
             )])
             .into(),
         );
-        let keys = diff_keys(&file_only(), &effective_with(env));
+        let keys = keys_env_provides(&env);
         assert_eq!(
             keys,
-            ["kiosk.rotation".to_owned()]
-                .into_iter()
-                .collect::<BTreeSet<_>>(),
-            "the depth-2 collapse registers whole, never exploded"
+            [
+                "kiosk.rotation",
+                "kiosk.rotation.dwell_secs",
+                "kiosk.rotation.modes",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>(),
+            "the depth-2 subtree pin keeps the fact spelling and adds its leaves"
         );
     }
 
-    /// The default db fill diffs like any key (R3): an env override
-    /// of `storage.db_path` surfaces per key.
+    /// The default db fill reports like any key (R3): an env pin of
+    /// `storage.db_path` is presence.
     #[test]
-    fn a_db_path_override_diffs_like_any_key() {
+    fn a_db_path_override_reports_like_any_key() {
         let mut env = Dict::new();
         env.insert(
             "storage".into(),
             Dict::from([("db_path".into(), "/tmp/other.db".into())]).into(),
         );
-        let keys = diff_keys(&file_only(), &effective_with(env));
+        let keys = keys_env_provides(&env);
         assert!(keys.contains("storage.db_path"), "{keys:?}");
     }
 
     /// W-11: the file-only decode equals the effective decode when
-    /// env is empty — the trivial fixed point.
+    /// env is empty — the trivial fixed point. The JSON-equality half
+    /// pins the two provider chains' agreement, the invariant the
+    /// settings editor's prove gate rides (the presence walk needs no
+    /// file at all; the empty walk is the truth table's first row).
     #[test]
     fn file_only_equals_effective_when_env_is_empty() {
         let left = serde_json::to_value(file_only()).expect("serializes");
         let right = serde_json::to_value(effective_with(Dict::new())).expect("serializes");
         assert_eq!(left, right);
-        assert!(diff_keys(&file_only(), &effective_with(Dict::new())).is_empty());
     }
 
     /// The attribution helper: field-carrying variants name their

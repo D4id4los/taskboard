@@ -151,11 +151,10 @@ async fn us4_s1_facts_rows_carry_key_value_apply() {
 /// the flag (the escape column), on a second read over the same file.
 ///
 /// The second pin rides the `[sync]` table (its timeout fields always
-/// serialize), adding a second section to the pin set. The
-/// whole-table-skipped sections (`web`/`ipc`) used to diff as the
-/// collapsed parent key and hid their rows' flags — repaired per key
-/// in the shared producer (#1887) and pinned on a table-less section
-/// by US-4/S8 below.
+/// serialize), adding a second section to the pin set. The producer
+/// reports the keys the environment provides (#2147) — every pinned
+/// row registers per key, including whole-table-skipped sections',
+/// pinned on a table-less section by US-4/S8 below.
 #[tokio::test]
 async fn us4_s2_env_overridden_row_carries_the_env_flag() {
     let _env = taskboard_env_lock();
@@ -207,11 +206,12 @@ async fn us4_s2_env_overridden_row_carries_the_env_flag() {
     );
 }
 
-/// US-4/S8 (#1887): a pin on a whole-table-skipped section's key
-/// registers PER KEY — the `web.refresh_secs` row carries the flag
-/// (and the `web.enabled` deviation the table-presence artifact
-/// honestly reports), where the collapsed parent key used to hide
-/// both.
+/// US-4/S8 (#1887, producer semantics #2147): a pin on a
+/// whole-table-skipped section's key registers PER KEY — the
+/// `web.refresh_secs` row carries the flag. The env does not provide
+/// `web.enabled`, so that row stays unlocked (presence, not the value
+/// diff's table-presence artifact); its VALUE cell still shows the
+/// in-table default the pin inherits.
 #[tokio::test]
 async fn us4_s8_a_web_pin_registers_per_key_on_a_tableless_section() {
     let _env = taskboard_env_lock();
@@ -229,8 +229,9 @@ async fn us4_s8_a_web_pin_registers_per_key_on_a_tableless_section() {
     assert_eq!(refresh["value"], "15", "the effective value");
     let enabled = row_of(&pinned, "web.enabled");
     assert_eq!(
-        enabled["env_locked"], true,
-        "the table-presence deviation is honest too"
+        enabled["env_locked"], false,
+        "the env provides no `web.enabled` — presence, not the value \
+         diff's table-presence artifact (#2147)"
     );
     assert_eq!(enabled["value"], "true", "the in-table default applied");
     // The pin dropped: the flags clear (the escape column).
@@ -239,6 +240,84 @@ async fn us4_s8_a_web_pin_registers_per_key_on_a_tableless_section() {
     let cleared = facts_of(&out);
     assert_eq!(row_of(&cleared, "web.refresh_secs")["env_locked"], false);
     assert_eq!(row_of(&cleared, "web.enabled")["env_locked"], false);
+}
+
+/// US-4/S9 (#2147): the value-equal corner — an env pin whose value
+/// EQUALS the file's still locks the key (presence, regardless of
+/// value). `TASKBOARD_SYNC__POLL_INTERVAL_SECS = 30` over the
+/// `[storage]`-only fixture (no `[sync]` table, so the file's own
+/// `poll_interval_secs` is the default 30) must refuse `config set` on
+/// both lanes — the typed seam and the dispatch's `config-env-locked`
+/// kind — and leave the file byte-identical: the app never silently
+/// ignores a write.
+#[tokio::test]
+async fn us4_s9_a_value_equal_pin_still_refuses_config_set() {
+    let _env = taskboard_env_lock();
+    let dir = tempdir();
+    let (_config, config_path) = disk_config(dir.path(), "us4s9.db");
+    let before = std::fs::read(&config_path).expect("the fixture config reads");
+    {
+        let _pin = EnvOverride::set(
+            "TASKBOARD_SYNC__POLL_INTERVAL_SECS",
+            &taskboard_app::config::DEFAULT_POLL_INTERVAL_SECS.to_string(),
+        );
+
+        // The typed seam: the refusal is typed and the file is
+        // byte-identical after it.
+        let outcome = taskboard_app::commands::config::set(
+            Some(config_path.clone()),
+            "sync.poll_interval_secs",
+            "45",
+        )
+        .await;
+        assert!(
+            matches!(
+                &outcome,
+                Err(taskboard_app::commands::config::ConfigSetError::EnvLocked { key })
+                    if key == "sync.poll_interval_secs"
+            ),
+            "the value-equal pin refuses `config set` typed: {outcome:?}"
+        );
+        assert_eq!(
+            std::fs::read(&config_path).expect("the config rereads"),
+            before,
+            "the refusal touches nothing"
+        );
+
+        // The dispatch lane: exit 1 and the stable kebab kind.
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let code = {
+            let io = vec_io(&mut out, &mut err);
+            dispatch(
+                Command::Config {
+                    cmd: ConfigCmd::Set {
+                        pairs: vec!["sync.poll_interval_secs".into(), "45".into()],
+                    },
+                },
+                CommandCtx {
+                    config_path: Some(config_path.clone()),
+                    io,
+                },
+            )
+            .await
+        };
+        assert_eq!(code, 1, "the value-equal refusal is the exit-1 leg");
+        let envelope = error_envelope(&err);
+        assert_eq!(
+            envelope["error"]["kind"], "config-env-locked",
+            "the typed env-lock discriminator"
+        );
+        assert!(
+            out.is_empty(),
+            "the refusal carries no payload on the stdout lane"
+        );
+    }
+    assert_eq!(
+        std::fs::read(&config_path).expect("the config rereads"),
+        before,
+        "the file is byte-identical after the whole journey"
+    );
 }
 
 /// US-4/S3: the `--json` lane is exactly one typed line — the global

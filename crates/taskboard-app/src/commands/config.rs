@@ -67,7 +67,7 @@ pub async fn facts(config_path: Option<&std::path::Path>) -> Result<ConfigFactsV
         .validate()
         .err()
         .map(|err: ConfigError| err.kind().to_owned());
-    let locked = env_locked_keys(config_path);
+    let locked = AppConfig::env_overridden_keys();
     let facts = crate::ui::settings_facts(&config)
         .into_iter()
         .map(|fact| fact_row(fact, &locked))
@@ -86,21 +86,6 @@ pub async fn facts(config_path: Option<&std::path::Path>) -> Result<ConfigFactsV
         facts,
         roaming,
     })
-}
-
-/// The env-override set over the write path (the same path the
-/// mutation arms' env lock samples): a failed read degrades to the
-/// empty set, loud in the log — the facts are a display surface,
-/// never a boot gate (the `resolve_settings_snapshot` law).
-fn env_locked_keys(explicit: Option<&std::path::Path>) -> std::collections::BTreeSet<String> {
-    let write_path = AppConfig::write_path(explicit.map(std::path::Path::to_path_buf));
-    match AppConfig::env_overridden_keys(Some(&write_path)) {
-        Ok(locked) => locked,
-        Err(err) => {
-            tracing::warn!(error = %err, "config facts: the env-override read failed");
-            std::collections::BTreeSet::new()
-        }
-    }
 }
 
 /// The persisted roaming home for the facts posture column, read
@@ -735,8 +720,7 @@ pub async fn set(
     value: &str,
 ) -> Result<ConfigSetView, ConfigSetError> {
     let write_path = AppConfig::write_path(config_path);
-    let locked = AppConfig::env_overridden_keys(Some(write_path.as_path()))
-        .map_err(|err| ConfigSetError::Io(std::io::Error::other(err.to_string())))?;
+    let locked = AppConfig::env_overridden_keys();
     set_with_locked(&write_path, key, value, &locked, None).await
 }
 
@@ -810,8 +794,7 @@ pub async fn unset(
     keys: &[String],
 ) -> Result<ConfigBatchUnsetView, ConfigBatchEditError> {
     let write_path = AppConfig::write_path(config_path);
-    let locked = AppConfig::env_overridden_keys(Some(write_path.as_path()))
-        .map_err(|err| ConfigBatchEditError::Io(std::io::Error::other(err.to_string())))?;
+    let locked = AppConfig::env_overridden_keys();
     unset_batch_with_locked(&write_path, keys, &locked, None).await
 }
 
@@ -959,8 +942,7 @@ pub async fn adopt(
     key: &str,
 ) -> Result<ConfigBatchUnsetView, ConfigBatchEditError> {
     let write_path = AppConfig::write_path(config_path);
-    let locked = AppConfig::env_overridden_keys(Some(write_path.as_path()))
-        .map_err(|err| ConfigBatchEditError::Io(std::io::Error::other(err.to_string())))?;
+    let locked = AppConfig::env_overridden_keys();
     adopt_with_locked(&write_path, key, &locked, None).await
 }
 
@@ -1213,8 +1195,7 @@ pub async fn set_batch(
     pairs: &[String],
 ) -> Result<ConfigBatchSetView, ConfigBatchEditError> {
     let write_path = AppConfig::write_path(config_path);
-    let locked = AppConfig::env_overridden_keys(Some(write_path.as_path()))
-        .map_err(|err| ConfigBatchEditError::Io(std::io::Error::other(err.to_string())))?;
+    let locked = AppConfig::env_overridden_keys();
     set_batch_with_locked(&write_path, pairs, &locked, None).await
 }
 
@@ -1373,14 +1354,11 @@ pub(crate) async fn handle(cmd: &ConfigCmd, ctx: &mut CommandCtx<'_>) -> u8 {
 }
 
 /// The mutation arms' env lock set over the daemon's own env truth
-/// (D8's recorded asymmetry); an unreadable config file is the typed
-/// `ConfigSet::Io` report.
-fn env_lock_set(
-    write_path: &std::path::Path,
-) -> Result<std::collections::BTreeSet<String>, CommandError> {
-    AppConfig::env_overridden_keys(Some(write_path))
-        .map_err(|err| ConfigSetError::Io(std::io::Error::other(err.to_string())))
-        .map_err(CommandError::from)
+/// (D8's recorded asymmetry): the env layer's own keys — presence
+/// never reads the file (#2147), so the daemon's lock arms even while
+/// its config file is unreadable.
+fn env_lock_set() -> std::collections::BTreeSet<String> {
+    AppConfig::env_overridden_keys()
 }
 
 /// The daemon's `config set`/`unset` arm (journey W-2, US-1/S3–S5):
@@ -1408,10 +1386,7 @@ pub(crate) async fn handle_daemon(
             // the reload arm deliberately skips it: the manual verb must
             // reach `reload_once` (and report its typed refusal) even
             // while the file is unbootable.
-            let locked = match env_lock_set(&write_path) {
-                Ok(locked) => locked,
-                Err(err) => return report_to(io, &err),
-            };
+            let locked = env_lock_set();
             match set_batch_with_locked(&write_path, pairs, &locked, Some(&app.engine)).await {
                 Ok(view) => {
                     emit_to(io, &view, &render_batch_set_text(&view));
@@ -1421,10 +1396,7 @@ pub(crate) async fn handle_daemon(
             }
         }
         ConfigCmd::Unset { ref keys } => {
-            let locked = match env_lock_set(&write_path) {
-                Ok(locked) => locked,
-                Err(err) => return report_to(io, &err),
-            };
+            let locked = env_lock_set();
             match unset_batch_with_locked(&write_path, keys, &locked, Some(&app.engine)).await {
                 Ok(view) => {
                     emit_to(io, &view, &render_batch_set_text(&view));
@@ -1434,10 +1406,7 @@ pub(crate) async fn handle_daemon(
             }
         }
         ConfigCmd::Adopt { ref key } => {
-            let locked = match env_lock_set(&write_path) {
-                Ok(locked) => locked,
-                Err(err) => return report_to(io, &err),
-            };
+            let locked = env_lock_set();
             match crate::commands::config::adopt_with_locked(
                 &write_path,
                 key,
