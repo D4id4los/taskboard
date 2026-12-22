@@ -991,8 +991,7 @@ async fn adopt_roaming_setting(
         });
     };
     let path = workspace.config_write_path.as_path();
-    let locked =
-        AppConfig::env_overridden_keys(Some(path)).map_err(|err| map_config_error(&err))?;
+    let locked = AppConfig::env_overridden_keys();
     for dotted in crate::ui::roam_dotted_keys(roam) {
         if locked.contains(*dotted) {
             return Err(SettingsError::EnvLockedKey {
@@ -1279,8 +1278,7 @@ async fn run_editor_write(
     write: impl FnOnce(&std::path::Path) -> Result<(), crate::settings_overlay::OverlayError>,
 ) -> Result<SettingsSnapshot, SettingsError> {
     let path = workspace.config_write_path.as_path();
-    let locked =
-        AppConfig::env_overridden_keys(Some(path)).map_err(|err| map_config_error(&err))?;
+    let locked = AppConfig::env_overridden_keys();
     // The shared live-write port (journey W-3) — the editor is front
     // (a); its typed lattice maps the port's refusals below.
     let outcome = run_settings_write(

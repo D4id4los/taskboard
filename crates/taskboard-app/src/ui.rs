@@ -391,11 +391,11 @@ pub fn resolve_day_start(
 /// The settings editor's general snapshot for the UI hand-over: the
 /// ONE constructor both UI lifecycles call (the desktop `run_desktop`
 /// and the kiosk appliance — the `resolve_ui_settings` precedent),
-/// plus the env-override set sampled over the resolved write path
-/// (plan D1: env vars are boot state, sampled once here; write replies
-/// never re-derive it). A failed env read degrades to the empty set,
-/// loud in the log — the snapshot is a display surface, never a boot
-/// gate.
+/// plus the env-locked presence set sampled once here (plan D1: env
+/// vars are boot state, sampled once here; write replies never
+/// re-derive it). The set is the env layer's own keys (#2147) —
+/// presence never reads the file, so there is no read that could
+/// degrade; the snapshot stays a display surface, never a boot gate.
 ///
 /// `published` is the engine's live settings snapshot: the hand-over
 /// echo follows the one-source-of-truth contract (the write replies'
@@ -407,19 +407,11 @@ pub fn resolve_day_start(
 #[must_use]
 pub fn resolve_settings_snapshot(
     config: &crate::config::AppConfig,
-    config_write_path: &std::path::Path,
     published: &taskboard_domain::SettingsSnapshot,
     roaming: &taskboard_domain::RoamingSettings,
 ) -> taskboard_ui_slint::requests::SettingsSnapshot {
     let mut snapshot = settings_snapshot_from_domain(config, published, roaming);
-    snapshot.env_overridden =
-        match crate::config::AppConfig::env_overridden_keys(Some(config_write_path)) {
-            Ok(set) => set,
-            Err(err) => {
-                tracing::warn!(error = %err, "settings snapshot: the env-override read failed");
-                std::collections::BTreeSet::new()
-            }
-        };
+    snapshot.env_overridden = crate::config::AppConfig::env_overridden_keys();
     snapshot
 }
 
@@ -668,15 +660,14 @@ pub(crate) struct RoamingMergeInputs {
 }
 
 /// Gathers [`RoamingMergeInputs`] over `path` (`None` — no source
-/// file: an empty explicit map, the env diff over the default
-/// candidate).
+/// file: an empty explicit map; the env-locked set is
+/// path-independent — the env layer's own keys).
 pub(crate) fn roaming_merge_inputs(path: Option<&std::path::Path>) -> Option<RoamingMergeInputs> {
     let explicit = match path {
         Some(path) => roaming_explicit_values(path).ok()?,
         None => std::collections::BTreeMap::new(),
     };
-    let env_locked = crate::config::AppConfig::env_overridden_keys(path)
-        .ok()?
+    let env_locked = crate::config::AppConfig::env_overridden_keys()
         .iter()
         .filter_map(|dotted| roam_key_of_dotted(dotted))
         .map(str::to_owned)
@@ -1324,12 +1315,8 @@ pub async fn run_desktop(
     // engine's published settings — the boot merge's merged snapshot;
     // the divergence map mints from the same state load.
     let published = app.engine.shared_state().load();
-    ui_settings.general = resolve_settings_snapshot(
-        &app.config,
-        &config_write_path,
-        &published.settings,
-        &published.roaming,
-    );
+    ui_settings.general =
+        resolve_settings_snapshot(&app.config, &published.settings, &published.roaming);
     // The export dialog's defaults (the J2 export plan D-2/D-3): the
     // config postures minted at hand-over (the general snapshot's
     // precedent).
@@ -1503,11 +1490,8 @@ mod tests {
         config.focus.long_break_every = 6;
         config.focus.notify = false;
 
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("taskboard.toml");
         let snapshot = resolve_settings_snapshot(
             &config,
-            &path,
             &config.settings_snapshot(),
             &taskboard_domain::RoamingSettings::default(),
         );
@@ -2898,7 +2882,6 @@ mod keymap_resolution_tests {
         config.validate().expect("the tuned config validates");
         let snapshot = resolve_settings_snapshot(
             &config,
-            &std::env::temp_dir().join("taskboard-us58-s1.toml"),
             &config.settings_snapshot(),
             &taskboard_domain::RoamingSettings::default(),
         );

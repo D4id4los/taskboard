@@ -631,7 +631,7 @@ fn the_sync_http_timeout_keys_decode_and_the_env_lane_overrides() {
     remove_env("TASKBOARD_SYNC__HTTP_CONNECT_TIMEOUT_SECS");
     set_env("TASKBOARD_SYNC__HTTP_CONNECT_TIMEOUT_SECS", "12");
     let config = AppConfig::load(Some(file.clone())).expect("loads");
-    let keys = AppConfig::env_overridden_keys(Some(&file)).expect("diffs");
+    let keys = AppConfig::env_overridden_keys();
     assert_eq!(
         config.http_timeouts().0,
         std::time::Duration::from_secs(12),
@@ -734,7 +734,7 @@ fn files_sync_anchor_is_env_overridable_under_its_dotted_key() {
     .expect("write toml");
     let _env = taskboard_env_lock(); // figment reads process env during load
     let _anchor = EnvOverride::set("TASKBOARD_FILES_SYNC__ANCHOR", "work");
-    let overridden = AppConfig::env_overridden_keys(Some(&file)).expect("diffs");
+    let overridden = AppConfig::env_overridden_keys();
     assert!(
         overridden.contains("files_sync.anchor"),
         "the generic scan sees the anchor key: {overridden:?}"

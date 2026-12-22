@@ -1025,7 +1025,6 @@ async fn run_kiosk(
             let published = app.engine.shared_state().load();
             ui_settings.general = taskboard_app::ui::resolve_settings_snapshot(
                 &app.config,
-                &config_write_path,
                 &published.settings,
                 &published.roaming,
             );
