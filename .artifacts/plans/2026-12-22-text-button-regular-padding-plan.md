@@ -18,13 +18,14 @@ own compact/`cta` law (`:140-144`), which is what the dispatcher has proposed
 to the operator (answer pending). The inset applies in BOTH the enabled and
 the disabled posture (the min-width binding has no `enabled` term; keeping it
 that way means no width jump when the settings rows' buttons toggle with
-`busy` — §3c). Eight committed PNG cells re-record (the ninth listed cell,
+`busy` — §3c). Nine committed PNG cells re-record (the tenth listed cell,
 the light settings twin, re-encodes byte-identically — measured, §7 row 8 /
 §13); the committed sidecars carry one TextButton row the original grep
 missed (`HabitsSection::phrase-button` — §1 addition 2), and the labelled
 sidecar rows that move are the habit editor's title-field region (the Title
-TextInput w 868 → 852, §2d) plus the habit-history phrase-button region
-rows (§2d) — the other two atlas-regen'd sidecars bump their
+TextInput w 868 → 852, §2d), the habit-history phrase-button region
+rows (§2d), and the three settings sidecars' Deck-pane sibling-row shifts
+(§2d/§13) — the remaining two atlas-regen'd sidecars bump their
 `capture` date line. Merge class: **HELD for the operator's render review**
 (golden-changing). One chunk, one green commit, one PR closing #2204. PR
 #2180 waits for this (the operator's instruction); its new
@@ -442,9 +443,10 @@ failure signal; the verification run afterwards (no env) must exit 0.
 `--no-fail-fast` is required on any run expected to reach more than one
 capture test. Every cargo invocation routes through the memory gate.
 
-The seven owner tests of the golden ledger (all names verified in source;
-seven tests own the eight re-recording cells — test 4's cell re-encodes
-byte-identically, §7 row 8):
+The nine owner tests of the golden ledger (all names verified in source;
+the last two were added by the measured corrections — the atlas remount's
+settings sidecar owner and the today-habits PNG owner were missing from
+the original list, §13):
 
 journey_suites (`--test journey_suites`) — the PNG owners of the settings
 family (the atlas remount only pixel-compares and owns sidecars; the
@@ -455,24 +457,31 @@ journey binary keeps pixel ownership — `atlas/legacy_remount.rs:7-18`):
 2. `the_settings_golden_holds` → `settings-1.0-1000`
 3. `the_settings_golden_holds_at_half_scale` → `settings-0.5-1000`
 4. `the_settings_light_golden_holds` → `settings-light-1.0-1000`
+   (measured byte-identical — §7 row 8)
 5. `the_settings_account_cascade_overlay_golden_holds` →
    `settings-account-cascade-overlay-1.0-1000`
+6. `the_today_habits_golden_holds` → `today-habits-1.0-1000` (added by the
+   measured ledger, §13)
 
 atlas_suites (`--test atlas_suites`) — PNG + sidecar owners:
 
-6. `the_habit_history_atlas_cell_holds` → `habit-history-1.0-1000`
-7. `the_habit_edit_atlas_cell_holds` → `habit-edit-1.0-1000`
-8. `the_habit_edit_readonly_atlas_cell_holds` → `habit-edit-readonly-1.0-1000`
+7. `the_habit_history_atlas_cell_holds` → `habit-history-1.0-1000`
+8. `the_habit_edit_atlas_cell_holds` → `habit-edit-1.0-1000`
+9. `the_habit_edit_readonly_atlas_cell_holds` → `habit-edit-readonly-1.0-1000`
+10. `the_settings_remount_cells_hold` → the `settings-1.0-{600,1000,1500}`
+    SIDECARS (added by the measured ledger, §13 — the remount owns the
+    sidecars; its pixel compare passes against the journey-owned PNGs)
 
-Spelling (background + poll; the regen runs fail by design):
+Spelling (background + poll; the regen runs fail by design; the last two
+tests in each filter were added by the measured ledger, §13):
 
 ```sh
 cd <worktree> && TASKBOARD_REGEN_GOLDENS=1 scripts/memory-gate.sh cargo nextest run \
   -p taskboard-ui-slint --test journey_suites --no-fail-fast \
-  -E 'test(the_settings_goldens_hold_across_the_breakpoints) | test(the_settings_golden_holds) | test(the_settings_golden_holds_at_half_scale) | test(the_settings_light_golden_holds) | test(the_settings_account_cascade_overlay_golden_holds)'
+  -E 'test(the_settings_goldens_hold_across_the_breakpoints) | test(the_settings_golden_holds) | test(the_settings_golden_holds_at_half_scale) | test(the_settings_light_golden_holds) | test(the_settings_account_cascade_overlay_golden_holds) | test(the_today_habits_golden_holds)'
 cd <worktree> && TASKBOARD_REGEN_GOLDENS=1 scripts/memory-gate.sh cargo nextest run \
   -p taskboard-ui-slint --test atlas_suites --no-fail-fast \
-  -E 'test(the_habit_history_atlas_cell_holds) | test(the_habit_edit_atlas_cell_holds) | test(the_habit_edit_readonly_atlas_cell_holds)'
+  -E 'test(the_habit_history_atlas_cell_holds) | test(the_habit_edit_atlas_cell_holds) | test(the_habit_edit_readonly_atlas_cell_holds) | test(the_settings_remount_cells_hold)'
 ```
 
 **The zero-uninvolved-bytes proof** — after both runs:
@@ -481,16 +490,21 @@ cd <worktree> && TASKBOARD_REGEN_GOLDENS=1 scripts/memory-gate.sh cargo nextest 
 cd <worktree> && git status --short crates/taskboard-ui-slint/tests/goldens/
 ```
 
-must name EXACTLY eleven paths (measured stage 2, 2026-12-22; the original
-twelve-path prediction over-counted the light twin, §7 row 8) — eight PNGs
-(cells 1–7 and 9 above) plus three
+must name EXACTLY fifteen paths (measured stage 2, 2026-12-22; the original
+twelve-path prediction over-counted the light twin, §7 row 8, and missed
+the atlas remount's settings sidecars and the today-habits cell, §13) —
+nine PNGs (cells 1–7 and 9–10 above) plus six
 sidecars: `habit-history-1.0-1000.geometry.toml` (diff = the `capture` date
 line PLUS the phrase-button region rows, §2d's measured shape),
 `habit-edit-1.0-1000.geometry.toml` and
 `habit-edit-readonly-1.0-1000.geometry.toml` (diff = the `capture` date line
 PLUS the title-field region rows — the Title TextInput row's
 `w` 868 → 852 plus its width-derived rows; nothing outside that region may
-differ). `manifest.toml`
+differ), and `settings-1.0-{600,1000,1500}.geometry.toml` (diff = the
+`capture` date line PLUS 12 Deck-pane sibling-row shifts each — x −16/−32
+on the files-sync labels/badges, the stretched `alice @` field w −16, the
+publish-picker pair −8 each; no TextButton row of their own — §2d/§13).
+`manifest.toml`
 must NOT appear (the upsert rewrites identical rows; any manifest drift is a
 STOP-and-report finding). ANY other path — an unpredicted drifting cell or
 sidecar, or an unpredicted row inside a predicted sidecar beyond §2d's
@@ -499,7 +513,7 @@ STOP-and-report finding: this ledger is the plan's, not stage 2's to
 re-baseline by hand; never regenerate a golden outside the documented
 capture path.
 
-Then the verification run (no env) — all seven owner tests GREEN against
+Then the verification run (no env) — all owner tests GREEN against
 the new committed bytes:
 
 ```sh
@@ -569,41 +583,45 @@ future dedicated chunk.
 ## 7. Golden ledger — the cell list, the regen mechanics, the review pairs
 
 **This PR IS golden-changing: merge class HELD for the operator's render
-review.** Eight PNG cells re-record (measured stage 2, 2026-12-22 — the
-ninth listed cell, the light settings twin, re-encodes byte-identically,
-row 8 below); three sidecars change — two in geometry (the habit editor's
-title-field region, §2d), one with the phrase-button region rows plus its
-date (§2d). Cause per cell — every re-recording cell shows at least one
-content-sized regular TextButton whose realized width equals the min-width
-law this chunk changes:
+review.** Nine PNG cells re-record (measured stage 2, 2026-12-22 — the
+tenth listed cell, the light settings twin, re-encodes byte-identically,
+row 8 below; the kiosk habits twin stays within budget, row 10's note);
+SIX sidecars change — the two habit-edit ones in title-field geometry
+(§2d), habit-history with the phrase-button region rows (§2d), and the
+three settings sidecars with the Deck-pane sibling-row shifts (§2d, §13 —
+the atlas remount owns them and its owner test was missing from the
+original regen list). Cause per cell — every re-recording cell shows at
+least one content-sized regular TextButton whose realized width equals the
+min-width law this chunk changes:
 
 | # | Cell (PNG + sidecar) | Palette | Scale | Visible cause on the committed frame |
 |---|---|---|---|---|
 | 1 | `habit-history-1.0-1000` (+ sidecar: date + the phrase-button region rows, §2d) | dark | 1.0 | the habit row's `phrase-button` (a default-regular TextButton the plan originally misclassified as stretched) widens 17→33 — its own inset face — and the card/badge rows re-flow; the pager `<`/`>` boxes widen too (no sidecar rows) |
 | 2 | `habit-edit-1.0-1000` (+ sidecar: date + the title-field region rows — Title 868→852, input 852→836, TippedField 888→872, help-tip x 924→908) | dark | 1.0 | `History` 48→64 px, border pulls off the label (the §2c measured face); the stretched title field absorbs the 16 px |
 | 3 | `habit-edit-readonly-1.0-1000` (+ sidecar: same region shape as cell 2) | dark | 1.0 | same `History` face |
-| 4 | `settings-0.5-1000` | dark | 0.5 | busy posture: disabled `Remove`/`Restore`/`action`/`Refresh`/`Disconnect` labels shift 4 px as their rects widen |
-| 5 | `settings-1.0-600` | dark | 1.0 | same, 8 px shifts |
-| 6 | `settings-1.0-1000` | dark | 1.0 | same |
-| 7 | `settings-1.0-1500` | dark | 1.0 | same |
+| 4 | `settings-0.5-1000` (PNG only) | dark | 0.5 | busy posture: disabled `Remove`/`Restore`/`action`/`Refresh`/`Disconnect` labels shift 4 px as their rects widen |
+| 5 | `settings-1.0-600` (+ sidecar: date + 12 Deck-pane sibling-row shifts) | dark | 1.0 | same, 8 px shifts; the sidecar's labelled sibling rows re-flow (§2d) |
+| 6 | `settings-1.0-1000` (+ sidecar: date + 12 sibling-row shifts) | dark | 1.0 | same |
+| 7 | `settings-1.0-1500` (+ sidecar: date + 12 sibling-row shifts) | dark | 1.0 | same |
 | 8 | `settings-light-1.0-1000` | light | 1.0 | **MEASURED BYTE-IDENTICAL (no re-record)**: the light twin stages the UNBOUND `golden_state_enriched_at` state (`golden_visuals.rs:1343`), not the dark captures' `bound_deck_enriched_state()` — no populated connection card renders, so no content-sized regular TextButton exists in that cell and the fix is a pixel no-op there (the rewrite at regen time re-encoded the same bytes; §13) |
 | 9 | `settings-account-cascade-overlay-1.0-1000` | dark | 1.0 | THE defect face on main: enabled `Remove` ×2, `Refresh`, `Disconnect`, `Restore` borders pull off their labels; the no-border `action-label` buttons shift too |
+| 10 | `today-habits-1.0-1000` (PNG only) | dark | 1.0 | the habits list stages the same `phrase-button` rows (§2b item 5) — every habit row's button widens and the rows re-flow (drift beyond the compare budget; the kiosk twin `today-habits-kiosk-0.5-1000` stays within budget — its owner test passed) |
 
 **Predicted byte-identical** (the corpus run verifies): every other PNG and
-every other sidecar — including the settings sidecars (the atlas remount is
-NOT re-run; it pixel-compares the new PNGs green and its sidecar geometry is
-row-stable), `widget-catalogue-*` (the stretched exhibit, §2b), the
-`export-dialog`/`status-panel` families (stretched), the compact/`cta`
-cells, the `November 2026` month row inside cell 1's own sidecar, every
-other labelled row in the habit-edit sidecars outside the title-field
-region — and `settings-light-1.0-1000.png` itself (measured: row 8).
+every other sidecar — including `widget-catalogue-*` (the stretched
+exhibit, §2b), the `export-dialog`/`status-panel` families (stretched), the
+compact/`cta` cells, the `November 2026` month row inside cell 1's own
+sidecar, every other labelled row in the habit-edit sidecars outside the
+title-field region, `today-habits-kiosk-0.5-1000.png` (row 10's note) — and
+`settings-light-1.0-1000.png` itself (measured: row 8).
 
 **Render-review pairs to present** (before = the committed pre-fix PNG at
 the pre-PR commit, after = the regenerated PNG; both from the goldens dir):
 
 - Dark, the defect visible: `habit-edit-1.0-1000` (before/after), 
   `settings-account-cascade-overlay-1.0-1000` (before/after).
-- Dark, rect-only: `habit-history-1.0-1000` (before/after).
+- Dark, rect-only: `habit-history-1.0-1000` (before/after),
+  `today-habits-1.0-1000` (before/after — the phrase-button re-flow).
 - Light: NO pair — measured byte-identical (row 8); the enabled-face light
   evidence arrives with #2180's `settings-enabled-1.0-1000`, which the
   dispatcher regenerates on #2180's branch AFTER this lands (operator's
@@ -671,7 +689,7 @@ journey linkage lands on main.
    text-button.slint` (the `:144` arm + the one out-property seam),
    `probes/widget_framework_probe.slint` (three seams),
    `tests/probes/widget_framework_probe_tests.rs` (two tests), plus the
-   eleven §4d-generated golden files. NOTHING else. Any `Theme`, call-site,
+   fifteen §4d-generated golden files. NOTHING else. Any `Theme`, call-site,
    `layout_review.py`, `manifest.toml` (by hand), or other-widget hunk is a
    finding.
 2. **No token change** (the #1867 R-2 law): `2 * Theme.space-2` is an
@@ -687,8 +705,9 @@ journey linkage lands on main.
    exit is the designed marker, not a failure; the no-env verification run
    must exit 0.
 5. **The zero-uninvolved-bytes proof is the ledger's teeth** (§4d): exactly
-   8 PNGs + 3 sidecars (the §4d measured shapes: the habit-edit title-field
-   region, the habit-history phrase-button region, the date lines) may
+   9 PNGs + 6 sidecars (the §4d measured shapes: the habit-edit title-field
+   region, the habit-history phrase-button region, the settings Deck-pane
+   sibling-row shifts, the date lines) may
    change; anything else STOPs the
    stage.
 6. **No text assertions, no sleeps** in the pins — geometry reads and
@@ -753,10 +772,11 @@ Implement exactly the plan, TDD order:
    `TASKBOARD_REGEN_GOLDENS=1 … --no-fail-fast` and the exact `-E` filters;
    they FAIL BY DESIGN (the regen marker) — that nonzero exit is not a
    failure signal. Then `git status --short crates/taskboard-ui-slint/tests/goldens/`
-   must name EXACTLY the eleven measured paths (eight PNGs; three sidecars —
+   must name EXACTLY the fifteen measured paths (nine PNGs; six sidecars —
    `habit-history` date line PLUS the phrase-button region rows per plan §2d,
    `habit-edit`/`habit-edit-readonly` date
-   line PLUS the title-field region rows per plan §2d; the light settings
+   line PLUS the title-field region rows per plan §2d, `settings-1.0-{600,1000,1500}`
+   date line PLUS the Deck-pane sibling-row shifts per plan §2d/§13; the light settings
    twin re-encodes byte-identically, §7 row 8). Any other path, or
    a sidecar diff outside the measured regions, is a STOP-and-report —
    never hand-edit a golden, never run the unfiltered full-binary regen
@@ -781,7 +801,7 @@ Implement exactly the plan, TDD order:
    wait is expected). `git status --short` must show only the plan-named
    paths before you commit.
 
-Traps (plan §10 — all binding): four source files + eleven generated
+Traps (plan §10 — all binding): four source files + fifteen generated
 goldens, nothing else; no token change; no `enabled` term in min-width;
 targeted regen spelling only; no text assertions, no sleeps in the pins;
 the known flake `it_restore_cli::us6_s2_nondelete_target_refuses_typed`
@@ -828,7 +848,7 @@ DISCIPLINE (binding — `docs/agent_dispatch.org` §2 is the law):
   the commit body.
 
 Self-checks before handoff: the §5 gates; the RED quote; the GREEN summary;
-the bite-proof restore (`git status --short` clean); the eleven-path
+the bite-proof restore (`git status --short` clean); the fifteen-path
 `git status` proof; the corpus oracle totals; dupscan exit 0.
 Report: commit sha, the RED output quote, per-gate results, the corpus
 totals, any deviation and why. Do NOT push, do NOT open a PR, do NOT remove
@@ -872,14 +892,16 @@ Chunk-specific traps to verify explicitly (plan §10):
   are `presentation.rs` and `view_state.rs`) — and NEVER edit the list.
 - The golden ledger (plan §7): re-derive the cell list YOURSELF from the
   §2b classification (content-sized regular call sites × the committed
-  corpus), then verify the committed diff touches exactly the eight
+  corpus), then verify the committed diff touches exactly the nine
   re-recording PNGs (the light settings twin re-encodes byte-identically —
-  it stages the UNBOUND state, no connection card, §7 row 8) and
-  that the three sidecars' diffs match plan §4d's measured shapes —
+  it stages the UNBOUND state, no connection card, §7 row 8; the kiosk
+  habits twin stays within budget, §7 row 10) and
+  that the SIX sidecars' diffs match plan §4d's measured shapes —
   `habit-history` the date line plus the phrase-button region rows
   (§2d's measured list); `habit-edit`/`habit-edit-readonly` the date line plus
-  the title-field region rows (the Title TextInput `w` 868 → 852, plan §2d)
-  and nothing else
+  the title-field region rows (the Title TextInput `w` 868 → 852, plan §2d);
+  `settings-1.0-{600,1000,1500}` the date line plus the Deck-pane
+  sibling-row shifts (§2d/§13) — and nothing else
   (`git diff origin/main...HEAD -- crates/taskboard-ui-slint/tests/goldens/`).
   Re-run the verification suite (`--test journey_suites --test atlas_suites`)
   and the corpus oracle
@@ -1038,3 +1060,31 @@ corrected in §1 addition 2 / §2b / §2d / §7:
    w 396→388, w 388→380). The `November 2026` month row stayed
    byte-identical as predicted. The phrase-button is now affected-class
    item 5 in §2b.
+
+**Addendum 2 — the verification run's findings (stage 2, 2026-12-22):** the
+no-env verification run (`--test journey_suites --test atlas_suites`)
+failed twice before going green, each on a ledger row the original regen
+list missed; both regenerated through the documented capture path (the
+owner test's name, targeted `-E`, memory gate, `TASKBOARD_REGEN_GOLDENS=1`,
+fail-by-design):
+
+1. `legacy_remount::the_settings_remount_cells_hold` — the atlas remount
+   owns the `settings-1.0-{600,1000,1500}` SIDECARS, and they are NOT
+   row-stable: the Deck/files-sync pane's content-sized regular TextButtons
+   (Remove/Refresh/Disconnect/Restore, §2b item 1) widen, shifting 12
+   labelled sibling rows each (files-sync `Files` labels and the
+   `No Sync · Local Only` / `Synced via this Connection` badges x −16/−32,
+   the stretched `alice @ …` field w −16, the deck-publish picker pair
+   −8 each) plus the `capture` date. The buttons themselves contribute no
+   sidecar rows. The original §7 byte-identical list ("the settings
+   sidecars … row-stable") was wrong.
+2. `golden_visuals::the_today_habits_golden_holds` — the habits list stages
+   the same `phrase-button` rows (§2b item 5); the re-flow drifts beyond
+   the compare budget, so `today-habits-1.0-1000.png` re-records. The
+   kiosk twin `today-habits-kiosk-0.5-1000` stays within budget (its owner
+   test passed — no re-record).
+
+Final measured set: FIFTEEN paths — nine PNGs + six sidecars — every one
+accounted for above; the second full verification run
+(`--no-fail-fast`) is green: 1296 passed, 0 failed. The §4d spellings,
+§7 table, §10 traps and both stage prompts carry the corrected counts.
