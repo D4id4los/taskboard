@@ -344,8 +344,9 @@ pub(crate) fn hover_touch_order_violations(source: &str) -> Vec<HoverTouchOrderV
 }
 
 /// Collects every `.slint` file under `crates/taskboard-ui-slint/ui/`
-/// recursively, sorted deterministically.
-fn all_ui_slint_files() -> Vec<std::path::PathBuf> {
+/// recursively, sorted deterministically (shared with the sibling
+/// members that walk the same tree).
+pub(crate) fn all_ui_slint_files() -> Vec<std::path::PathBuf> {
     fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
         for entry in std::fs::read_dir(dir).expect("ui dir readable") {
             let path = entry.expect("dir entry").path();

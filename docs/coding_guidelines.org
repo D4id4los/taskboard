@@ -191,6 +191,12 @@ executable:
   priority-open row shifted the task-view goldens ~99px, r9 chunk 10 /
   #1047). =visible:= is only safe where the reserved slot is intended
   or the element has no layout footprint.
+- *Masked panels' walk idiom:* a masked panel with scope-local stops
+  owns its extent (the panel-computed =watch-extent=), arms a gated
+  consumption edge, and pushes per-stop cursors — the four laws are
+  specified in =docs/widget_interactions.org= ("The panel-owned walk
+  idiom") and enforced by
+  =tests/inventory/mask_walk_idiom_census.rs=.
 - *No shared-mutable-state locks across actors:* =Mutex=/=RwLock= are
   reserved for intra-actor internals, never for cross-actor communication.
 
