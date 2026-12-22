@@ -3,7 +3,7 @@ name = "today-0.5-600"
 axes = { scale = 0.5, width = 600, height = 900 }
 window = { logical-width = 1200.0, logical-height = 1800.0 }
 reachable = true
-capture = "2026-12-14"
+capture = "2026-12-22"
 
 [[element]]
 id = ""
@@ -139,6 +139,14 @@ label = "tracking"
 role = "Text"
 type = "RoleText"
 rect = { x = 52.000, y = 276.000, w = 536.000, h = 7.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::key-root"
+label = ""
+role = "None"
+type = "FocusScope"
+rect = { x = 0.000, y = 0.000, w = 600.000, h = 900.000 }
 opacity = 1.000
 
 [[element]]

@@ -198,6 +198,14 @@ rect = { x = 32.000, y = 404.000, w = 15.000, h = 33.000 }
 opacity = 1.000
 
 [[element]]
+id = "AppWindow::key-root"
+label = ""
+role = "None"
+type = "FocusScope"
+rect = { x = 0.000, y = 0.000, w = 600.000, h = 900.000 }
+opacity = 1.000
+
+[[element]]
 id = "AppWindow::status"
 label = ""
 role = "None"

@@ -534,7 +534,6 @@ pub fn find_all_by_id_on<C: slint::ComponentHandle>(component: &C, id: &str) -> 
 pub fn all_elements_on<C: slint::ComponentHandle>(component: &C) -> Vec<Element> {
     dedupe_instances(
         ElementQuery::from_root(component)
-            .match_descendants()
             .find_all()
             .into_iter()
             .map(|handle| Element { handle })
@@ -542,18 +541,24 @@ pub fn all_elements_on<C: slint::ComponentHandle>(component: &C) -> Vec<Element>
     )
 }
 
-/// Collapses the testing backend's element-query traversal
-/// duplicates to one `Element` per real instance. The multiplicity
-/// it once masked (the #373 instrument lesson: an id query over a
-/// deep tree reported an 11x multiplicity the repeater —
-/// `ops.len()` — did not have) was the id query's own stacked
-/// descendants instruction (`from_root` already seeds one
-/// `MatchDescendants`; the chained second re-walked every node once
-/// per strict ancestor — measured in #1838: 52 raw query hits for
-/// the detail view's 4 cell instances), not the backend's walk: the
-/// per-position traversal (`i-slint-core`'s `item_tree.rs` visits
-/// each item once per unique tree position) yields each element
-/// once. Identity is still taken from the node's own geometry:
+/// Collapses geometry-equal elements to one `Element` per real
+/// instance; since #1838 and #2139 that coincident-instance collapse
+/// is the helper's surviving job — the traversal multiplicity it
+/// once masked (the #373 instrument lesson: an id query over a deep
+/// tree reported an 11x multiplicity the repeater — `ops.len()` —
+/// did not have) came from the query fns' own stacked descendants
+/// instruction: `from_root` already seeds one `MatchDescendants`,
+/// and the chained second re-walked every node once per strict
+/// ancestor (the id query's stood until #1838 — measured there: 52
+/// raw query hits for the detail view's 4 cell instances;
+/// `all_elements_on`'s until #2139). The backend's walk itself is
+/// not the source: the per-position traversal (`i-slint-core`'s
+/// `item_tree.rs` visits each item once per unique tree position)
+/// emits every depth ≥ 1 element exactly once under the single
+/// seeded instruction — the stacked spelling emitted a depth-1 node
+/// ZERO times (a `MatchDescendants` instruction never emits the
+/// element it stands on). Identity is still taken from the node's
+/// own geometry:
 /// duplicates of one instance read back exactly equal positions and
 /// sizes; distinct list delegates never overlap. (2026-11-24,
 /// round-6 A1: the
@@ -1061,29 +1066,15 @@ mod tests {
         });
     }
 
-    /// #1838's structural pin: the `find_all_by_id` impl body carries
-    /// ONE descendants instruction — `from_root` already seeds
-    /// `MatchDescendants` (backend `search_api.rs`), so the stacked
-    /// second `.match_descendants()` this fn carried until #1838
-    /// re-walked every node once per strict ancestor (the
-    /// ancestor-depth duplication; the #373 11x lesson's true
-    /// mechanism). The marker carries the trailing ` {` so the trait
-    /// declaration — which ends in `;` — never matches; the body scan
-    /// is brace-balanced (the inventory's `block_after` shape).
-    /// Self-scan of the file's own text is the `harness_selftest`
-    /// precedent; file-read only — no platform init, so the scan runs
-    /// once per declaring binary.
-    #[test]
-    fn the_slintdriver_id_query_is_single_descendants() {
-        let source = std::fs::read_to_string(format!(
-            "{}/tests/support/driver.rs",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .expect("the driver source reads");
-        let marker = "fn find_all_by_id(&self, id: &str) -> Vec<Element> {";
+    /// The structural pins' shared span extraction: finds `marker` in
+    /// `source` and walks the body brace-balanced (the marker's
+    /// trailing ` {` opens the fn body), returning the span up to the
+    /// matching close brace. The markers carry the trailing ` {` so
+    /// the doc mentions and trait declarations never match.
+    fn fn_body_after_marker<'a>(source: &'a str, marker: &str) -> &'a str {
         let start = source
             .find(marker)
-            .expect("the find_all_by_id impl body is present");
+            .expect("the pinned fn's body is present");
         let body = &source[start + marker.len()..];
         let mut depth = 1usize;
         let end = body
@@ -1098,10 +1089,68 @@ mod tests {
             })
             .map(|(i, _)| i)
             .expect("the impl body's braces balance");
+        &body[..end]
+    }
+
+    /// #1838's structural pin: the `find_all_by_id` impl body carries
+    /// ONE descendants instruction — `from_root` already seeds
+    /// `MatchDescendants` (backend `search_api.rs`), so the stacked
+    /// second `.match_descendants()` this fn carried until #1838
+    /// re-walked every node once per strict ancestor (the
+    /// ancestor-depth duplication; the #373 11x lesson's true
+    /// mechanism). The marker carries the trailing ` {` so the trait
+    /// declaration — which ends in `;` — never matches (the helper's
+    /// law). Self-scan of the file's own text is the
+    /// `harness_selftest` precedent; file-read only — no platform
+    /// init, so the scan runs once per declaring binary.
+    #[test]
+    fn the_slintdriver_id_query_is_single_descendants() {
+        let source = std::fs::read_to_string(format!(
+            "{}/tests/support/driver.rs",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .expect("the driver source reads");
         assert!(
-            !body[..end].contains(".match_descendants()"),
+            !fn_body_after_marker(
+                &source,
+                "fn find_all_by_id(&self, id: &str) -> Vec<Element> {",
+            )
+            .contains(".match_descendants()"),
             "the id query's chain carries no stacked descendants match \
              (from_root already matches all descendants)"
+        );
+    }
+
+    /// #2139's structural pin: the `all_elements_on` body carries ONE
+    /// descendants instruction — `from_root` already seeds
+    /// `MatchDescendants` (backend `search_api.rs`), and a
+    /// `MatchDescendants` instruction never emits the element it
+    /// stands on, so the stacked second `.match_descendants()` this
+    /// fn carried until #2139 walked the tree twice yet emitted only
+    /// depth ≥ 2 nodes: the depth-1 elements (the `key-root` focus
+    /// scope, the top-level overlay hosts) were never emitted and the
+    /// atlas dump missed them. The marker carries the trailing ` {` so
+    /// the doc mentions never match (the helper's law; same shape as
+    /// the twin pin `the_slintdriver_id_query_is_single_descendants`).
+    /// Self-scan of the file's own text is the `harness_selftest`
+    /// precedent; file-read only — no platform init, so the scan runs
+    /// once per declaring binary.
+    #[test]
+    fn the_all_elements_query_is_single_descendants() {
+        let source = std::fs::read_to_string(format!(
+            "{}/tests/support/driver.rs",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .expect("the driver source reads");
+        assert!(
+            !fn_body_after_marker(
+                &source,
+                "pub fn all_elements_on<C: slint::ComponentHandle>(component: &C) -> Vec<Element> {",
+            )
+            .contains(".match_descendants()"),
+            "the all-elements query's chain carries no stacked \
+             descendants match (from_root already matches all \
+             descendants)"
         );
     }
 }
