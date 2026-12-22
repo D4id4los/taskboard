@@ -12,6 +12,23 @@
 //! idiom") — that note states constraints, not narration, and this
 //! member is its enforcement half.
 //!
+//! The table registers BOTH spellings: the map-dispatched one (the
+//! consumption edge dispatches a `grab-mask-control` function — the
+//! labels, timer-setter and quota rows) and the inline-map one (the
+//! edge maps the clamped stop to the stop grabs in index branches —
+//! the create form's and the pause editor's rows in `HabitsSection`,
+//! the series pause's row in `TaskView`; the #2150/#2154 registration).
+//! The row's `map_kind` states the spelling and the checks apply per
+//! kind: an inline row's law-2 needle is the armed-gated edge OPENING
+//! (the map is the edge's own branches), the law-2/4 map-existence
+//! check runs on `Function` rows only, and law 3's rows state PER STOP
+//! the push needle that must fire inside a `changed` handler. A
+//! component carrying SEVERAL
+//! copies registers one row PER COPY (`HabitsSection` registers two),
+//! and the exhaustiveness scan counts the copies per component — one
+//! extent declaration per copy (law 1) — against the registered rows
+//! per kind, so a second copy cannot ride its sibling's row.
+//!
 //! The idiom — the panel-owned extent push, the armed consumption
 //! edge, the per-stop grab map, the per-stop cursor pushes — is
 //! hand-replicated per panel BY DESIGN: Slint 1.18.1 has no seam to
@@ -43,13 +60,39 @@
 //! verbatim grab map in a NEW component of an ALREADY-registered file;
 //! a functionless component carrying the idiom's inline-map pair) —
 //! then reverted by hand; the redds (test name + failing assertion per
-//! proof) are recorded in the stage-2/stage-3 reports.
+//! proof) are recorded in the stage-2/stage-3 reports. The
+//! #2150/#2154 registration's proofs (a registered inline row deleted
+//! — the count scan reddens naming the component; a registered inline
+//! row's extent declaration edited away in the source — law 1 reddens)
+//! are recorded in the follow-up pass's report.
 //!
 //! The census does not own its walk: the exhaustiveness scan reads the
 //! `ui/` tree through `source_scan`'s shared `all_ui_slint_files`
 //! walker (pub(crate) there — one walker for the members that need it).
 
 use crate::source_scan::{Blanked, ComponentDecl, all_ui_slint_files, declared_components};
+
+/// The consumption edge's two spellings (law 2). Slint 1.18.1 has no
+/// seam to host the edge once, so the stop map lives either in a
+/// component method or inline in the edge's own branches.
+enum MapKind {
+    /// The edge dispatches `root.grab-mask-control(MaskWalkFacts.focus-index)`
+    /// and the component defines the map function (law 2/4's needle).
+    Function,
+    /// The edge maps the clamped stop inline, in index branches over
+    /// `MaskWalkFacts.focus-index` (no function; law 2's needle is the
+    /// armed-gated opening).
+    Inline,
+}
+
+/// Law 3: one stop's cursor push, and the only handler kind allowed
+/// to carry it. Presence alone pins nothing — each hit is located by
+/// byte offset inside a handler body of the stated kind.
+enum CursorPush {
+    /// The push lives inside a `changed` handler (the stop's own
+    /// focus gain publishes it — the quota idiom's spelling).
+    Changed(&'static str),
+}
 
 /// One registered full copy of the panel-owned walk idiom. Every
 /// string field is the row's law-bearing source shape, stated in
@@ -59,84 +102,163 @@ struct MaskWalkPanelRow {
     file: &'static str,
     /// The file's component declaration carrying the idiom (the
     /// adapter seam for the labels site is `LabelsOverlay`; the slint
-    /// component is `LabelsPanel`).
+    /// component is `LabelsPanel`). One row PER COPY: a component
+    /// carrying several copies registers one row each.
     component: &'static str,
+    /// The copy's spelling (law 2's needle and law 2/4's applicability).
+    map_kind: MapKind,
     /// Law 1: the declared extent, computed from the panel's own state.
     extent_decl: &'static str,
-    /// Law 1: the init seed's extent/cursor halves.
+    /// Law 1: the init seed's extent/cursor halves. `None` when the
+    /// panel arms no init cursor — the mount cursor then lives in law
+    /// 3's data (never merely omitted).
     init_seed_extent: &'static str,
-    init_seed_cursor: &'static str,
+    init_seed_cursor: Option<&'static str>,
     /// Law 1: the re-publish on extent change.
     changed_reseed: &'static str,
-    /// Law 2: the armed-gated, map-dispatching consumption edge.
+    /// Law 2: the armed-gated consumption edge — the full
+    /// map-dispatching edge for `Function` rows, the armed-gated
+    /// opening for `Inline` rows.
     edge_block: &'static str,
-    /// Law 2/4: the grab map the edge dispatches into.
-    grab_map_fn: &'static str,
-    /// Law 1: every host mount binding this panel's extent.
+    /// Law 2/4: the grab map the edge dispatches into (`Function`
+    /// rows only; `None` for `Inline` — the map is the edge's own
+    /// branches, whose semantics stay the bespoke journeys' job).
+    grab_map_fn: Option<&'static str>,
+    /// Law 1: every host mount binding this panel's extent (empty
+    /// when the panel mounts no overlay host — the extent law rides
+    /// the panel half directly).
     host_bindings: &'static [&'static str],
-    /// Law 3: every stop's cursor push (each must fire inside a
-    /// `changed` handler — the init seed does not count).
-    cursor_pushes: &'static [&'static str],
+    /// Law 3: every stop's cursor push, each with the only handler
+    /// kind allowed to carry it (the init seed does not count as a
+    /// push).
+    cursor_pushes: &'static [CursorPush],
 }
 
 /// The registry. A new masked panel with scope-local stops adds a row
 /// here in the same commit that lands its copy (the census reddens
-/// until it does).
+/// until it does) — one row PER COPY, in that copy's spelling: a
+/// component carrying several copies registers one row each
+/// (`HabitsSection` carries the create form's and the pause editor's),
+/// and the exhaustiveness scan counts the copies per component (one
+/// extent declaration per copy, law 1) against the registered rows
+/// per kind, so a second copy cannot ride its sibling's row.
 const MASK_WALK_PANELS: &[MaskWalkPanelRow] = &[
     MaskWalkPanelRow {
         file: "ui/compositions/labels-overlay.slint",
         component: "LabelsPanel",
+        map_kind: MapKind::Function,
         extent_decl: "out property <int> watch-extent: root.form-open ? 9 : 3;",
         init_seed_extent: "MaskWalkFacts.extent = self.watch-extent;",
-        init_seed_cursor: "MaskWalkFacts.cursor = 0;",
+        init_seed_cursor: Some("MaskWalkFacts.cursor = 0;"),
         changed_reseed: "changed watch-extent => { MaskWalkFacts.extent = self.watch-extent; }",
         edge_block: "changed watch-mask-nonce => { if (MaskWalkFacts.armed) { root.grab-mask-control(MaskWalkFacts.focus-index); } }",
-        grab_map_fn: "function grab-mask-control(index: int) {",
+        grab_map_fn: Some("function grab-mask-control("),
         host_bindings: &[
             "walk-stops: labels-panel-detail.watch-extent;",
             "walk-stops: labels-panel-board.watch-extent;",
         ],
         cursor_pushes: &[
-            "MaskWalkFacts.cursor = self.watch-extent - 1;",
-            "MaskWalkFacts.cursor = 0;",
-            "MaskWalkFacts.cursor = 1;",
+            CursorPush::Changed("MaskWalkFacts.cursor = self.watch-extent - 1;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 0;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 1;"),
         ],
     },
     MaskWalkPanelRow {
         file: "ui/compositions/timer-setter.slint",
         component: "TimerSetter",
+        map_kind: MapKind::Function,
         extent_decl: "out property <int> watch-extent: preset-count + 11;",
         init_seed_extent: "MaskWalkFacts.extent = self.watch-extent;",
-        init_seed_cursor: "MaskWalkFacts.cursor = 0;",
+        init_seed_cursor: Some("MaskWalkFacts.cursor = 0;"),
         changed_reseed: "changed watch-extent => { MaskWalkFacts.extent = self.watch-extent; }",
         edge_block: "changed watch-mask-nonce => { if (MaskWalkFacts.armed) { root.grab-mask-control(MaskWalkFacts.focus-index); } }",
-        grab_map_fn: "function grab-mask-control(index: int) {",
+        grab_map_fn: Some("function grab-mask-control("),
         host_bindings: &["walk-stops: timer-setter-panel.watch-extent;"],
         cursor_pushes: &[
-            "MaskWalkFacts.cursor = 0;",
-            "MaskWalkFacts.cursor = 1 + root.watch-presets-slot;",
-            "MaskWalkFacts.cursor = preset-count + 1;",
-            "MaskWalkFacts.cursor = preset-count + 2 + root.watch-time-stop;",
-            "MaskWalkFacts.cursor = preset-count + 6 + root.watch-day-slot;",
-            "MaskWalkFacts.cursor = preset-count + 8 + root.watch-insist-slot;",
-            "MaskWalkFacts.cursor = preset-count + 10;",
+            CursorPush::Changed("MaskWalkFacts.cursor = 0;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 1 + root.watch-presets-slot;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = preset-count + 1;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = preset-count + 2 + root.watch-time-stop;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = preset-count + 6 + root.watch-day-slot;"),
+            CursorPush::Changed(
+                "MaskWalkFacts.cursor = preset-count + 8 + root.watch-insist-slot;",
+            ),
+            CursorPush::Changed("MaskWalkFacts.cursor = preset-count + 10;"),
         ],
     },
     MaskWalkPanelRow {
         file: "ui/compositions/habits.slint",
         component: "HabitQuotaEditor",
+        map_kind: MapKind::Function,
         extent_decl: "out property <int> watch-extent: 4;",
         init_seed_extent: "MaskWalkFacts.extent = self.watch-extent;",
-        init_seed_cursor: "MaskWalkFacts.cursor = 0;",
+        init_seed_cursor: Some("MaskWalkFacts.cursor = 0;"),
         changed_reseed: "changed watch-extent => { MaskWalkFacts.extent = self.watch-extent; }",
         edge_block: "changed watch-mask-nonce => { if (MaskWalkFacts.armed) { root.grab-mask-control(MaskWalkFacts.focus-index); } }",
-        grab_map_fn: "function grab-mask-control(index: int) {",
+        grab_map_fn: Some("function grab-mask-control("),
         host_bindings: &["walk-stops: quota-editor.watch-extent;"],
         cursor_pushes: &[
-            "MaskWalkFacts.cursor = 0;",
-            "MaskWalkFacts.cursor = 1;",
-            "MaskWalkFacts.cursor = 2;",
-            "MaskWalkFacts.cursor = 3;",
+            CursorPush::Changed("MaskWalkFacts.cursor = 0;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 1;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 2;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 3;"),
+        ],
+    },
+    // The inline-map copies (the #2150/#2154 registration): the two
+    // habit panels in HabitsSection — one row PER COPY, the scan
+    // counts the component's extent declarations against these rows.
+    MaskWalkPanelRow {
+        file: "ui/compositions/habits.slint",
+        component: "HabitsSection",
+        map_kind: MapKind::Inline,
+        extent_decl: "out property <int> watch-extent: root.create-board-picker-mounted ? 6 : 5;",
+        init_seed_extent: "MaskWalkFacts.extent = self.watch-extent;",
+        init_seed_cursor: Some("MaskWalkFacts.cursor = 0;"),
+        changed_reseed: "changed watch-extent => { MaskWalkFacts.extent = self.watch-extent; }",
+        edge_block: "changed watch-mask-nonce => { if (MaskWalkFacts.armed) {",
+        grab_map_fn: None,
+        // No overlay host: the extent law rides the panel half
+        // directly (the create form's spelling).
+        host_bindings: &[],
+        // Stops 0-4 (title, quota, target segments, Create, Cancel)
+        // plus the picker's stop-5 arm living inside the picker's own
+        // conditional mount — each a changed-handler push.
+        cursor_pushes: &[
+            CursorPush::Changed("MaskWalkFacts.cursor = 0;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 1;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 2;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 3;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 4;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 5;"),
+        ],
+    },
+    MaskWalkPanelRow {
+        file: "ui/compositions/habits.slint",
+        component: "HabitsSection",
+        map_kind: MapKind::Inline,
+        extent_decl: "out property <int> watch-extent: 4;",
+        // The seed publishes BOTH sides of the conduit (the walk
+        // facts and the geometry channel the window host binds its
+        // `walk-stops` to).
+        init_seed_extent: "MaskWalkFacts.extent = self.watch-extent; HabitPauseFacts.walk-extent = self.watch-extent;",
+        // No init cursor: the ruled autofocus IS the mount posture
+        // (stop 1, the Through field), and its focus gain fires the
+        // stop's own changed-handler push below.
+        init_seed_cursor: None,
+        changed_reseed: "changed watch-extent => { MaskWalkFacts.extent = self.watch-extent; HabitPauseFacts.walk-extent = self.watch-extent; }",
+        edge_block: "changed watch-mask-nonce => { if (MaskWalkFacts.armed) {",
+        grab_map_fn: None,
+        // The window host binds the extent through the conduit (the
+        // degenerate-literal retirement, the #2074 lesson).
+        host_bindings: &["walk-stops: HabitPauseFacts.walk-extent;"],
+        // Stops 0-3 (Starts, Through, commit, cancel) — all four are
+        // changed-handler pushes (the autofocus Through field's focus
+        // gain fires when the editor mounts).
+        cursor_pushes: &[
+            CursorPush::Changed("MaskWalkFacts.cursor = 0;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 1;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 2;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 3;"),
         ],
     },
 ];
@@ -255,11 +377,14 @@ fn masked_panels_own_the_extent_law() {
             .map(|range| normalized(&src.text[range]))
             .collect::<Vec<_>>();
         assert!(
-            init_seeds
-                .iter()
-                .any(|seed| seed.contains(row.init_seed_extent)
-                    && seed.contains(row.init_seed_cursor)),
-            "{}::{} must seed MaskWalkFacts.extent (+ cursor 0) in init \
+            init_seeds.iter().any(|seed| {
+                seed.contains(row.init_seed_extent)
+                    && row
+                        .init_seed_cursor
+                        .is_none_or(|cursor| seed.contains(cursor))
+            }),
+            "{}::{} must seed MaskWalkFacts.extent (and its registered init \
+             cursor, when the row declares one) in init \
              (docs/widget_interactions.org, \"The panel-owned walk idiom\", law 1)",
             row.file,
             row.component
@@ -282,40 +407,58 @@ fn masked_panels_own_the_extent_law() {
     }
 }
 
-/// Law 2: the armed-gated, map-dispatching consumption edge, verbatim
-/// (modulo whitespace) in every rowed component — never a blanket
-/// panel-scope re-grab, never ungated.
+/// Law 2: the armed-gated consumption edge, verbatim (modulo
+/// whitespace) in every rowed component — never a blanket panel-scope
+/// re-grab, never ungated. The needle follows the row's spelling: the
+/// map-dispatching edge for `Function` rows, the armed-gated opening
+/// (the map lives in the edge's own branches) for `Inline` rows.
 #[test]
 fn masked_panels_carry_the_armed_consumption_edge() {
     for row in MASK_WALK_PANELS {
         let src = Blanked::blank(&ui_source(row.file));
         let comp = row_component(&src, row);
         let body = normalized(&src.text[comp.body_open + 1..comp.body_end]);
+        let expectation = match row.map_kind {
+            MapKind::Function => {
+                "must gate its consumption edge on MaskWalkFacts.armed and \
+                                  dispatch root.grab-mask-control(MaskWalkFacts.focus-index)"
+            }
+            MapKind::Inline => {
+                "must gate its consumption edge on MaskWalkFacts.armed and map \
+                                the clamped stop inline (the index branches over \
+                                MaskWalkFacts.focus-index)"
+            }
+        };
         assert!(
             body.contains(row.edge_block),
-            "{}::{} must gate its consumption edge on MaskWalkFacts.armed and \
-             dispatch root.grab-mask-control(MaskWalkFacts.focus-index) \
+            "{}::{} {} \
              (docs/widget_interactions.org, \"The panel-owned walk idiom\", law 2)",
             row.file,
-            row.component
+            row.component,
+            expectation
         );
     }
 }
 
-/// Law 2/4: the grab map exists (its branch semantics are the bespoke
-/// journeys' job — the census pins existence and shape).
+/// Law 2/4: the grab map exists on `Function` rows (its branch
+/// semantics are the bespoke journeys' job — the census pins existence
+/// and shape). `Inline` rows skip this check: their map is the edge's
+/// own index branches, gated by law 2's opening needle.
 #[test]
 fn masked_panels_map_stops_through_grab_mask_control() {
     for row in MASK_WALK_PANELS {
+        let Some(grab_map_fn) = row.grab_map_fn else {
+            continue;
+        };
         let src = Blanked::blank(&ui_source(row.file));
         let comp = row_component(&src, row);
         assert!(
-            src.text[comp.body_open + 1..comp.body_end].contains(row.grab_map_fn),
+            src.text[comp.body_open + 1..comp.body_end].contains(grab_map_fn),
             "{}::{} must map the adapter's clamped stop through {} \
              (docs/widget_interactions.org, \"The panel-owned walk idiom\", law 2)",
             row.file,
             row.component,
-            row.grab_map_fn
+            grab_map_fn
         );
     }
 }
@@ -332,23 +475,27 @@ fn masked_panels_push_their_stop_cursors() {
         let body = comp.body_open + 1..comp.body_end;
         let changed = handler_bodies(&src, body.clone(), "changed");
         for push in row.cursor_pushes {
-            let in_changed = src
-                .text
-                .match_indices(push)
-                .map(|(at, _)| at)
-                .filter(|&at| at >= body.start && at + push.len() <= body.end)
-                .any(|at| {
-                    changed
-                        .iter()
-                        .any(|range| at >= range.start && at + push.len() <= range.end)
-                });
+            let located = |needle: &str, handlers: &[std::ops::Range<usize>]| {
+                src.text
+                    .match_indices(needle)
+                    .map(|(at, _)| at)
+                    .filter(|&at| at >= body.start && at + needle.len() <= body.end)
+                    .any(|at| {
+                        handlers
+                            .iter()
+                            .any(|range| at >= range.start && at + needle.len() <= range.end)
+                    })
+            };
+            let CursorPush::Changed(needle) = push;
             assert!(
-                in_changed,
+                located(needle, &changed),
                 "{}::{} must publish its stop cursor inside a changed handler — \
                  the push `{}` never fires in one; a stop without a push \
                  desyncs the walk's wrap point (docs/widget_interactions.org, \
                  \"The panel-owned walk idiom\", law 3)",
-                row.file, row.component, push
+                row.file,
+                row.component,
+                needle
             );
         }
     }
@@ -371,8 +518,13 @@ fn masked_panels_push_their_stop_cursors() {
 ///    but none of them owns a `watch-extent`, so the pair only
 ///    matches a walk copy.
 ///
-/// A fourth copy cannot land silently under either spelling — it must
-/// add its `MASK_WALK_PANELS` row in the same change.
+/// A copy cannot land silently under either spelling — it must add
+/// its `MASK_WALK_PANELS` row in the same change. A component carrying
+/// SEVERAL copies registers one row PER COPY: the pair trigger counts
+/// the component's copies (each copy owns exactly one extent
+/// declaration, law 1) and its map functions against the registered
+/// rows per kind, so a second copy cannot ride a registered sibling's
+/// row.
 #[test]
 fn every_grab_map_lives_in_a_registered_panel() {
     const EXTENT_DECL_KEY: &str = "out property <int> watch-extent:";
@@ -407,14 +559,37 @@ fn every_grab_map_lives_in_a_registered_panel() {
             }
         }
         for comp in &comps {
-            if registered(Some(comp)) {
+            let body_raw = &blanked.text[comp.body_open + 1..comp.body_end];
+            let body = normalized(body_raw);
+            if !(body.contains(EXTENT_DECL_KEY) && body.contains(NONCE_EDGE_KEY)) {
                 continue;
             }
-            let body = normalized(&blanked.text[comp.body_open + 1..comp.body_end]);
-            if body.contains(EXTENT_DECL_KEY) && body.contains(NONCE_EDGE_KEY) {
+            // The pair trigger fired: the component carries full copies
+            // of the idiom. Count them against the rows per kind —
+            // presence of a registered row alone cannot wave the
+            // component through, or a second copy would ride its
+            // sibling's registration (each copy owns exactly one extent
+            // declaration per law 1).
+            let extents = body_raw.match_indices(EXTENT_DECL_KEY).count();
+            let maps = body_raw.match_indices(GRAB_MAP_KEY).count();
+            let mut fn_rows = 0usize;
+            let mut inline_rows = 0usize;
+            for row in MASK_WALK_PANELS {
+                if row.file == format!("ui/{rel}") && row.component == comp.name {
+                    match row.map_kind {
+                        MapKind::Function => fn_rows += 1,
+                        MapKind::Inline => inline_rows += 1,
+                    }
+                }
+            }
+            if maps != fn_rows || extents != fn_rows + inline_rows {
                 offenders.push(format!(
-                    "ui/{rel}:{} component {} carries the walk idiom inline \
-                     ({EXTENT_DECL_KEY} + {NONCE_EDGE_KEY}) outside the registry",
+                    "ui/{rel}:{} component {} carries {extents} panel-owned walk \
+                     extent declaration(s) and {maps} grab-map function(s) but only \
+                     {fn_rows} function + {inline_rows} inline registered row(s) — \
+                     a copy outside the registry cannot be forced to carry the \
+                     idiom's legs (docs/widget_interactions.org, \"The panel-owned \
+                     walk idiom\", law 4)",
                     line_of(&blanked.text, comp.name_start),
                     comp.name,
                 ));

@@ -23,8 +23,8 @@
 use crate::board_drag_and_timers_journeys::{click_popover_label, click_popover_segment};
 use crate::habit_surface_journeys::{us7_habit_row_index, us7_open_palette};
 use crate::journeys_support::{
-    click_field_centre, local_midnight, open_setter, point_of, press_preset, state_habit, tab_to,
-    walk_open, window_end_utc,
+    click_field_centre, local_midnight, mask_facts, open_setter, point_of, press_preset,
+    state_habit, step_shift_tab, step_tab, tab_to, walk_open, window_end_utc,
 };
 use crate::support;
 use slint::ComponentHandle as _;
@@ -1457,6 +1457,363 @@ fn us4_s2_bare_space_over_the_armed_setter_never_logs_the_beneath_habit() {
     });
 }
 
+/// US-4/S2 (operator ruling 2026-12-21, #2150 option 1): while the
+/// habit pause editor holds, NO key resolves against the list
+/// beneath it — the same ruled takeover as the timer setter. The
+/// bare Space that today routes `LogHabit` over the walk cursor once
+/// one raw Tab walks focus off the fields (the editor's commit/cancel
+/// `IconButtons` are tab stops but publish no activation focus, so
+/// the D20 pull flips Normal and the unmasked chain resolves) must be
+/// inert: the drained lane stays empty, the view never flips, and the
+/// stroke lands on the focused cancel button — which writes nothing
+/// (the destructive-role dismissal law) and closes the editor.
+#[test]
+fn us4_s2_bare_space_over_the_armed_pause_editor_never_logs_the_beneath_habit() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        // The measurement's recipe: the walk cursor seats on the habit
+        // row, the opener arms the editor (the seam seeds the subject
+        // and flips the flag), one raw Tab walks focus off the fields.
+        harness.press(ActionId::NavLastItem);
+        harness.driver.advance_time(0);
+        harness.handle.window().invoke_habits_pause_asked(0);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_habits_pause_open());
+        tab_to(harness, "Cancel pause");
+
+        // The beneath-facing stroke: inert under the mask — the
+        // focused cancel button takes it (cancel writes nothing).
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Space").expect("Space parses"));
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[]);
+        assert!(
+            !harness.handle.window().get_habits_pause_open(),
+            "the editor's own cancel took the stroke (the Unhandled \
+             tail yields to the focused button) and closed it"
+        );
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::Today,
+            "the bare Space never completes the walked habit beneath \
+             the open pause editor"
+        );
+    });
+}
+
+/// US-4/S2 (operator ruling 2026-12-21, #2150 option 1): the Return
+/// twin — the bare Return that today routes `HabitEdit` over the
+/// walk cursor (the habit editor mounts UNDERNEATH the open editor,
+/// the #2111 faces one popover earlier) must be inert: the drained
+/// lane stays empty, the view never flips, the editor closes by its
+/// own cancel.
+#[test]
+fn us4_s2_bare_return_over_the_armed_pause_editor_never_opens_the_beneath_editor() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        harness.press(ActionId::NavLastItem);
+        harness.driver.advance_time(0);
+        harness.handle.window().invoke_habits_pause_asked(0);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_habits_pause_open());
+        tab_to(harness, "Cancel pause");
+
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Return").expect("Return parses"));
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[]);
+        assert!(
+            !harness.handle.window().get_habits_pause_open(),
+            "the editor's own cancel took the Return and closed it"
+        );
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::Today,
+            "the bare Return never opens the walked habit's editor \
+             beneath the open pause editor"
+        );
+    });
+}
+
+/// US-4/S2 (operator ruling 2026-12-21, #2150 option 1): the create
+/// form's leak face is WORSE than the pause editor's — the form arms
+/// fieldless (both fields `autofocus: false`), so mode stays Normal
+/// at arm and the unmasked `[Today, ViNormal, Global]` chain is
+/// visible from the FIRST stroke with no Tab step at all. The bare
+/// Space that today routes `LogHabit` over the walk cursor must be
+/// inert: nothing drains, and the form stays armed (nothing focused
+/// to take the stroke — plain inertness).
+#[test]
+fn us4_s2_bare_space_over_the_armed_create_form_never_logs_the_beneath_habit() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        harness.press(ActionId::NavLastItem);
+        harness.driver.advance_time(0);
+        harness.handle.window().invoke_habits_create_asked();
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_habits_create_open());
+
+        // The beneath-facing stroke from the first stroke, NO Tab: the
+        // form arms fieldless, mode Normal at once.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Space").expect("Space parses"));
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[]);
+        assert!(
+            harness.handle.window().get_habits_create_open(),
+            "the form stays armed (nothing focused to take the stroke)"
+        );
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::Today,
+            "the bare Space never completes the walked habit beneath \
+             the armed create form"
+        );
+    });
+}
+
+/// US-4/S2 (operator ruling 2026-12-21, #2150 option 1): the Return
+/// twin — the bare Return that today routes `HabitEdit` over the
+/// walk cursor (the habit editor mounts beneath the armed form from
+/// the first stroke) must be inert: the drained lane stays empty, the
+/// form stays armed, the view never flips.
+#[test]
+fn us4_s2_bare_return_over_the_armed_create_form_never_opens_the_beneath_editor() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        harness.press(ActionId::NavLastItem);
+        harness.driver.advance_time(0);
+        harness.handle.window().invoke_habits_create_asked();
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_habits_create_open());
+
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Return").expect("Return parses"));
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[]);
+        assert!(
+            harness.handle.window().get_habits_create_open(),
+            "the form stays armed (the stroke did not close it)"
+        );
+        assert_eq!(
+            harness.handle.window().get_current_view(),
+            taskboard_ui_slint::View::Today,
+            "the bare Return never opens the walked habit's editor \
+             beneath the armed create form"
+        );
+    });
+}
+
+/// US-4/S2 (operator ruling 2026-12-21, #2150 option 1): the pause
+/// editor's OWN walk — the bare Tab pair is the editor's mask walk
+/// (the contained clamp, the setter/quota idiom), not the native
+/// traversal: five raw hops stay inside the editor's four-stop ladder
+/// (0 the Starts field, 1 the Through field, 2 the commit button,
+/// 3 the cancel button), the mask facts read the armed four-stop
+/// extent with the cursor following each landing, and Shift+Tab walks
+/// backwards. Today the walk IS the native traversal: the hop leaks
+/// out of the editor into the beneath rows' controls and the mask
+/// facts read the degenerate host arm (the #2074 bug class).
+#[test]
+fn us4_s2_the_pause_walk_stays_inside_the_editor() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        harness.handle.window().invoke_habits_pause_asked(0);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_habits_pause_open());
+
+        // Five raw Tab hops: every landing stays inside the ladder
+        // and the cursor follows it (the mount posture is the ruled
+        // autofocus on the Through field, cursor 1 — the first hop
+        // steps 1 → 2, the list's end wraps INSIDE, never leaking).
+        // The landing's typed focus fact: stops 0/1 are the date
+        // fields (the text-focus oracle — a field's focus lands on
+        // the inner text input whose accessible label is empty), and
+        // stops 2/3 are the buttons (the accessible label).
+        for _ in 0..5 {
+            step_tab(harness);
+            let (armed, extent, cursor) = mask_facts(harness);
+            assert!(
+                armed && extent == 4,
+                "the armed host pushed the editor's four-stop extent \
+                 (armed={armed} extent={extent})"
+            );
+            if cursor == 0 || cursor == 1 {
+                assert_eq!(
+                    harness.text_focus_count(),
+                    1,
+                    "stop {cursor} is a field stop — it holds the text \
+                     focus (the beneath rows' controls are not stops)"
+                );
+            } else {
+                let label = harness
+                    .driver
+                    .focused_label()
+                    .unwrap_or_else(|| panic!("a stop holds focus after the hop"));
+                let expected = if cursor == 2 {
+                    "Pause through the typed date"
+                } else {
+                    "Cancel pause"
+                };
+                assert_eq!(
+                    label.as_str(),
+                    expected,
+                    "the walk landed on the mapped stop {cursor}"
+                );
+            }
+        }
+
+        // One Shift+Tab walks backwards.
+        step_shift_tab(harness);
+        let (armed, extent, cursor) = mask_facts(harness);
+        assert!(armed && extent == 4, "the armed walk extent holds");
+        if cursor == 0 || cursor == 1 {
+            assert_eq!(
+                harness.text_focus_count(),
+                1,
+                "the backwards hop landed on the field stop {cursor}"
+            );
+        } else {
+            let label = harness
+                .driver
+                .focused_label()
+                .unwrap_or_else(|| panic!("a stop holds focus after the backwards hop"));
+            let expected = if cursor == 2 {
+                "Pause through the typed date"
+            } else {
+                "Cancel pause"
+            };
+            assert_eq!(
+                label.as_str(),
+                expected,
+                "the backwards hop landed on the mapped stop {cursor}"
+            );
+        }
+    });
+}
+
+/// US-4/S2 (operator ruling 2026-12-21, #2150 option 1): the create
+/// form's OWN walk — the form arms with its title field focused (the
+/// mount grab's face, law 4's cursor-0 arming; the r7 UX plan's own
+/// recorded open posture "armed, title field focused"), and the bare
+/// Tab pair walks the form's ladder (0 the title field, 1 the quota
+/// field, 2 the target segments, 3 the Create button, 4 the Cancel
+/// button, plus the board picker joining while it is mounted),
+/// wrapping INSIDE the form. Today no stop-0 mount grab and no ladder
+/// exist: the first hop lands wherever the native traversal starts
+/// and can leak out of the form.
+#[test]
+fn us4_s2_the_create_walk_stays_inside_the_form() {
+    let (_fx, mut state) = fixture::journey_state();
+    let board = taskboard_domain::order::live_boards(&state)[0].id;
+    state_habit(&mut state, board);
+    support::harness::run_journey_no_escape(state, move |harness| {
+        harness.driver.advance_time(0);
+
+        harness.handle.window().invoke_habits_create_asked();
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_habits_create_open());
+
+        // The mounted-stop expression: the board picker joins while
+        // mounted (the fixture's option count decides), so the extent
+        // reads 6 with the picker and 5 without.
+        let extent = if harness
+            .handle
+            .window()
+            .get_habits_create_board_picker_mounted()
+        {
+            6
+        } else {
+            5
+        };
+
+        // The mount grab's face: stop 0 (the title field) holds the
+        // text focus (the text-focus oracle — the field's focus lands
+        // on the inner text input whose accessible label is empty).
+        assert_eq!(
+            harness.text_focus_count(),
+            1,
+            "the form arms with its title field focused (the mount \
+             grab — the walk's stop 0)"
+        );
+        assert_eq!(
+            mask_facts(harness),
+            (true, extent, 0),
+            "the armed form pushed its own extent and cursor 0"
+        );
+
+        // Six raw Tab hops: every landing stays inside the form's
+        // stops and the cursor follows it (the full ladder wraps
+        // INSIDE, never leaking into the beneath rows). The landing's
+        // typed focus fact per stop: 0/1 the fields (the text-focus
+        // oracle), 2 the segment group (the walk cursor is the
+        // typed fact — the slot's focus mirror carries no accessible
+        // label of its own), 3/4 the buttons, 5 the board picker's
+        // field (its accessible label).
+        for _ in 0..6 {
+            step_tab(harness);
+            let (armed, walked_extent, cursor) = mask_facts(harness);
+            assert!(
+                armed && walked_extent == extent,
+                "the armed walk extent holds (armed={armed} \
+                 extent={walked_extent})"
+            );
+            if cursor == 0 || cursor == 1 {
+                assert_eq!(
+                    harness.text_focus_count(),
+                    1,
+                    "stop {cursor} is a field stop — it holds the text \
+                     focus (the beneath rows' controls are not stops)"
+                );
+            } else if cursor == 2 {
+                // The segment group holds focus (the slot mirror's
+                // focus is inside the group's FocusScope); the walk
+                // cursor is the typed landing fact.
+            } else {
+                let label = harness
+                    .driver
+                    .focused_label()
+                    .unwrap_or_else(|| panic!("a stop holds focus after the hop"));
+                let expected = match cursor {
+                    3 => "Create habit",
+                    4 => "Cancel create",
+                    _ => "Habit board",
+                };
+                assert_eq!(
+                    label.as_str(),
+                    expected,
+                    "the walk landed on the mapped stop {cursor}"
+                );
+            }
+        }
+
+        // One Shift+Tab walks backwards.
+        step_shift_tab(harness);
+        let (armed, walked_extent, cursor) = mask_facts(harness);
+        assert!(armed && walked_extent == extent, "the armed extent holds");
+        assert!(
+            cursor >= 0 && cursor < walked_extent,
+            "the cursor sat inside the ladder after the backwards hop"
+        );
+    });
+}
+
 /// `us4_s2` (the stage-A record of the CHORD ROUTES over armed
 /// independent popovers — the stage-3 review's sweep revision, the
 /// journey oracle that refuted the original sweep's quota claim):
@@ -1514,14 +1871,13 @@ fn us4_s2_the_quota_mask_blocks_the_chords() {
 }
 
 /// `us4_s2` (UX plan §4 US-4/S2 — the SETTER legs re-pinned to the
-/// mask face by the 2026-12-21 #2111 option-B ruling): the timer
-/// SETTER arms the `TimerSetter` total mask, so the Global-bound menu
-/// and undo-picker chords are INERT over it — nothing mounts, the
-/// panel keeps the keyboard, and bare Escape dismisses the panel
-/// first (the quota's `us4_s2_the_quota_mask_blocks_the_chords`
-/// shape). The PAUSE legs below still pin the settle face (the pause
-/// editor arms no mask yet) — the #2150 chunk flips them to this same
-/// shape.
+/// mask face by the 2026-12-21 #2111 option-B ruling, the PAUSE legs
+/// by the #2150 option-1 ruling of the same day): the timer SETTER
+/// arms the `TimerSetter` total mask and the habit PAUSE EDITOR the
+/// `HabitPause` total mask, so the Global-bound menu and undo-picker
+/// chords are INERT over both — nothing mounts, the armed surface
+/// keeps the keyboard, and bare Escape dismisses it first (the
+/// quota's `us4_s2_the_quota_mask_blocks_the_chords` shape).
 #[test]
 fn us4_s2_chord_takeover_closes_armed_vm_modal() {
     let (_fx, mut state) = fixture::journey_state();
@@ -1582,9 +1938,11 @@ fn us4_s2_chord_takeover_closes_armed_vm_modal() {
             "bare Escape dismisses the armed setter (the doorway arm)"
         );
 
-        // The armed PAUSE EDITOR arms no key mask either (the
-        // setter's shape): both chords resolve over it and the
-        // takeovers close it before the host mounts.
+        // The armed PAUSE EDITOR arms the `HabitPause` total mask (the
+        // #2150 option-1 ruling — the setter's shape): both chords are
+        // INERT over it — nothing mounts, the editor keeps the
+        // keyboard, and bare Escape dismisses the editor first (the
+        // quota's `us4_s2_the_quota_mask_blocks_the_chords` shape).
         harness.handle.window().invoke_habits_pause_asked(0);
         harness.driver.advance_time(0);
         assert!(harness.handle.window().get_habits_pause_open());
@@ -1593,19 +1951,22 @@ fn us4_s2_chord_takeover_closes_armed_vm_modal() {
         );
         harness.driver.advance_time(0);
         assert!(
-            menu_open(harness),
-            "the menu chord resolves over the mask-less pause editor"
+            !menu_open(harness),
+            "the menu chord never resolves over the armed pause editor \
+             (the HabitPause total mask truncates the chain — the \
+             #2150 option-1 ruling)"
         );
         assert!(
-            !harness.handle.window().get_habits_pause_open(),
-            "the OpenMenu takeover closes the armed pause editor \
-             (ExclusiveByAdapter — no stack)"
+            harness.handle.window().get_habits_pause_open(),
+            "the editor stays armed (the chord did not close it)"
         );
+        harness.assert_commands(&[]);
         harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
         harness.driver.advance_time(0);
         assert!(
-            !menu_open(harness),
-            "bare Escape reaches the menu's own scope and closes it"
+            !harness.handle.window().get_habits_pause_open(),
+            "bare Escape dismisses the armed pause editor (the doorway \
+             arm)"
         );
 
         harness.handle.window().invoke_habits_pause_asked(0);
@@ -1616,33 +1977,34 @@ fn us4_s2_chord_takeover_closes_armed_vm_modal() {
         );
         harness.driver.advance_time(0);
         assert!(
-            undo_picker_open(harness),
-            "the undo-picker chord resolves over the mask-less pause editor"
+            !undo_picker_open(harness),
+            "the undo-picker chord never resolves over the armed \
+             pause editor (the same total-mask truncation)"
         );
         assert!(
-            !harness.handle.window().get_habits_pause_open(),
-            "the UndoBranchesOpen takeover closes the armed pause editor \
-             (ExclusiveByAdapter — no stack)"
+            harness.handle.window().get_habits_pause_open(),
+            "the editor stays armed (the chord did not close it)"
         );
+        harness.assert_commands(&[]);
         harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
         harness.driver.advance_time(0);
         assert!(
-            !undo_picker_open(harness),
-            "bare Escape reaches the picker's own scope and closes it"
+            !harness.handle.window().get_habits_pause_open(),
+            "bare Escape dismisses the armed pause editor (the doorway \
+             arm)"
         );
-        assert!(!harness.handle.window().get_habits_pause_open());
     });
 }
 
 /// `us4_s3` (Decision 28, #1990 — the history dialog joins the B3b
 /// settle family; the SETTER leg re-pinned to the mask face by the
-/// 2026-12-21 #2111 option-B ruling): the habit-history chord is
-/// INERT over the armed setter (the `TimerSetter` total mask
-/// truncates the chain — nothing mounts, the panel keeps the
-/// keyboard, Escape dismisses it first). The PAUSE leg still pins the
-/// settle face (the pause editor arms no mask yet; its raw Tab walks
-/// focus off the fields before the chord resolves) — the #2150 chunk
-/// flips it to the same mask shape.
+/// 2026-12-21 #2111 option-B ruling, the PAUSE leg by the #2150
+/// option-1 ruling): the habit-history chord is INERT over both armed
+/// surfaces (the `TimerSetter` / `HabitPause` total masks truncate
+/// the chain — nothing mounts, the armed surface keeps the keyboard,
+/// Escape dismisses it first). The pause leg's raw Tab stroke STAYS:
+/// the walked-off-fields posture is the stronger pin — the chord is
+/// inert in both phases under the mask.
 #[test]
 fn us4_s3_habit_history_takeover_closes_armed_popovers() {
     let (_fx, mut state) = fixture::journey_state();
@@ -1684,10 +2046,12 @@ fn us4_s3_habit_history_takeover_closes_armed_popovers() {
         );
 
         // The pause leg: the pause opener arms the subject itself
-        // (the seam seeds focused_habit); the through-field's
-        // autofocus holds the D20 insert phase, so one raw Tab walks
-        // focus off the fields (the row's IconButtons are tab stops —
-        // the swept route's own basis) before the chord resolves.
+        // (the seam seeds focused_habit); the raw Tab stroke STAYS
+        // (the walked-off-fields posture is the stronger pin) and the
+        // chord is INERT in both phases under the `HabitPause` mask
+        // (the #2150 option-1 ruling) — the history dialog never
+        // mounts, the editor keeps the keyboard, and bare Escape
+        // dismisses the editor (the doorway arm).
         harness.handle.window().invoke_habits_pause_asked(0);
         harness.driver.advance_time(0);
         assert!(
@@ -1701,22 +2065,24 @@ fn us4_s3_habit_history_takeover_closes_armed_popovers() {
         );
         harness.driver.advance_time(0);
         assert!(
-            harness.handle.window().get_habit_history_open(),
-            "the history chord resolves over the mask-less pause \
-             editor once focus leaves its insert phase"
+            !harness.handle.window().get_habit_history_open(),
+            "the history chord never resolves over the armed pause \
+             editor (the HabitPause total mask truncates the chain — \
+             the #2150 option-1 ruling)"
         );
         assert!(
-            !harness.handle.window().get_habits_pause_open(),
-            "the history opener settles the armed pause editor before \
-             the dialog mounts (ExclusiveByAdapter — no stack)"
+            harness.handle.window().get_habits_pause_open(),
+            "the editor stays armed (the chord did not close it)"
         );
+        harness.assert_commands(&[]);
         harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
         harness.driver.advance_time(0);
         assert!(
-            !harness.handle.window().get_habit_history_open(),
-            "bare Escape reaches the dialog's own scope and closes it"
+            !harness.handle.window().get_habits_pause_open(),
+            "bare Escape dismisses the armed pause editor (the doorway \
+             arm)"
         );
-        assert!(!harness.handle.window().get_habits_pause_open());
+        assert!(!harness.handle.window().get_habit_history_open());
     });
 }
 
@@ -3914,11 +4280,13 @@ fn us4_s5_row_menu_chord_takeover_closes_armed_popovers() {
             "bare Escape dismisses the re-armed setter (the doorway arm)"
         );
 
-        // Leg 3 — the armed pause editor: the THROUGH field's
-        // autofocus holds the D20 insert phase, so the view-bound
-        // chord is DECLINED until focus walks off the fields (the
-        // reason the Tab exists — the `us4_s3` basis); the takeover
-        // closes the editor once the chord resolves.
+        // Leg 3 — the armed pause editor arms the `HabitPause` total
+        // mask (the #2150 option-1 ruling): BOTH halves of the chord
+        // face re-pin INERT — the insert-phase declination already
+        // read inert, and the after-Tab resolution is masked now too
+        // (the walk arm contains the Tab; the row-menu chord never
+        // resolves). The editor keeps the keyboard and bare Escape
+        // dismisses it (the doorway arm).
         harness.handle.window().invoke_habits_pause_asked(0);
         harness.driver.advance_time(0);
         assert!(
@@ -3929,22 +4297,30 @@ fn us4_s5_row_menu_chord_takeover_closes_armed_popovers() {
         assert!(
             !menu_open(harness) && harness.handle.window().get_habits_pause_open(),
             "the insert-phase gate declines the view-bound chord (the \
-             D20 pull holds the [ViInsert, Global] chain)"
+             D20 pull holds the insert chain)"
         );
         harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Tab").expect("Tab parses"));
         harness.driver.advance_time(0);
         us4_s5_stroke_row_menu_chord(harness);
         assert!(
-            menu_open(harness),
-            "the chord resolves once focus leaves the insert phase"
+            !menu_open(harness),
+            "the chord never resolves after the walk either (the \
+             HabitPause total mask truncates the chain — the #2150 \
+             option-1 ruling)"
         );
         assert!(
-            !harness.handle.window().get_habits_pause_open(),
-            "the chord's takeover closes the armed pause editor before \
-             the menu mounts (ExclusiveByAdapter — no stack)"
+            harness.handle.window().get_habits_pause_open(),
+            "the editor stays armed (neither stroke closed it)"
         );
-        us4_s5_escape_closes_menu(harness);
-        assert!(!harness.handle.window().get_habits_pause_open());
+        harness.assert_commands(&[]);
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_habits_pause_open(),
+            "bare Escape dismisses the armed pause editor (the \
+             doorway arm)"
+        );
+        assert!(!menu_open(harness));
 
         // Leg 4 — the view flip is masked too (the #2111 option-B
         // ruling): the flip half re-pins with the RAW Standard flip

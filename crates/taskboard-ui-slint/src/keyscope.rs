@@ -190,6 +190,68 @@ pub fn editor_normal_arms(
         && editor_armed_vi(flow, preset, editor_focus)
 }
 
+/// The independent-popover family's boolean arms (the #1744 quota,
+/// the #2111 setter, the #2150 pause editor and create form — the
+/// fielded-popover type rule's masked members), extracted from
+/// [`scope_stack`]'s boolean ladder so each new member appends HERE
+/// without growing the walk past the house's function-length law.
+/// Each arm returns the same shape: the arming head + `ViInsert` +
+/// `Global` (the head masks, so `masks()` membership makes the
+/// VISIBLE chain the head alone).
+fn independent_popover_mask_arm(shell: &KeymapShell) -> Option<Vec<ContextId>> {
+    if shell.habit_quota {
+        // The habit quota popover's mask (#1744): non-flow modal mounted on
+        // `AnchoredOverlayHost` (the `export_dialog` / `habit_history` twin).
+        return Some(vec![
+            ContextId::HabitQuota,
+            ContextId::ViInsert,
+            ContextId::Global,
+        ]);
+    }
+    if shell.timer_setter {
+        // The timer setter popover's mask (#2111, operator ruling
+        // 2026-12-21 option B — the `habit_quota` twin): while the
+        // panel holds, NO key resolves against the view beneath it —
+        // the head binds nothing, so every stroke the panel's own
+        // arms/stops do not claim starves behind the mask, and the
+        // Global chords (menu, undo-picker, history, row menu, the vi
+        // view flips) are inert until the doorway Escape dismisses it.
+        return Some(vec![
+            ContextId::TimerSetter,
+            ContextId::ViInsert,
+            ContextId::Global,
+        ]);
+    }
+    if shell.habit_pause {
+        // The habit pause editor's mask (#2150, operator ruling
+        // 2026-12-21 option 1 — the `habit_quota` twin, the fielded
+        // popover type rule): while the editor holds, NO key resolves
+        // against the view beneath it — the head binds nothing, so
+        // every stroke the editor's own arms/stops do not claim
+        // starves behind the mask, and the Global chords are inert
+        // until the doorway Escape dismisses it.
+        return Some(vec![
+            ContextId::HabitPause,
+            ContextId::ViInsert,
+            ContextId::Global,
+        ]);
+    }
+    if shell.habit_create {
+        // The habit create form's mask (#2150, operator ruling
+        // 2026-12-21 option 1 — the `habit_quota` twin, the fielded
+        // popover type rule): while the form holds, NO key resolves
+        // against the view beneath it — the head binds nothing, so
+        // every stroke the form's own arms/stops do not claim starves
+        // behind the mask, and the Global chords are inert until the
+        // doorway Escape dismisses it.
+        return Some(vec![
+            ContextId::HabitCreate,
+            ContextId::ViInsert,
+            ContextId::Global,
+        ]);
+    }
+    None
+}
 /// The ordered context stack under the pulled facts. Byte-equal to
 /// the retired `KeymapShell::chain` for every legacy state (the T-S1
 /// port checklist pins every shape); the two declared deltas are the
@@ -262,28 +324,8 @@ pub fn scope_stack(inputs: &ScopeInputs) -> Vec<ContextId> {
             ContextId::Global,
         ];
     }
-    if shell.habit_quota {
-        // The habit quota popover's mask (#1744): non-flow modal mounted on
-        // `AnchoredOverlayHost` (the `export_dialog` / `habit_history` twin).
-        return vec![
-            ContextId::HabitQuota,
-            ContextId::ViInsert,
-            ContextId::Global,
-        ];
-    }
-    if shell.timer_setter {
-        // The timer setter popover's mask (#2111, operator ruling
-        // 2026-12-21 option B — the `habit_quota` twin): while the
-        // panel holds, NO key resolves against the view beneath it —
-        // the head binds nothing, so every stroke the panel's own
-        // arms/stops do not claim starves behind the mask, and the
-        // Global chords (menu, undo-picker, history, row menu, the vi
-        // view flips) are inert until the doorway Escape dismisses it.
-        return vec![
-            ContextId::TimerSetter,
-            ContextId::ViInsert,
-            ContextId::Global,
-        ];
+    if let Some(arm) = independent_popover_mask_arm(shell) {
+        return arm;
     }
     if shell.habit_editor {
         // The full habit editor's mask (#1780): the mounted variant's
@@ -1512,6 +1554,44 @@ mod tests {
             scope_stack(&i),
             vec![
                 ContextId::TimerSetter,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ]
+        );
+    }
+
+    #[test]
+    fn habit_pause_arms_its_masking_scope_head() {
+        let shell = KeymapShell {
+            habit_pause: true,
+            view: Some(ContextId::Today),
+            ..KeymapShell::default()
+        };
+        let no_flow = Flow::None;
+        let i = inputs(&shell, &no_flow, false, false);
+        assert_eq!(
+            scope_stack(&i),
+            vec![
+                ContextId::HabitPause,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ]
+        );
+    }
+
+    #[test]
+    fn habit_create_arms_its_masking_scope_head() {
+        let shell = KeymapShell {
+            habit_create: true,
+            view: Some(ContextId::Today),
+            ..KeymapShell::default()
+        };
+        let no_flow = Flow::None;
+        let i = inputs(&shell, &no_flow, false, false);
+        assert_eq!(
+            scope_stack(&i),
+            vec![
+                ContextId::HabitCreate,
                 ContextId::ViInsert,
                 ContextId::Global,
             ]

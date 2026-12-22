@@ -92,6 +92,26 @@ pub enum ContextId {
     /// and the head binds nothing — every stroke the panel's own
     /// arms/stops do not claim starves behind the mask.
     TimerSetter,
+    /// The habit pause editor (#2150, operator ruling 2026-12-21
+    /// option 1): a total mask like `HabitQuota` — the modal context
+    /// while the section-level inline editor holds. (The same-named
+    /// `ActionId::HabitPause` variant is a DIFFERENT enum — this is
+    /// the key-scope context, not the action.) The editor is
+    /// presentation state, so its dismissal stays the pre-resolver
+    /// doorway arm (`keyscope::habit_pause_dismisses`) and the head
+    /// binds nothing — every stroke the editor's own arms/stops do
+    /// not claim starves behind the mask.
+    HabitPause,
+    /// The habit create form (#2150, operator ruling 2026-12-21
+    /// option 1): a total mask like `HabitQuota` — the modal context
+    /// while the inline form holds. (The same-named
+    /// `ActionId::HabitCreate` variant is a DIFFERENT enum — this is
+    /// the key-scope context, not the action.) The form is
+    /// presentation state, so its dismissal stays the pre-resolver
+    /// doorway arm (`keyscope::habit_create_dismisses`) and the head
+    /// binds nothing — every stroke the form's own arms/stops do not
+    /// claim starves behind the mask.
+    HabitCreate,
     /// The full habit editor (#1780): a total mask like `HabitHistory` —
     /// the modal context while the habit variant mounts as the
     /// `TaskDetail` root (`subject_habit` holds); raw Escape / Emacs
@@ -173,6 +193,8 @@ impl ContextId {
             Self::HabitHistory => "habit-history",
             Self::HabitQuota => "habit-quota",
             Self::TimerSetter => "timer-setter",
+            Self::HabitPause => "habit-pause",
+            Self::HabitCreate => "habit-create",
             Self::HabitEditor => "habit-editor",
             Self::BoardColorPick => "board-color-pick",
             Self::UndoPicker => "undo-picker",

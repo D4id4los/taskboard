@@ -1463,7 +1463,12 @@ export component AppWindow inherits Window {
             anchor-height: HabitPauseFacts.anchor-height;
             viewport-width: root.width;
             viewport-floor: status.y;
-            walk-stops: 1;
+            // The editor's own declared extent (#2150, the panel-half
+            // conduit — the geometry binding's channel): the
+            // degenerate `walk-stops: 1` arm would re-pin the walk at
+            // row 0 (the #2074 bug class) — the panel owns the extent
+            // law.
+            walk-stops: HabitPauseFacts.walk-extent;
             dismissed => root.habits-pause-cancelled();
         }
         if (root.habits-quota-open): AnchoredOverlayHost {

@@ -95,6 +95,20 @@ pub struct KeymapShell {
     /// head masks every stroke the panel's own arms/stops do not claim
     /// while the popover holds.
     pub timer_setter: bool,
+    /// The habit pause editor is open (#2150, operator ruling
+    /// 2026-12-21 option 1): mirrors `window.get_habits_pause_open()`
+    /// (the self-healing pull, the quota mirror's twin) so the scope
+    /// stack flips to `[HabitPause, ViInsert, Global]` and the zero-row
+    /// head masks every stroke the editor's own arms/stops do not
+    /// claim while the editor holds.
+    pub habit_pause: bool,
+    /// The habit create form is open (#2150, operator ruling
+    /// 2026-12-21 option 1): mirrors `window.get_habits_create_open()`
+    /// (the self-healing pull, the quota mirror's twin) so the scope
+    /// stack flips to `[HabitCreate, ViInsert, Global]` and the
+    /// zero-row head masks every stroke the form's own arms/stops do
+    /// not claim while the form holds.
+    pub habit_create: bool,
     /// The full habit editor is mounted (#1780): mirrors
     /// `view == TaskDetail && subject_habit().is_some()` so the scope
     /// stack flips to `[HabitEditor, ViInsert, Global]` and the editor's

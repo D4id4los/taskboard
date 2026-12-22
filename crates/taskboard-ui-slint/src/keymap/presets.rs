@@ -134,6 +134,18 @@ impl Preset {
             // it; the panel's own keys ride the pre-resolver arms and
             // the focused stops' raw-key halves.
             ContextId::TimerSetter,
+            // The habit pause editor (#2150, operator ruling
+            // 2026-12-21 option 1): a total mask like `HabitQuota` —
+            // while the editor holds, no key reaches the view beneath
+            // it; the editor's own keys ride the pre-resolver arms and
+            // the focused stops' raw-key halves.
+            ContextId::HabitPause,
+            // The habit create form (#2150, operator ruling
+            // 2026-12-21 option 1): a total mask like `HabitQuota` —
+            // while the form holds, no key reaches the view beneath
+            // it; the form's own keys ride the pre-resolver arms and
+            // the focused stops' raw-key halves.
+            ContextId::HabitCreate,
             // The full habit editor (#1780): a total mask like
             // `HabitHistory` — while the variant mounts as the
             // TaskDetail root, the editor's own dismiss binding heads

@@ -730,6 +730,38 @@ impl Adapter {
     /// `keyscope`), each fires where its block fired — after the
     /// monopoly, before the resolver; each pin journey is the
     /// acceptance contract. `Some(consumed)` ends the intercept.
+    /// The masked popovers' walk arms (the quota #2102, the habit
+    /// pause editor and the habit create form #2150 — the fielded
+    /// popover type rule's walk members), extracted from
+    /// [`Self::special_scope_arms`] so the family appends HERE
+    /// without growing the arm ladder past the house's
+    /// function-length law. Each member's bare Tab pair IS its mask
+    /// walk — consumed ahead of the resolver (the mask head binds no
+    /// Tab, and the view chain's Tab would resolve a view verb over
+    /// the popover) and dispatched through the shared clamp+push
+    /// pair (`step_mask_walk`). Each member is an armed mask site
+    /// while it holds (its census row), so the clamp is always this
+    /// walk's shape; the panel's consumption edge grabs the mapped
+    /// stop (its own stop ladder) and the walk stays inside the
+    /// popover — the native traversal would move, then leak out of
+    /// the popover the moment a non-field stop flipped the mode (the
+    /// containment mechanism, #2150 option 1). The setter's arm
+    /// (#2090) keeps its own place in the ladder (its dismissal
+    /// neighbour's order).
+    fn popover_walk_arms(window: &AppWindow, stroke: crate::keymap::Stroke) -> bool {
+        for open in [
+            window.get_habits_quota_open(),
+            window.get_habits_pause_open(),
+            window.get_habits_create_open(),
+        ] {
+            if crate::keyscope::popover_walks(open, stroke) {
+                Self::step_mask_walk(window, stroke.shift);
+                return true;
+            }
+        }
+        false
+    }
+
     pub(in crate::adapter) fn special_scope_arms(
         &mut self,
         window: &AppWindow,
@@ -839,8 +871,9 @@ impl Adapter {
         // walk's shape; the panel's consumption edge grabs the mapped
         // stop (the four-stop ladder) and the walk stays inside the
         // popover.
-        if crate::keyscope::popover_walks(window.get_habits_quota_open(), stroke) {
-            Self::step_mask_walk(window, stroke.shift);
+        // The masked popovers' walk arms (the helper): while any of
+        // the family holds, its bare Tab pair IS its mask walk.
+        if Self::popover_walk_arms(window, stroke) {
             return Some(true);
         }
         // The due editor's Down arm (special case B, r2 D25, round-3
@@ -1849,6 +1882,37 @@ impl Adapter {
     /// phase, the walk's pickers) recognized as its parent site: the
     /// child's exit arms restore *into* the parent (the census's
     /// "the picker exits inward" letter).
+    /// The independent-popover family's census sites (the #1744
+    /// quota, the #2111 setter, the #2150 pause editor and create
+    /// form — the fielded-popover type rule's masked members),
+    /// extracted from [`Self::open_focus_site`] so the family
+    /// appends HERE without growing the site ladder past the house's
+    /// function-length law. Each site's open-record/close-restore
+    /// machinery is the generic census pass's (the quota's #2102
+    /// shape; the sites are not subject-affine — the habit rows are
+    /// not task anchors).
+    fn window_flag_site(window: &AppWindow) -> Option<FocusSeam> {
+        if window.get_habits_quota_open() {
+            return Some(FocusSeam::HabitQuota);
+        }
+        if window.get_timer_setter_open() {
+            return Some(FocusSeam::TimerSetter);
+        }
+        // The habit pause editor (#2150): the quota/setter twin
+        // census site — its four-stop walk ladder lives under the
+        // same open-record/close-restore machinery.
+        if window.get_habits_pause_open() {
+            return Some(FocusSeam::HabitPause);
+        }
+        // The habit create form (#2150): the same twin census site —
+        // its stop ladder (plus the joining board picker) walks under
+        // the same machinery.
+        if window.get_habits_create_open() {
+            return Some(FocusSeam::HabitCreate);
+        }
+        None
+    }
+
     pub(in crate::adapter) fn open_focus_site(&self, window: &AppWindow) -> Option<FocusSeam> {
         use crate::view_state::Flow;
         let chained = |pred: &dyn Fn(&Flow) -> bool| self.view_state.chain_has_flow(pred);
@@ -1944,11 +2008,11 @@ impl Adapter {
             }
             None => {}
         }
-        if window.get_habits_quota_open() {
-            return Some(FocusSeam::HabitQuota);
-        }
-        if window.get_timer_setter_open() {
-            return Some(FocusSeam::TimerSetter);
+        // The independent-popover family's census sites (the
+        // helper): the quota, the setter, the pause editor and the
+        // create form.
+        if let Some(site) = Self::window_flag_site(window) {
+            return Some(site);
         }
         if self.shell.menu.open {
             return Some(FocusSeam::ActionMenu);
@@ -1959,10 +2023,13 @@ impl Adapter {
     /// Whether the control walk clamps (US-2/W-2, D-W2): the masked
     /// host set is the census's modal hosts — the palette, capture,
     /// timer setter, the habit quota popover (#2102: the setter's
-    /// twin — its four-stop ladder walks under the same clamp), focus
-    /// overlay, track entries, due editor, scheduled editor (#1829:
-    /// the due editor's twin field walks the same unit), recur
-    /// editor, labels overlay, and the board colour strip (#1446: the
+    /// twin — its four-stop ladder walks under the same clamp), the
+    /// habit pause editor and the habit create form (#2150: the
+    /// quota's twins — their stop ladders walk under the same clamp),
+    /// focus overlay, track entries, due editor, scheduled editor
+    /// (#1829: the due editor's twin field walks the same unit),
+    /// recur editor, labels overlay, and the board colour strip
+    /// (#1446: the
     /// #1745 mask context's surface — the walk's masked landing is
     /// the only path to its entry field, which is not a native tab
     /// stop, the #1203 grammar). The action menu and the review walk
@@ -1976,6 +2043,8 @@ impl Adapter {
                     | FocusSeam::Capture
                     | FocusSeam::TimerSetter
                     | FocusSeam::HabitQuota
+                    | FocusSeam::HabitPause
+                    | FocusSeam::HabitCreate
                     | FocusSeam::FocusOverlay
                     | FocusSeam::TrackEntries
                     | FocusSeam::DueEditor
@@ -2326,6 +2395,16 @@ impl Adapter {
         // explicit drop in `disarm_timer_setter`; the next chain build
         // after any close path reads the dropped flag here.
         self.shell.timer_setter = window.get_timer_setter_open();
+        // The habit pause editor's mirror (#2150, operator ruling
+        // 2026-12-21 option 1): the same self-healing pull — no
+        // explicit drop in `disarm_habit_pause`; the next chain build
+        // after any close path reads the dropped flag here.
+        self.shell.habit_pause = window.get_habits_pause_open();
+        // The habit create form's mirror (#2150, operator ruling
+        // 2026-12-21 option 1): the same self-healing pull — no
+        // explicit drop in `disarm_habit_create`; the next chain build
+        // after any close path reads the dropped flag here.
+        self.shell.habit_create = window.get_habits_create_open();
         // The full habit editor's mirror (#1780): the `habit_history`
         // mirror's exact twin — the variant is mounted exactly while
         // the TaskDetail root seats a habit subject.

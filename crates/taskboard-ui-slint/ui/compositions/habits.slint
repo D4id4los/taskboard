@@ -289,6 +289,64 @@ export component HabitsSection inherits Rectangle {
         // commits as the default 1 — the placeholder states it.
         if (!root.collapsed && root.editing-enabled && root.create-open): VerticalLayout {
             spacing: Theme.space-1;
+            // The walk clamp's panel half (#2150, the
+            // HabitQuotaEditor idiom — #854's letter): the panel OWNS
+            // the extent law. Order (the stop ladder): 0 the title
+            // field, 1 the quota field, 2 the target segments, 3 the
+            // Create button, 4 the Cancel button, plus the board
+            // picker's field stop joining while it is mounted (the
+            // extent is the mounted-stop expression — the quota's
+            // `changed watch-extent` spelling re-arms it). The form
+            // opens ON stop 0: the init arms extent/cursor 0 AND
+            // grabs the title field (law 4's cursor-0 arming — also
+            // the r7 create UX plan's own recorded open posture
+            // "armed, title field focused", which the code's
+            // `autofocus: false` never delivered). There is no
+            // overlay host — the extent law rides the panel half
+            // directly.
+            out property <int> watch-extent: root.create-board-picker-mounted ? 6 : 5;
+            changed watch-extent => {
+                MaskWalkFacts.extent = self.watch-extent;
+            }
+            // The consumption edge (the labels idiom's shape): the
+            // adapter's clamped stop arrives through the `mask-focus`
+            // seam and maps to the stop's own grab. (The board
+            // picker's stop-5 arm lives inside its own conditional
+            // mount — the picker's elements are out of this block's
+            // scope while it is not the mounted branch.)
+            property <int> watch-mask-nonce: MaskWalkFacts.nonce;
+            changed watch-mask-nonce => {
+                if (MaskWalkFacts.armed) {
+                    if (MaskWalkFacts.focus-index == 0) {
+                        title-field.grab-focus();
+                    } else if (MaskWalkFacts.focus-index == 1) {
+                        quota-field.grab-focus();
+                    } else if (MaskWalkFacts.focus-index == 2) {
+                        create-target.request-focus-at(0);
+                    } else if (MaskWalkFacts.focus-index == 3) {
+                        create-commit.grab();
+                    } else if (MaskWalkFacts.focus-index == 4) {
+                        create-cancel.grab();
+                    }
+                }
+            }
+            // The mount grab: the form opens ON stop 0 (law 4's
+            // cursor-0 arming, #2102). The conditional mount is born
+            // at its final height in one layout pass (the quota
+            // editor's measured note), so the plain init grab takes.
+            init => {
+                MaskWalkFacts.extent = self.watch-extent;
+                MaskWalkFacts.cursor = 0;
+                title-field.grab-focus();
+            }
+            // The cursor push for the stop without its own `focused`
+            // property (the setter's property-watch spelling): the
+            // segment group publishes its focused slot. (The board
+            // picker's push lives inside its own conditional mount.)
+            property <int> watch-target-slot: create-target.focused-slot;
+            changed watch-target-slot => {
+                if (self.watch-target-slot >= 0) { MaskWalkFacts.cursor = 2; }
+            }
             HorizontalLayout {
                 spacing: Theme.space-2;
                 title-field := TextField {
@@ -296,6 +354,12 @@ export component HabitsSection inherits Rectangle {
                     placeholder: "Habit title";
                     label: "Habit title";
                     autofocus: false;
+                    // The cursor push (the quota idiom's in-element
+                    // spelling): every stop publishes the cursor its
+                    // own focus gain means.
+                    changed focused => {
+                        if (self.focused) { MaskWalkFacts.cursor = 0; }
+                    }
                     accepted(text) => {
                         if (root.create-confirmed(text, quota-field.text, root.target-index)) {
                             self.text = "";
@@ -314,6 +378,9 @@ export component HabitsSection inherits Rectangle {
                     label: "Quota (completions per period)";
                     validity: root.quota-validity;
                     autofocus: false;
+                    changed focused => {
+                        if (self.focused) { MaskWalkFacts.cursor = 1; }
+                    }
                     edited(text) => { root.create-quota-edited(text); }
                     accepted(text) => {
                         if (root.create-confirmed(title-field.text, text, root.target-index)) {
@@ -323,13 +390,13 @@ export component HabitsSection inherits Rectangle {
                         }
                     }
                 }
-                SegmentedControl {
+                create-target := SegmentedControl {
                     options: ["Per day", "Per week", "Per month"];
                     selected-index: root.target-index;
                     group-label: "Target";
                     picked(index) => { root.target-index = index; }
                 }
-                IconButton {
+                create-commit := IconButton {
                     icon: IconKind.check;
                     tone: Tone.success;
                     label: "Create habit";
@@ -340,8 +407,11 @@ export component HabitsSection inherits Rectangle {
                             root.target-index = 0;
                         }
                     }
+                    changed focused => {
+                        if (self.focused) { MaskWalkFacts.cursor = 3; }
+                    }
                 }
-                IconButton {
+                create-cancel := IconButton {
                     icon: IconKind.remove;
                     tone: Tone.neutral;
                     label: "Cancel create";
@@ -351,17 +421,34 @@ export component HabitsSection inherits Rectangle {
                         root.target-index = 0;
                         root.create-cancelled();
                     }
+                    changed focused => {
+                        if (self.focused) { MaskWalkFacts.cursor = 4; }
+                    }
                 }
             }
             if (root.create-board-picker-mounted): HorizontalLayout {
                 spacing: Theme.space-2;
+                // The board picker's stop-5 half (#2150): the
+                // consumption arm and the cursor push live inside the
+                // picker's own conditional mount (the outer block
+                // cannot name the mounted branch's elements).
+                property <int> watch-mask-nonce: MaskWalkFacts.nonce;
+                changed watch-mask-nonce => {
+                    if (MaskWalkFacts.armed && MaskWalkFacts.focus-index == 5) {
+                        create-board-picker.grab-field();
+                    }
+                }
+                property <bool> watch-picker-focused: create-board-picker.field-focused;
+                changed watch-picker-focused => {
+                    if (self.watch-picker-focused) { MaskWalkFacts.cursor = 5; }
+                }
                 RoleText {
                     role: Typography.caption;
                     text-color: Theme.text-secondary;
                     text: "Board";
                     vertical-alignment: center;
                 }
-                Dropdown {
+                create-board-picker := Dropdown {
                     horizontal-stretch: 1;
                     rows: root.create-board-rows;
                     selected-index: root.create-board-index;
@@ -386,6 +473,46 @@ export component HabitsSection inherits Rectangle {
         // structurally inert at the arm).
         if (!root.collapsed && root.editing-enabled && root.pause-open): VerticalLayout {
             spacing: Theme.space-1;
+            // The walk clamp's panel half (#2150, the
+            // HabitQuotaEditor idiom — #854's letter): the panel OWNS
+            // the extent law — its ordered stop list is the walk's
+            // extent. Order (the stop ladder): 0 the Starts field, 1
+            // the Through field (the ruled autofocus IS the mount
+            // posture — its focus gain pushes cursor 1; NO init
+            // grab), 2 the commit button, 3 the cancel button. The
+            // host's `walk-stops` binds this extent through the
+            // `HabitPauseFacts` conduit (the geometry publish's own
+            // facts channel — the #2074 lesson: the degenerate host
+            // arm must never win the init race), so a new stop cannot
+            // drift from the host's clamp.
+            out property <int> watch-extent: 4;
+            changed watch-extent => {
+                MaskWalkFacts.extent = self.watch-extent;
+                HabitPauseFacts.walk-extent = self.watch-extent;
+            }
+            init => {
+                MaskWalkFacts.extent = self.watch-extent;
+                HabitPauseFacts.walk-extent = self.watch-extent;
+            }
+
+            // The consumption edge (the labels idiom's shape): the
+            // adapter's clamped stop arrives through the `mask-focus`
+            // seam and maps to the stop's own grab — never a blanket
+            // panel-scope re-grab.
+            property <int> watch-mask-nonce: MaskWalkFacts.nonce;
+            changed watch-mask-nonce => {
+                if (MaskWalkFacts.armed) {
+                    if (MaskWalkFacts.focus-index == 0) {
+                        pause-start-field.grab-focus();
+                    } else if (MaskWalkFacts.focus-index == 1) {
+                        pause-field.grab-focus();
+                    } else if (MaskWalkFacts.focus-index == 2) {
+                        pause-commit.grab();
+                    } else if (MaskWalkFacts.focus-index == 3) {
+                        pause-cancel.grab();
+                    }
+                }
+            }
             // The rect publish (D3a W-7, #1208): the window-level
             // light-dismiss strips read this editor's realized
             // geometry from HabitPauseFacts — outside pointers
@@ -439,6 +566,12 @@ export component HabitsSection inherits Rectangle {
                     initial-text: root.pause-start-text;
                     accepted(text) => { root.pause-start-edited(text); }
                     edited(text) => { root.pause-start-edited(text); }
+                    // The cursor push (the quota idiom's in-element
+                    // spelling): every stop publishes the cursor its
+                    // own focus gain means.
+                    changed focused => {
+                        if (self.focused) { MaskWalkFacts.cursor = 0; }
+                    }
                 }
                 RoleText {
                     role: Typography.caption;
@@ -459,18 +592,29 @@ export component HabitsSection inherits Rectangle {
                     help: "The inclusive pause-through date; covered windows are neither counted nor missed.";
                     initial-text: root.pause-through-text;
                     accepted(text) => { root.pause-until-picked(text); }
+                    // The cursor push: stop 1 — the ruled mount
+                    // posture's own focus gain publishes it.
+                    changed focused => {
+                        if (self.focused) { MaskWalkFacts.cursor = 1; }
+                    }
                 }
-                IconButton {
+                pause-commit := IconButton {
                     icon: IconKind.check;
                     tone: Tone.success;
                     label: "Pause through the typed date";
                     clicked => root.pause-until-picked(pause-field.text);
+                    changed focused => {
+                        if (self.focused) { MaskWalkFacts.cursor = 2; }
+                    }
                 }
-                IconButton {
+                pause-cancel := IconButton {
                     icon: IconKind.remove;
                     tone: Tone.neutral;
                     label: "Cancel pause";
                     clicked => root.pause-cancelled();
+                    changed focused => {
+                        if (self.focused) { MaskWalkFacts.cursor = 3; }
+                    }
                 }
             }
         }

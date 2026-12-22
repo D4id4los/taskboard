@@ -292,6 +292,14 @@ pub(crate) enum FocusSeam {
     /// row; the popover is not subject-affine — the habit rows are
     /// not task anchors).
     HabitQuota,
+    /// The habit pause editor (#2150): the quota's twin census site —
+    /// its four-stop walk ladder lives under the same machinery (not
+    /// subject-affine — the habit rows are not task anchors).
+    HabitPause,
+    /// The habit create form (#2150): the quota's twin census site —
+    /// its stop ladder (plus the joining board picker) lives under
+    /// the same machinery (not subject-affine).
+    HabitCreate,
 }
 
 impl FocusSeam {
@@ -319,6 +327,8 @@ impl FocusSeam {
             Self::PlanPlace => 17,
             Self::ScheduledEditor => 18,
             Self::HabitQuota => 19,
+            Self::HabitPause => 20,
+            Self::HabitCreate => 21,
         }
     }
 
@@ -1764,6 +1774,12 @@ impl crate::UiHandle {
                 // non-routable mask context — the panel is presentation
                 // state; no view derive rides it.
                 | ContextId::TimerSetter
+                // The habit pause editor's and the habit create form's
+                // masks (#2150, the quota's twins): non-routable mask
+                // contexts — the editors are presentation state; no
+                // view derive rides them.
+                | ContextId::HabitPause
+                | ContextId::HabitCreate
                 | ContextId::HabitEditor
                 | ContextId::BoardColorPick
                 | ContextId::UndoPicker
