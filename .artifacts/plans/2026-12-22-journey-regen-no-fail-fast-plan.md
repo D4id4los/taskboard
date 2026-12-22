@@ -155,9 +155,11 @@ each spelled command must carry its complete, working form (the
   assert message literal + doc comments: no behaviour, no coverage
   delta. No existing test is weakened or removed.
 - The mechanical verification the shape admits (§6): R1 proves the
-  pinned runner accepts `--no-fail-fast`; R2 proves the documented
-  whole-corpus command composes and builds with `--no-run` (zero
-  tests executed, zero env var, zero corpus touch). The protocol's
+  pinned runner accepts `--no-fail-fast`; R2 proves the flag composes
+  on a real zero-test run (`--no-tests pass` behind a no-match
+  filter — the planned `--no-run` pairing is rejected at parse level
+  on cargo-nextest 0.9.148, #2183; zero env var, zero corpus touch).
+  The protocol's
   end-to-end proof is the next encoder churn: the corpus re-encode
   test's red then forces the whole-corpus regen, and the docs either
   work or don't — recorded then, not simulated now.
@@ -351,15 +353,22 @@ Expected: a help line (or lines) naming `--no-fail-fast` (record them
 verbatim in the stage-2 report); exit=0. A missing flag = STOP and
 report (the plan's premise would be false on the pinned runner).
 
-**R2 — the documented whole-corpus command composes (no tests executed, no env var, corpus untouched):**
+**R2 — `--no-fail-fast` composes on the pinned runner (no tests executed, no env var, corpus untouched):**
 
 ```sh
-scripts/memory-gate.sh cargo nextest run -p taskboard-ui-slint --test journey_suites --no-fail-fast --no-run
+scripts/memory-gate.sh cargo nextest run -p taskboard-domain --lib --no-fail-fast zzz_no_such_test_filter_matches_nothing --no-tests pass
 echo exit=$?
 ```
 
-Expected: the binary compiles (warm dir: seconds-to-minutes), nextest
-accepts the flag combination, zero tests run, exit=0.
+Expected: the lib builds (warm dir: seconds-to-minutes), nextest
+accepts `--no-fail-fast`, the no-match filter runs zero tests
+(`0 tests run: 0 passed, … skipped`), exit=0. Measured correction
+(#2183): the originally planned `--no-fail-fast --no-run` pairing is
+rejected at parse level on cargo-nextest 0.9.148 (`error: the
+argument '--no-fail-fast' cannot be used with '--no-run'`, exit 2, no
+build) — a compose-check with the flag must reach a real zero-test
+run instead; the cheap `taskboard-domain` lib stands in for the
+journey binary.
 
 **R3 — fmt + clippy (ride the pre-commit hook; run the check spelling first to settle the Edit-2 rewrap):**
 
