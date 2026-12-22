@@ -278,6 +278,20 @@ jobs:
         # here (#1675).
         run: bash tests/scripts/memory-gate-test.sh
 
+      - name: Quality-Gates Arrival-Order Fixture Test
+        # Pins scripts/run-quality-gates.sh's #2230 arrival-order
+        # handout: the oldest waiter wins every handoff round, stale
+        # tickets (dead pid, recycled pid with mismatched startticks,
+        # foreign boot_id, malformed content) are skipped and
+        # collected, the bounded give-up removes the waiter's own
+        # ticket, an uncontended run leaves none, --status and the
+        # below-floor refusal never mint, and a broken ticket layer
+        # degrades to plain polling (fail-open) — bash against a
+        # throwaway fixture repo's own lock, never the live
+        # .git/quality-gates.lock; every tests/scripts/*-test.sh must
+        # run here (#1675).
+        run: bash tests/scripts/run-quality-gates-arrival-order-test.sh
+
   msrv:
     name: MSRV Check
     runs-on: ubuntu-latest

@@ -65,6 +65,21 @@
 # command paths call scripts/target-dir-for-branch.sh --auto and export the
 # returned /var/tmp/taskboard-target/<branch-slug> dir. Explicit
 # CARGO_TARGET_DIR is honored untouched.
+#
+# Arrival-order handout (#2230): the waiting paths (the full-suite
+# form and the arbitrary-command form — never --status, never the
+# pre-flight refusal) mint numbered tickets in
+# <git-common-dir>/quality-gates-tickets/ (the lock file's own
+# filesystem, never /tmp); only the lowest live ticket competes for
+# the flock each round, so the kernel's arbitrary handout among many
+# parked waiters cannot reorder arrivals. Stale tickets (dead pid,
+# recycled pid with mismatched startticks, foreign boot_id, malformed
+# content) are skipped and collected; any ticket-layer failure
+# degrades to plain flock polling with one WARNING (fail-open — the
+# flock stays the only exclusion mechanism). Same ticket protocol as
+# scripts/memory-gate.sh (#2210), duplicated with this cross-
+# reference: shell, no shared config. Bounded wait, messages, exit
+# codes, and #1110 liveness are unchanged.
 set -euo pipefail
 
 usage() {
@@ -210,6 +225,102 @@ holder_field() { # holder_field <key> — one field from the holder record
     | head -n 1 | sed "s/.*${1}=//"
 }
 
+# ---- #2230 arrival-order tickets -------------------------------------
+# A ticket dir on a different filesystem than the lock would fork the
+# waiters' view of arrival order, so the dir lives in the same shared
+# git dir as the lock file (never /tmp: tmpfs is per-boot and shared).
+# Same protocol as scripts/memory-gate.sh's #2210 block (duplicated
+# with a cross-reference there): shell, no shared config.
+TICKET_DIR=""
+
+ticket_dir_init() { # rc 0 = usable, rc 1 = tickets unavailable (D6)
+  TICKET_DIR="${lock_file%/quality-gates.lock}/quality-gates-tickets"
+  mkdir -p -- "$TICKET_DIR" 2>/dev/null || return 1
+  [[ -d $TICKET_DIR && -w $TICKET_DIR ]] || return 1
+}
+
+current_boot_id() {
+  local b=""
+  b=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) || return 1
+  [[ -n $b ]] || return 1
+  printf '%s\n' "$b"
+}
+
+proc_startticks() { # proc_startticks <pid> -> /proc stat field 22 | rc 1
+  local pid=$1 stat rest
+  local -a f=()
+  [[ -r /proc/$pid/stat ]] || return 1
+  IFS= read -r stat <"/proc/$pid/stat" 2>/dev/null || return 1
+  rest=${stat##*) } # after comm: field 3 = index 0, so field 22 = 19
+  read -ra f <<<"$rest" || return 1
+  (( ${#f[@]} >= 20 )) || return 1
+  printf '%s\n' "${f[19]}"
+}
+
+ticket_mint() { # prints the ticket name | rc 1 (fail open, D6)
+  local boot mysticks attempts=0 max n name path
+  boot=$(current_boot_id) || return 1
+  mysticks=$(proc_startticks "$$") || return 1
+  while (( attempts < 50 )); do
+    max=0
+    for path in "$TICKET_DIR"/t*; do
+      [[ -e $path ]] || continue
+      n=0
+      if [[ ${path##*/t} =~ ^[0-9]{1,10}$ ]]; then
+        n=$(( 10#${path##*/t} )) # only gate-shaped names count; <=9999999999
+      fi
+      (( n > max )) && max=$n
+    done
+    name=$(printf 't%010d' "$((max + 1))")
+    path="$TICKET_DIR/$name"
+    # noclobber redirect = atomic O_EXCL create; a concurrent minter's
+    # existing file makes this fail, and the re-scan orders us after it
+    if ( set -o noclobber; printf 'pid=%s startticks=%s boot=%s minted=%s\n' \
+         "$$" "$mysticks" "$boot" "$(date -Is)" >"$path" ) 2>/dev/null; then
+      printf '%s\n' "$name"
+      return 0
+    fi
+    attempts=$((attempts + 1))
+  done
+  return 1
+}
+
+ticket_field() { # ticket_field <key> <path> — same idiom as holder_field
+  grep -oE "(^|[[:space:]])${1}=[^[:space:]]*" "$2" 2>/dev/null \
+    | head -n 1 | sed "s/.*${1}=//"
+}
+
+ticket_is_live() { # rc 0 live | 1 stale (skip + GC safe) | 2 unknown (order-conservative, never GC)
+  local path=$1 pid sticks boot cur
+  [[ -f $path ]] || return 1
+  pid=$(ticket_field pid "$path")
+  sticks=$(ticket_field startticks "$path")
+  boot=$(ticket_field boot "$path")
+  [[ -n $pid && -n $sticks && -n $boot ]] || return 1
+  cur=$(current_boot_id) || return 2 # cannot classify: possibly-live
+  [[ $boot == "$cur" ]] || return 1  # minted on a boot that is gone
+  cur=$(proc_startticks "$pid") || return 1 # pid gone (house `gone`)
+  [[ $sticks == "$cur" ]] || return 1 # pid recycled: not our owner
+  return 0
+}
+
+first_live_ticket() { # prints lowest live-or-unknown ticket | rc 1 none; GCs stale
+  local path name found=""
+  for path in "$TICKET_DIR"/t*; do
+    [[ -e $path ]] || continue
+    name=${path##*/}
+    if ticket_is_live "$path"; then
+      [[ -n $found ]] || found=$name
+    elif (( $? == 1 )); then
+      rm -f -- "$path" 2>/dev/null || true
+    else
+      [[ -n $found ]] || found=$name # unknown: order-conservative, never GC
+    fi
+  done
+  [[ -n $found ]] || return 1
+  printf '%s\n' "$found"
+}
+
 # Liveness tick (#1110): sample the holder record, keep the previous
 # CPU sample across calls, count consecutive zero-delta polls. Sets
 # globals: holder_class, holder_pid_now, hung_polls. Detection-only —
@@ -275,7 +386,47 @@ probe_lane_watch_liveness
 exec 9>>"$lock_file" # creates if missing; this fd carries the lock
 start_ts="$(date +%s)"
 prev_cpu=""
-while ! flock -w "$poll" 9; do
+my_ticket=""
+if ticket_dir_init; then
+  if ! my_ticket=$(ticket_mint); then
+    my_ticket=""
+    echo "run-quality-gates: WARNING: could not mint an arrival-order ticket — continuing with plain flock polling (exclusivity unaffected)" >&2
+  fi
+else
+  echo "run-quality-gates: WARNING: arrival-order ticket dir unavailable (${lock_file%/quality-gates.lock}/quality-gates-tickets) — continuing with plain flock polling (exclusivity unaffected)" >&2
+fi
+if [[ -n $my_ticket ]]; then
+  trap 'rm -f -- "${TICKET_DIR:?}/$my_ticket" 2>/dev/null || true' EXIT
+fi
+while :; do
+  # #2230: only the lowest live ticket competes for the flock — with a
+  # singleton competition set the kernel's arbitrary handout among many
+  # parked waiters cannot reorder arrivals. No tickets (fail-open) ⇒
+  # compete unconditionally, byte-identical to the pre-#2230 loop.
+  if [[ -n $my_ticket ]]; then
+    first_ticket=$(first_live_ticket) || first_ticket=""
+    if [[ -n $first_ticket && $first_ticket != "$my_ticket" ]]; then
+      sleep "$poll"
+      now="$(date +%s)"
+      if (( timeout > 0 )) && (( now - start_ts >= timeout )); then
+        echo "run-quality-gates: gave up after ${timeout}s — ${lock_file} still held by: $(holder_info)" >&2
+        exit 1
+      fi
+      liveness_tick
+      # (#1110) 3 consecutive zero-CPU-delta polls (~90s at the default
+      # 30s poll) surface the holder as likely-hung; report-only — wait
+      # duration, timeout and exit codes unchanged.
+      if (( hung_polls >= 3 )); then
+        hung_note
+      else
+        echo "run-quality-gates: waiting for the gates lock, held by: $(holder_info)" >&2
+      fi
+      continue
+    fi
+  fi
+  if flock -w "$poll" 9; then
+    break
+  fi
   now="$(date +%s)"
   if (( timeout > 0 )) && (( now - start_ts >= timeout )); then
     echo "run-quality-gates: gave up after ${timeout}s — ${lock_file} still held by: $(holder_info)" >&2
@@ -291,6 +442,11 @@ while ! flock -w "$poll" 9; do
     echo "run-quality-gates: waiting for the gates lock, held by: $(holder_info)" >&2
   fi
 done
+if [[ -n $my_ticket ]]; then
+  rm -f -- "$TICKET_DIR/$my_ticket" 2>/dev/null || true
+  my_ticket=""
+  trap - EXIT
+fi
 
 waited="$(($(date +%s) - start_ts))"
 branch="$(git branch --show-current 2>/dev/null || echo unknown)"
