@@ -1971,12 +1971,16 @@ fn us12_s2_day_grammars_titled_and_distinguished() {
 }
 
 /// US-12/S1's visible-label grammar on the US-12/S2 mask slots
-/// (#2146, the #1430 residue): every scheduled-days checkbox renders
-/// its visible weekday label beside its box — a non-button static
-/// text on the mask's row (y-window against the "Add <day>"
-/// checkbox, x to its right, real width) — while the box's
-/// accessible name stays the add/remove verb pair (the display-only
-/// law; `us93_s5`). The label text is the address, never an oracle.
+/// (#2146, the #1430 residue; the per-slot interval binding, #2178):
+/// every scheduled-days checkbox renders its visible weekday label
+/// inside its own slot interval — a non-button static text on the
+/// mask's row (y-window against the "Add <day>" checkbox, x to its
+/// right, x left of the next slot's box, real width) — and EXACTLY
+/// ONE label satisfies the interval, so a single interior slot's
+/// label displaced out of its interval is caught on its own slot
+/// instead of being masked by a later label. The box's accessible
+/// name stays the add/remove verb pair (the display-only law;
+/// `us93_s5`). The label text is the address, never an oracle.
 #[test]
 fn us12_s2b_scheduled_days_carry_visible_labels() {
     weekly_editor_journey(move |harness| {
@@ -1989,20 +1993,38 @@ fn us12_s2b_scheduled_days_carry_visible_labels() {
             labels.len() >= 7,
             "every scheduled-days slot renders a visible label element"
         );
-        // The per-day leg: beside the box, on the mask's row.
-        for name in days {
+        // The per-day leg: each box binds its own visible label by
+        // slot interval (#2178) — same row as the box, x strictly
+        // right of it, x strictly left of the next box's pad (the
+        // last slot's interval runs open-ended), real width — and
+        // EXACTLY ONE label element satisfies the interval, so a lone
+        // interior slot's label displaced out of it (left of its box,
+        // past the next box's pad, or off the row) empties that
+        // slot's own count instead of being masked by a later label.
+        for (slot, name) in days.iter().enumerate() {
             let mask_box = harness
                 .driver
                 .find_by_label(&format!("Add {name}"))
                 .unwrap_or_else(|| panic!("the mask's {name} checkbox is present"));
-            let beside = labels.iter().any(|label| {
+            let next_x = days.get(slot + 1).and_then(|next| {
+                harness
+                    .driver
+                    .find_by_label(&format!("Add {next}"))
+                    .map(|next_box| next_box.absolute_position().x)
+            });
+            let mut own_label = labels.iter().filter(|label| {
                 (label.absolute_position().y - mask_box.absolute_position().y).abs() < 2.0
                     && label.absolute_position().x > mask_box.absolute_position().x
+                    && next_x.is_none_or(|next| label.absolute_position().x < next)
                     && label.size().width > 0.0
             });
             assert!(
-                beside,
+                own_label.next().is_some(),
                 "the {name} mask slot carries its visible day label beside its box"
+            );
+            assert!(
+                own_label.next().is_none(),
+                "the {name} mask slot's interval binds exactly one visible day label"
             );
         }
     });
