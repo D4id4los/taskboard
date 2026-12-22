@@ -933,6 +933,28 @@ stderr, default output unchanged when unset) exists for this
 harness; it is a log-format switch, unrelated to the CLI =--json=
 payload flag.
 
+* 15. Shell Script Linting
+
+Every =scripts/*.sh=, =tests/scripts/*.sh=, and =.githooks/*= file is
+shellcheck-clean by policy (#907): deliberate idioms carry inline
+=shellcheck disable= waivers with recorded rationale. CI's =Shellcheck
+(scripts + git hooks)= step is the authoritative run (#1676); the
+dev-side pre-commit run is best-effort (skipped when no =shellcheck=
+binary is on PATH). Since #2240 the step pins ONE ShellCheck version on
+both sides (decision 18): CI installs =shellcheck-py==0.11.0.1= through
+pipx (preinstalled on the runner image; uv is not), and the documented
+local stand-in pins the same wheel through uvx:
+
+#+begin_src sh
+uvx --from 'shellcheck-py==0.11.0.1' shellcheck -x scripts/*.sh tests/scripts/*.sh .githooks/*
+#+end_src
+
+Info-level findings fail CI (the step has no severity filter — the PR
+#2236 SC2030/SC2031 round), so a script change is proven against the
+pinned version before the push, never against whatever a dev box
+happens to have. CI's version-assert line fails loudly if the runner's
+PATH ever stops preferring =~/.local/bin=.
+
 * Instrumentation tiers for UI behavior (cross-reference)
 
 The strategies above govern test *semantics*. Where a UI behavior can
