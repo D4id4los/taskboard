@@ -71,7 +71,7 @@ BRANCH="chore/release-v$NEW"
 
 # After the fetch above a remote tag is also a local ref; check the
 # remote first so the refusal names the right place.
-if git ls-remote --tags origin "refs/tags/$TAG" | grep -q .; then
+if [[ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]]; then
     echo "error: tag $TAG already exists on origin." >&2
     exit 1
 fi
@@ -83,7 +83,7 @@ if git rev-parse -q --verify "refs/heads/$BRANCH" >/dev/null; then
     echo "error: branch $BRANCH already exists locally." >&2
     exit 1
 fi
-if git ls-remote --heads origin "$BRANCH" | grep -q .; then
+if [[ -n "$(git ls-remote --heads origin "$BRANCH")" ]]; then
     echo "error: branch $BRANCH already exists on origin." >&2
     exit 1
 fi

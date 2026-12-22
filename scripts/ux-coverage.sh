@@ -611,7 +611,7 @@ self_test() {
   local repo7="$tmp/repo7"
   mkdir -p "$repo7/scripts/fixtures" "$repo7/tests"
   cp "${BASH_SOURCE[0]}" "$repo7/scripts/"
-  cp -r "$fx" "$repo7/scripts/fixtures/"
+  cp -R "$fx" "$repo7/scripts/fixtures/"
   printf '// StateCommand variants probe (#967): this token lives only\n// inside the fixture tree, which is never evidence.\n' \
     >>"$repo7/scripts/fixtures/ux-coverage-fixture/tree/messages.rs"
   cp "$fx/tree/tests/"*.rs "$repo7/tests/"
@@ -678,7 +678,7 @@ self_test() {
   local repo11="$tmp/repo11"
   mkdir -p "$repo11/scripts/fixtures" "$repo11/tests"
   cp "${BASH_SOURCE[0]}" "$repo11/scripts/"
-  cp -r "$fx" "$repo11/scripts/fixtures/"
+  cp -R "$fx" "$repo11/scripts/fixtures/"
   printf '#[test]\nfn us1_s2_toast_shown() {}\n\n#[test]\nfn us2_s1_badge_renders() {}\n' \
     >"$repo11/tests/fixture_journeys.rs"
   bash "$repo11/scripts/ux-coverage.sh" "$fx/plan-targetpin.md" --gate --root "$repo11" \
@@ -703,7 +703,7 @@ self_test() {
   local repo13="$tmp/repo13"
   mkdir -p "$repo13/scripts/fixtures" "$repo13/tests"
   cp "${BASH_SOURCE[0]}" "$repo13/scripts/"
-  cp -r "$fx" "$repo13/scripts/fixtures/"
+  cp -R "$fx" "$repo13/scripts/fixtures/"
   printf '// StateCommand variants probe (#967/#1073): this token lives only\n// inside the fixture tree, which is never evidence.\n' \
     >>"$repo13/scripts/fixtures/ux-coverage-fixture/tree/messages.rs"
   cp "$fx/tree/tests/"*.rs "$repo13/tests/"
@@ -761,7 +761,7 @@ self_test() {
   local repo16="$tmp/repo16"
   mkdir -p "$repo16/scripts/fixtures" "$repo16/tests"
   cp "${BASH_SOURCE[0]}" "$repo16/scripts/"
-  cp -r "$fx" "$repo16/scripts/fixtures/"
+  cp -R "$fx" "$repo16/scripts/fixtures/"
   printf '// StateCommand variants probe (#967/#1186): this token lives only\n// inside the fixture tree, which is never evidence.\n' \
     >>"$repo16/scripts/fixtures/ux-coverage-fixture/tree/messages.rs"
   cp "$fx/tree/tests/"*.rs "$repo16/tests/"
@@ -975,9 +975,9 @@ self_test() {
   local repo28="$tmp/repo28" wt28="$tmp/wt28"
   mkdir -p "$repo28/scripts/fixtures" "$repo28/tests"
   cp "${BASH_SOURCE[0]}" "$repo28/scripts/"
-  cp -r "$fx" "$repo28/scripts/fixtures/"
+  cp -R "$fx" "$repo28/scripts/fixtures/"
   git init -q "$repo28"
-  cp -r "$fx/tree" "$wt28"
+  cp -R "$fx/tree" "$wt28"
   git init -q "$wt28"
   (cd "$wt28" && bash "$repo28/scripts/ux-coverage.sh" "$fx/plan-targetpin.md" --gate) \
     >"$tmp/wtroot.out" 2>&1 && code=0 || code=$?
