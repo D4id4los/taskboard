@@ -2451,11 +2451,25 @@ const KNOWN_SECTIONS: [&str; 13] = [
 /// vouches for every leaf under it (including a required-fields
 /// struct's siblings — `kiosk.rotation` needs both its keys, so a
 /// lone-leaf fragment would fail its own decode). An error verdict
-/// rejects the section's leaves wholesale, which is unobservable:
+/// rejects the section's leaves wholesale, and is mostly unobservable:
 /// figment extracts the whole config from the merged chain, so a
 /// section fragment that cannot decode breaks the boot itself (typed
 /// [`ConfigError::Decode`] at load) — no badge or refusal is ever
 /// consulted on it.
+///
+/// The one observable corner, accepted by ruling (2026-12-22,
+/// decision 13 on #2221 — documented here, not closed): the probe
+/// reads the env layer over the defaults alone and never consults the
+/// config file, which keeps this producer infallible. A lone-leaf pin
+/// over a subtree the defaults omit and whose keys are all required
+/// (`kiosk.rotation`, `ui.window_geometry`, `ui.alarm_window_placement`)
+/// therefore fails here even when the config file supplies the
+/// sibling keys and the boot succeeds. The pin is real — it shadows
+/// the file's value of that leaf at every boot, the device-local
+/// geometry the app itself persists included (`ui_requests.rs`'s
+/// forwarder) — yet the env-lock badge on that row stays dark. The
+/// shape takes a complete table in the file plus a single-leaf
+/// variable on top; the ruled remedy is this note.
 fn section_names_settings(section: &str, subdict: &figment::value::Dict) -> bool {
     if !KNOWN_SECTIONS.contains(&section) {
         return false;
