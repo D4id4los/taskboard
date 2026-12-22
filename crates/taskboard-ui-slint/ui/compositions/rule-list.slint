@@ -90,181 +90,241 @@ export component RuleList inherits VerticalLayout {
     // field's a11y description; markup-literal at the instantiation.
     in property <string> offset-help: "";
 
-    RoleText {
+    // -- The bounded-viewport law (#1884, plan D1/D2) --
+    //
+    // The workspace's viewport grammar for a row collection (the
+    // MultiLineEditor viewport class): content-sized while fitting,
+    // floor-and-cap bound with an internal scroll when the window is
+    // tighter than the body. The height binds
+    // `max(floor, min(demand, cap))` and reads a value that left the
+    // layout graph, because a Flickable content column lays out at
+    // preferred and never shrinks a child — a declarative
+    // max-height/stretch spelling either does nothing (max ≥
+    // preferred) or changes the fitting scales (the #1310 decoupling
+    // record; plan D2).
+    //
+    //   demand = caption + the body's preferred height,
+    //   floor  = caption + the presets row's preferred height (the
+    //            body's one always-mounted row),
+    //   cap    = the page viewport's remaining height below the
+    //            list's top — `viewport-cap` below, computed at the
+    //            view's instantiation binding from `RuleListFacts`
+    //            (page-height − list-top), never a layout-graph read.
+    //
+    // At every fitting cell cap ≥ demand and the law yields exactly
+    // the preferred geometry (min(demand, cap) = demand) — the 0.5 /
+    // 1.0 / 1.5 goldens are byte-identical by construction. At a
+    // tight cell the floor may exceed the cap: the floor wins so the
+    // presets row and its custom field stay reachable, and the
+    // floor-bound rect may then reach past the page viewport's bottom
+    // into the status-bar band — the paint is clipped by the page
+    // viewport and the status bar paints over in z-order, and the
+    // corpus oracle's boundary is the window, not the page viewport
+    // (plan §9 risk 3 — recorded so review does not re-litigate it).
+    //
+    // The cap rides an in property rather than the globals directly:
+    // this composition importing the view file's globals would make
+    // the workspace's first circular slint import (the module graph
+    // is otherwise acyclic); the arithmetic itself stays in the view
+    // file at the instantiation binding, per plan D1.3.
+    in property <length> viewport-cap: 0 * Theme.space-1;
+    property <length> caption-height: caption-text.preferred-height;
+    property <length> body-demand: body.preferred-height;
+    property <length> body-floor: presets-row.preferred-height;
+    height: max(caption-height + body-floor, min(caption-height + body-demand, viewport-cap));
+    // The fold's demand seam (plan §4 T2): the inner viewport's
+    // content extent — the view re-exposes it for the migrated
+    // fit-probe tight arm.
+    out property <length> body-content-height: body-viewport.content-height;
+
+    caption-text := RoleText {
         role: Typography.caption;
         text-color: Theme.text-secondary;
         text: "Reminders";
     }
 
-    if (root.hint != ""): RoleText {
-        role: Typography.caption;
-        text-color: root.muted ? Semantic.warning : Theme.text-secondary;
-        text: root.hint;
-        wrap: word-wrap;
-    }
-
-    // The muted indicator + un-mute affordance (r4 D31a, F25's ranked
-    // cause made visible and reversible — the CLI's --off lane as the
-    // affordance precedent).
-    if (root.muted): HorizontalLayout {
-        spacing: Theme.space-2;
-        RoleText {
+    // Everything after the caption is the internally-scrolling body
+    // (plan D1.1): a NON-virtualized Flickable keeps every row
+    // mounted and hit-testable (never a ListView — virtualization
+    // would drop the off-window ActivationStops from the a11y walk),
+    // and `clip: true` makes the fold cut the walk's prune line.
+    body-viewport := Flickable {
+        // The editor's content law (`multi-line-editor.slint`): the
+        // content extent never drops below the viewport, so a
+        // non-demanding body neither scrolls nor shrinks.
+        content-height: max(self.height, body.preferred-height);
+        body := VerticalLayout {
+        if (root.hint != ""): RoleText {
             role: Typography.caption;
-            text-color: Semantic.warning;
-            text: "muted";
-            vertical-alignment: center;
+            text-color: root.muted ? Semantic.warning : Theme.text-secondary;
+            text: root.hint;
+            wrap: word-wrap;
         }
-        IconButton {
-            icon: IconKind.remove;
-            label: "Un-mute reminders";
-            description: "Restores reminders on this task.";
-            clicked => { root.unmute-clicked(); }
-        }
-    }
 
-    for row[i] in root.rules: row-box := Rectangle {
-        border-radius: Theme.radius-small;
-        // The cursor's emphasis (J3 US-6 D-4): the selected row's
-        // ring — the house focus token, the notification row's
-        // emphasis twin (no theme work).
-        border-width: row.selected ? Theme.focus-ring-width : 0;
-        border-color: Semantic.focus-ring;
-        row-touch := TouchArea {
-            // The pointer coherence seam (D-4): a click moves the
-            // cursor onto the clicked row.
-            clicked => { root.row-clicked(i); }
-        }
-        HorizontalLayout {
-            spacing: Theme.space-3;
-            alignment: start;
-            VerticalLayout {
-                spacing: Theme.space-1;
-                RoleText {
-                    role: Typography.mono;
-                    text: row.before;
-                    vertical-alignment: center;
-                }
-                if (row.detail != ""): RoleText {
-                    role: Typography.caption;
-                    text-color: Theme.text-secondary;
-                    text: row.detail;
-                    vertical-alignment: center;
-                }
-            }
+        // The muted indicator + un-mute affordance (r4 D31a, F25's ranked
+        // cause made visible and reversible — the CLI's --off lane as the
+        // affordance precedent).
+        if (root.muted): HorizontalLayout {
+            spacing: Theme.space-2;
             RoleText {
                 role: Typography.caption;
-                text-color: Theme.text-secondary;
-                text: row.created;
+                text-color: Semantic.warning;
+                text: "muted";
                 vertical-alignment: center;
-                horizontal-stretch: 1;
-                overflow: elide;
-            }
-            // The jump affordance (r4 D30): an unarmed row's due-date
-            // repair — opens the due editor for the subject task.
-            if (!row.armed): IconButton {
-                icon: IconKind.calendar;
-                label: "Set a due date to arm this reminder";
-                description: "Opens the due editor for this task.";
-                clicked => { root.jump-to-due-clicked(); }
             }
             IconButton {
                 icon: IconKind.remove;
-                label: "Remove reminder";
-                description: "Removes this reminder rule.";
-                clicked => root.remove-clicked(i);
+                label: "Un-mute reminders";
+                description: "Restores reminders on this task.";
+                clicked => { root.unmute-clicked(); }
             }
         }
-    }
 
-    // The presets row (r2 D24): the chips plus the custom-offset
-    // entry read as one controls row. Alignment stays the stretch
-    // default — chips are pinned at stretch 0 so they keep their
-    // content size while the field's stretch 1 takes the leftover
-    // (an `alignment: start` row would size every cell to its
-    // preferred width and defeat the stretch).
-    HorizontalLayout {
-        spacing: Theme.space-2;
-        for label[i] in root.presets: preset-chip := ActionChip {
-            text: label;
-            // The PresetChip's identity (r4 D18): the mono role, the
-            // bordered posture, the own token floor pin, and the
-            // ActivationStop walk-facts publish (stop-id 90 + index,
-            // the D18 convention) — the index closes over in the
-            // delegate (R-2), the seam byte-identical.
-            tone: Tone.neutral;
-            value-role: Typography.mono;
-            text-halign: center;
-            bordered: true;
-            chip-min-height: Theme.space-5;
-            chip-min-width: Theme.space-6;
-            pad-left: Theme.space-2;
-            pad-right: Theme.space-2;
-            use-stop: true;
-            stop-id: 90 + i;
-            stop-description: "Adds this reminder offset.";
-            description: "Adds this reminder offset.";
-            horizontal-stretch: 0;
-            invoked => { root.add-preset-clicked(i); }
-        }
-        custom-field := TippedField {
-            // Default `autofocus: false` (the #1464 safe default,
-            // ruling 45b): this field stays mounted whenever the rule
-            // list mounts — the explicit default is the #1576 root
-            // cause's fix (a mount must never steal the detail
-            // surface's focus).
-            placeholder: "Custom offset, e.g. 45m";
-            label: "Custom reminder offset";
-            help: root.offset-help;
-            commit-affordance: true;
-            validity: root.offset-validity;
-            horizontal-stretch: 1;
-            accepted(text) => {
-                // A miss (`false`) is the D12 absorb: nothing
-                // dispatched, this buffer resets.
-                if (!root.add-custom-accepted(text)) {
-                    custom-field.text = "";
+        for row[i] in root.rules: row-box := Rectangle {
+            border-radius: Theme.radius-small;
+            // The cursor's emphasis (J3 US-6 D-4): the selected row's
+            // ring — the house focus token, the notification row's
+            // emphasis twin (no theme work).
+            border-width: row.selected ? Theme.focus-ring-width : 0;
+            border-color: Semantic.focus-ring;
+            row-touch := TouchArea {
+                // The pointer coherence seam (D-4): a click moves the
+                // cursor onto the clicked row.
+                clicked => { root.row-clicked(i); }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-3;
+                alignment: start;
+                VerticalLayout {
+                    spacing: Theme.space-1;
+                    RoleText {
+                        role: Typography.mono;
+                        text: row.before;
+                        vertical-alignment: center;
+                    }
+                    if (row.detail != ""): RoleText {
+                        role: Typography.caption;
+                        text-color: Theme.text-secondary;
+                        text: row.detail;
+                        vertical-alignment: center;
+                    }
+                }
+                RoleText {
+                    role: Typography.caption;
+                    text-color: Theme.text-secondary;
+                    text: row.created;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                // The jump affordance (r4 D30): an unarmed row's due-date
+                // repair — opens the due editor for the subject task.
+                if (!row.armed): IconButton {
+                    icon: IconKind.calendar;
+                    label: "Set a due date to arm this reminder";
+                    description: "Opens the due editor for this task.";
+                    clicked => { root.jump-to-due-clicked(); }
+                }
+                IconButton {
+                    icon: IconKind.remove;
+                    label: "Remove reminder";
+                    description: "Removes this reminder rule.";
+                    clicked => root.remove-clicked(i);
                 }
             }
-            edited(text) => { root.offset-edited(text); }
         }
-    }
-    if (root.offset-validity == FieldValidity.invalid && custom-field.text != ""): RoleText {
-        role: Typography.caption;
-        text-color: Semantic.danger;
-        text: root.offset-error-hint;
-    }
 
-    // The clear-all row (W-4, destructive-last — the presets row is
-    // never after it): the affordance greys at zero rules (the typed
-    // structural fact, D-2); the armed strip names the n-rules
-    // consequence (US-3/S2; UF1's pre-images make the clear one undo
-    // step, the strip says so — recognition over recall).
-    if (!root.clear-armed): HorizontalLayout {
-        spacing: Theme.space-2;
-        RoleText {
+        // The presets row (r2 D24): the chips plus the custom-offset
+        // entry read as one controls row. Alignment stays the stretch
+        // default — chips are pinned at stretch 0 so they keep their
+        // content size while the field's stretch 1 takes the leftover
+        // (an `alignment: start` row would size every cell to its
+        // preferred width and defeat the stretch).
+        presets-row := HorizontalLayout {
+            spacing: Theme.space-2;
+            for label[i] in root.presets: preset-chip := ActionChip {
+                text: label;
+                // The PresetChip's identity (r4 D18): the mono role, the
+                // bordered posture, the own token floor pin, and the
+                // ActivationStop walk-facts publish (stop-id 90 + index,
+                // the D18 convention) — the index closes over in the
+                // delegate (R-2), the seam byte-identical.
+                tone: Tone.neutral;
+                value-role: Typography.mono;
+                text-halign: center;
+                bordered: true;
+                chip-min-height: Theme.space-5;
+                chip-min-width: Theme.space-6;
+                pad-left: Theme.space-2;
+                pad-right: Theme.space-2;
+                use-stop: true;
+                stop-id: 90 + i;
+                stop-description: "Adds this reminder offset.";
+                description: "Adds this reminder offset.";
+                horizontal-stretch: 0;
+                invoked => { root.add-preset-clicked(i); }
+            }
+            custom-field := TippedField {
+                // Default `autofocus: false` (the #1464 safe default,
+                // ruling 45b): this field stays mounted whenever the rule
+                // list mounts — the explicit default is the #1576 root
+                // cause's fix (a mount must never steal the detail
+                // surface's focus).
+                placeholder: "Custom offset, e.g. 45m";
+                label: "Custom reminder offset";
+                help: root.offset-help;
+                commit-affordance: true;
+                validity: root.offset-validity;
+                horizontal-stretch: 1;
+                accepted(text) => {
+                    // A miss (`false`) is the D12 absorb: nothing
+                    // dispatched, this buffer resets.
+                    if (!root.add-custom-accepted(text)) {
+                        custom-field.text = "";
+                    }
+                }
+                edited(text) => { root.offset-edited(text); }
+            }
+        }
+        if (root.offset-validity == FieldValidity.invalid && custom-field.text != ""): RoleText {
             role: Typography.caption;
-            text-color: Theme.text-secondary;
-            text: root.rules-clearable
-                ? "Clear all " + root.rules-clear-count + " reminder rules"
-                : "No reminder rules to clear";
-            vertical-alignment: center;
-            horizontal-stretch: 1;
+            text-color: Semantic.danger;
+            text: root.offset-error-hint;
         }
-        IconButton {
-            icon: IconKind.remove;
-            tone: Tone.danger;
-            enabled: root.rules-clearable;
-            label: "Clear all reminder rules";
-            description: "Arms the clear: every rule on this task goes in one undoable step.";
-            clicked => { root.rules-clear-asked(); }
+
+        // The clear-all row (W-4, destructive-last — the presets row is
+        // never after it): the affordance greys at zero rules (the typed
+        // structural fact, D-2); the armed strip names the n-rules
+        // consequence (US-3/S2; UF1's pre-images make the clear one undo
+        // step, the strip says so — recognition over recall).
+        if (!root.clear-armed): HorizontalLayout {
+            spacing: Theme.space-2;
+            RoleText {
+                role: Typography.caption;
+                text-color: Theme.text-secondary;
+                text: root.rules-clearable
+                    ? "Clear all " + root.rules-clear-count + " reminder rules"
+                    : "No reminder rules to clear";
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            IconButton {
+                icon: IconKind.remove;
+                tone: Tone.danger;
+                enabled: root.rules-clearable;
+                label: "Clear all reminder rules";
+                description: "Arms the clear: every rule on this task goes in one undoable step.";
+                clicked => { root.rules-clear-asked(); }
+            }
         }
-    }
-    if (root.clear-armed): ConfirmStrip {
-        destructive: true;
-        message: "Clears all " + root.rules-clear-count + " reminder rules on this task — one undo step brings them all back.";
-        confirm-label: "Confirm clear";
-        cancel-label: "Cancel clear";
-        confirmed => { root.rules-clear-asked(); }
-        cancelled => { root.rules-clear-cancelled(); }
+        if (root.clear-armed): ConfirmStrip {
+            destructive: true;
+            message: "Clears all " + root.rules-clear-count + " reminder rules on this task — one undo step brings them all back.";
+            confirm-label: "Confirm clear";
+            cancel-label: "Cancel clear";
+            confirmed => { root.rules-clear-asked(); }
+            cancelled => { root.rules-clear-cancelled(); }
+        }
+        }
     }
 }

@@ -62,6 +62,23 @@ export global HabitCaptionFacts {
     in-out property <length> anchor-caption-height;
 }
 
+// The rule-list bounds facts (#1884, plan D2): the page viewport's
+// realized height and the rule-list wrapper's realized top *within
+// that viewport* — the two numbers the composition's floor-and-cap
+// height law reads (cap = page-height − list-top). The channel exists
+// because a Flickable content column lays out at preferred and never
+// shrinks a child, so the composition's height must read a value that
+// left the layout graph (the #1310 decoupling record). Pushes are the
+// #954 init/changed idiom: init covers the first frame, `changed` the
+// resizes. Convergence is trivial by construction — the content rows
+// above the list are stretch-0 fixed content, so `list-top` never
+// depends on the list's own height and the changed edge cannot chase
+// itself (the today-section oscillation class does not exist here).
+export global RuleListFacts {
+    in-out property <length> page-height;
+    in-out property <length> list-top;
+}
+
 // Section-anchor hand-over & observation seams for the habit editor
 // (#1712): `Adapter::interpret` (on `UiEffect::HabitEdit(anchor)`) arms
 // `anchor` + `pending` + `nonce`; `habit-body` consumes it on mount
@@ -538,11 +555,30 @@ export component TaskView inherits FocusScope {
         }
     }
 
+    // The rule-list bounds channel (#1884): the page viewport's
+    // realized height rides the facts global — the composition's cap
+    // law reads it, and a direct binding into the composition would
+    // read the layout graph (a Flickable never runs a deficit; the
+    // #1310 record). The watch/init/changed idiom is this file's
+    // #954 mirror pattern.
+    property <length> watch-page-height: page.height;
+    changed watch-page-height => {
+        RuleListFacts.page-height = page.height;
+    }
+
     // The T2 probe seams (#1504): the page scroll's realized extents
     // (the scroll affordance exists exactly when the content's
     // preferred height exceeds the viewport).
     out property <length> detail-page-height: page.height;
     out property <length> detail-page-content-height: content.height;
+
+    // The T2 probe seams (#1884): the rule-list's realized height and
+    // its inner viewport's content extent (the fold's demand — the
+    // migrated tight arm reads the delta). The `if`-mounted
+    // instantiation pushes both (the description-rect mirror idiom —
+    // root-level bindings cannot name if-branch elements).
+    out property <length> rule-list-height;
+    out property <length> rule-list-content-height;
 
     // Habit editor section focus & scroll hand-over (#1712): scrolls
     // `page` within its legal bounds to reveal `target-y` and mirrors
@@ -558,7 +594,12 @@ export component TaskView inherits FocusScope {
     focus-on-tab-navigation: true;
     accessible-role: AccessibleRole.region;
     accessible-label: "Task: \{root.task.title}";
-    init => self.focus();
+    init => {
+        self.focus();
+        // The first-frame leg of the bounds channel (#1884): the
+        // `changed` edge below covers the resizes after it.
+        RuleListFacts.page-height = page.height;
+    }
 
     pure function scheduled-color() -> color {
         // The scheduled start carries no overdue semantics: one
@@ -1812,6 +1853,37 @@ export component TaskView inherits FocusScope {
                 offset-edited(t) => root.rule-offset-edited(t);
                 unmute-clicked() => root.rule-unmute-clicked();
                 jump-to-due-clicked() => root.rule-jump-to-due-clicked();
+                // The bounds-channel pushes (#1884, plan D2) and the T2
+                // seams: the wrapper's realized top within the page
+                // viewport (the window-frame difference of the wrapper's
+                // and the page's absolute positions), the realized
+                // height, and the inner viewport's content extent. The
+                // #954 init/changed idiom (the description-section
+                // mirror is the precedent — root bindings cannot name
+                // if-branch elements).
+                property <length> watch-list-top: self.absolute-position.y;
+                property <length> watch-rule-list-height: self.height;
+                property <length> watch-rule-list-content-height: self.body-content-height;
+                init => {
+                    RuleListFacts.list-top = self.absolute-position.y - page.absolute-position.y;
+                    root.rule-list-height = self.height;
+                    root.rule-list-content-height = self.body-content-height;
+                }
+                changed watch-list-top => {
+                    RuleListFacts.list-top = self.absolute-position.y - page.absolute-position.y;
+                }
+                changed watch-rule-list-height => {
+                    root.rule-list-height = self.height;
+                }
+                changed watch-rule-list-content-height => {
+                    root.rule-list-content-height = self.body-content-height;
+                }
+                // The cap arithmetic (plan D1.3): computed at this
+                // binding from the two facts globals — pure arithmetic,
+                // no adapter code; the composition receives it as an in
+                // property (its importing the view's globals would make
+                // the workspace's first circular slint import).
+                viewport-cap: RuleListFacts.page-height - RuleListFacts.list-top;
             }
 
             // The recur row (issue #506, plan D-8): pattern echo +
