@@ -1,7 +1,8 @@
 # [Plan] The regular TextButton carries its horizontal label inset (#2204)
 
 **Verdict: PLANNED — a one-arm widget repair with one observation seam, two
-probe pins, and a nine-cell golden re-record.** The regular arm of
+probe pins, and a nine-cell golden ledger (eight cells re-record; measured,
+§7/§13).** The regular arm of
 `TextButton.min-width` is the only sizing arm without a horizontal inset
 (`ui/widgets/text-button.slint:140-144`); since Decision 26.4 (#1867, option A
 "as drawn") an enabled regular button paints an always-on 2 px border at rest
@@ -17,10 +18,13 @@ own compact/`cta` law (`:140-144`), which is what the dispatcher has proposed
 to the operator (answer pending). The inset applies in BOTH the enabled and
 the disabled posture (the min-width binding has no `enabled` term; keeping it
 that way means no width jump when the settings rows' buttons toggle with
-`busy` — §3c). Nine committed PNG cells re-record; no committed sidecar
-carries any TextButton row (measured, §1 addition 2), and the only labelled
-sidecar row that moves anywhere is the habit editor's Title TextInput
-(w 868 → 852, §2d) — the other two atlas-regen'd sidecars bump only their
+`busy` — §3c). Eight committed PNG cells re-record (the ninth listed cell,
+the light settings twin, re-encodes byte-identically — measured, §7 row 8 /
+§13); the committed sidecars carry one TextButton row the original grep
+missed (`HabitsSection::phrase-button` — §1 addition 2), and the labelled
+sidecar rows that move are the habit editor's title-field region (the Title
+TextInput w 868 → 852, §2d) plus the habit-history phrase-button region
+rows (§2d) — the other two atlas-regen'd sidecars bump their
 `capture` date line. Merge class: **HELD for the operator's render review**
 (golden-changing). One chunk, one green commit, one PR closing #2204. PR
 #2180 waits for this (the operator's instruction); its new
@@ -67,14 +71,19 @@ if the pin does not fail.
    labels. The plain `settings-*` cells stage the busy posture ("Working…"),
    where the same buttons are disabled — no border paints, but their centered
    labels still shift when the inset lands, so those cells re-record too (§7).
-2. **No committed sidecar carries any TextButton row**: the atlas walk never
-   yields the widget's FocusScope (grep over all 66 `.geometry.toml` files:
-   zero rows for `Remove`/`Refresh`/`Disconnect`/`Restore`/`Sign in`/`Test
-   chime`/`History`/pager `<`/`>`; the only `role = "Button"` rows are
-   TouchAreas and other widgets' a11y elements). Consequence: the buttons'
-   own rects are invisible to every sidecar; the only labelled row that
-   moves is a SIBLING — the habit editor's Title TextInput, whose stretched
-   field absorbs the 16 px (§2d).
+2. **One committed sidecar carries a TextButton row** (corrected stage 2,
+   2026-12-22): the original grep over all 66 `.geometry.toml` files checked
+   for `Remove`/`Refresh`/`Disconnect`/`Restore`/`Sign in`/`Test
+   chime`/`History`/pager `<`/`>` (zero rows — those buttons' own rects are
+   still invisible to every sidecar; the only `role = "Button"` rows are
+   TouchAreas and other widgets' a11y elements) but missed
+   `HabitsSection::phrase-button` in `habit-history-1.0-1000.geometry.toml`
+   (`type = "TextButton"`, `role = "None"`) — the habit row's phrase button
+   is a default-regular `TextButton` whose realized width rides the
+   min-width law. Consequence: the habit editor's Title TextInput row moves
+   as a SIBLING (the stretched field absorbs the 16 px, §2d) AND the
+   habit-history sidecar carries the phrase-button's own row and its slot's
+   (§2d, §13).
 3. The ruled sheet's drawings CARRIED an inset (§1b) — the design basis is
    an implementation gap, not a fresh visual invention; but the drawn value
    is the sheet's HTML approximation, not a token (§12).
@@ -184,11 +193,16 @@ size contributes no preferred width), and the glyph inset each side is
      width-less absolutely positioned window child fills the window, clause
      iii above); the pins' oracle is the `button-min-width` seam instead
      (§3b, §4a).
+  5. `habits.slint:567` the habit row's `phrase-button` (default regular;
+     corrected stage 2, 2026-12-22 — originally misclassified as stretched:
+     the row's slot shares spare width, but the button's realized width
+     rides its min-width, measured 17→33 in the habit-history cell, §2d).
 - **The unaffected class** (stretched — the min-width raise is a no-op
   because realized width already exceeds `label + 16 px`): status-panel ×4,
   export-dialog ×2, `Sign in`, `Test chime`, both `Restore all …` buttons,
-  `phrase-button` (the habit row's slot shares spare width across three
-  items), `kind-phrase`. The widget-catalogue's `Catalogue button` exhibit
+  `kind-phrase` (`habits.slint:858` — the quota editor's disabled
+  click-through witness; staged by no committed corpus cell). The
+  widget-catalogue's `Catalogue button` exhibit
   (`probes/widget_catalogue_probe.slint:124-127`, inside column 1's
   `VerticalLayout`) is stretched to its 141 px column; its label is ≈115 px,
   so the +16 px floor (131 px) stays below the realized 141 px — the cell is
@@ -218,9 +232,18 @@ hugs the label. This is the defect face; after the fix the same button is
   `[<][month][>]` — both buttons widen 16 px symmetrically, so the group's
   re-centring cancels the month label's own displacement: the
   `November 2026` RoleText row (`habit-history-1.0-1000.geometry.toml`,
-  x = 437.000, w = 126.000) is predicted BYTE-IDENTICAL, and the buttons
-  contribute no rows. That sidecar's only byte change is its `capture` date
-  (§7's regen mechanics).
+  x = 437.000, w = 126.000) is BYTE-IDENTICAL (measured), and the buttons
+  contribute no rows. **Measured sidecar shape (stage 2, 2026-12-22 — the
+  plan originally predicted date-only; §1 addition 2's corrected grep found
+  the missed row)**: beyond the `capture` date, the sidecar carries the
+  habit row's own `HabitsSection::phrase-button` TextButton row (x 899→883,
+  w 17→33 — the inset's fingerprint through a content-sized regular button,
+  item 5 above) and its `HabitsSection::slot` row (x 899→883, w 89→105),
+  the habit card's `TaskCard::title-text`/`TaskCard::deco-row` rows
+  (w 787→771 each — the card shrinks as the slot grows), and the progress
+  `Badge`/`RoleText` rows ("1": x 500→492, w 387→379; "1/1": w 396→388,
+  w 388→380 — the card shrink's re-flow). Nothing outside that region
+  moves (§13).
 - The habit editor title row: `[Back][Title TippedField, stretch 1][History]`
   (`task-view.slint:680-704`) — the stretched title field absorbs the 16 px:
   `History` moves 16 px left and widens 16 px; the title field shrinks
@@ -230,8 +253,13 @@ hugs the label. This is the defect face; after the fix the same button is
   `habit-edit-1.0-1000.geometry.toml` — so the `habit-edit` and
   `habit-edit-readonly` sidecars change MORE than their capture date: the
   Title row's `w` drops 868 → 852 (plus any title-field child rows that are
-  width-derived; stage 2 reads the actual sidecar diff). This is the ONE
-  labelled-row move the chunk produces; everywhere else the diff is
+  width-derived; stage 2 reads the actual sidecar diff). **Measured (stage
+  2, 2026-12-22)**: the title-field region moves exactly as predicted —
+  `TippedField::field` (Title) 868→852, `TextField::input` 852→836,
+  `TaskView::habit-title-field` 888→872, `TippedField::help-tip` x 924→908
+  — plus the `capture` date, and nothing else in either habit-edit sidecar.
+  The OTHER labelled-row move the chunk produces is the habit-history
+  phrase-button region (the bullet above); everywhere else the diff is
   capture-date-only (§7's proof states the exact expected shape).
 
 ---
@@ -272,8 +300,8 @@ out property <length> theme-space-2: Theme.space-2;
 ruling, 2026-12-22): the pins read the min-width law at its SOURCE — the
 `:144` arm is exactly the code the ruling changes — and the mount stays
 byte-identical, so none of the binary's other tests can shift; the realized-
-geometry proof of the visible inset stays with the nine goldens + three
-sidecars (the corpus oracle, §4d/§7). **Alternative NOT taken**: `width:
+geometry proof of the visible inset stays with the re-recorded goldens +
+three sidecars (the corpus oracle, §4d/§7). **Alternative NOT taken**: `width:
 self.min-width;` on the probe-button mount (stage-2 option 1) — it would
 have made realized geometry the pin's oracle again, but re-shapes the mount
 every other probe test drives (262 tests) and duplicates the corpus oracle;
@@ -321,7 +349,7 @@ typed geometry facts off the mounted widget, no pixel or text oracle:
 /// `button-min-width` seam (§3b): the absolutely positioned mount
 /// fills the window (§2b clause iii — measured 1024), so realized
 /// width is not the law's oracle; the realized-inset proof is the
-/// nine-cell golden ledger (§7). The label's preferred width rides
+/// golden-cell ledger (§7). The label's preferred width rides
 /// the #1674-style observation seam.
 #[test]
 fn the_content_sized_regular_button_carries_its_horizontal_inset() {
@@ -414,7 +442,9 @@ failure signal; the verification run afterwards (no env) must exit 0.
 `--no-fail-fast` is required on any run expected to reach more than one
 capture test. Every cargo invocation routes through the memory gate.
 
-The seven owner tests of the nine cells (all names verified in source):
+The seven owner tests of the golden ledger (all names verified in source;
+seven tests own the eight re-recording cells — test 4's cell re-encodes
+byte-identically, §7 row 8):
 
 journey_suites (`--test journey_suites`) — the PNG owners of the settings
 family (the atlas remount only pixel-compares and owns sidecars; the
@@ -451,15 +481,20 @@ cd <worktree> && TASKBOARD_REGEN_GOLDENS=1 scripts/memory-gate.sh cargo nextest 
 cd <worktree> && git status --short crates/taskboard-ui-slint/tests/goldens/
 ```
 
-must name EXACTLY twelve paths — nine PNGs (the cell list above) plus three
+must name EXACTLY eleven paths (measured stage 2, 2026-12-22; the original
+twelve-path prediction over-counted the light twin, §7 row 8) — eight PNGs
+(cells 1–7 and 9 above) plus three
 sidecars: `habit-history-1.0-1000.geometry.toml` (diff = the `capture` date
-line ONLY), `habit-edit-1.0-1000.geometry.toml` and
+line PLUS the phrase-button region rows, §2d's measured shape),
+`habit-edit-1.0-1000.geometry.toml` and
 `habit-edit-readonly-1.0-1000.geometry.toml` (diff = the `capture` date line
-PLUS the title-field region rows — §2d predicts the Title TextInput row's
-`w` 868 → 852; nothing outside that region may differ). `manifest.toml`
+PLUS the title-field region rows — the Title TextInput row's
+`w` 868 → 852 plus its width-derived rows; nothing outside that region may
+differ). `manifest.toml`
 must NOT appear (the upsert rewrites identical rows; any manifest drift is a
 STOP-and-report finding). ANY other path — an unpredicted drifting cell or
-sidecar, or an unpredicted row inside a predicted sidecar — is a
+sidecar, or an unpredicted row inside a predicted sidecar beyond §2d's
+measured shapes — is a
 STOP-and-report finding: this ledger is the plan's, not stage 2's to
 re-baseline by hand; never regenerate a golden outside the documented
 capture path.
@@ -534,21 +569,24 @@ future dedicated chunk.
 ## 7. Golden ledger — the cell list, the regen mechanics, the review pairs
 
 **This PR IS golden-changing: merge class HELD for the operator's render
-review.** Nine PNG cells re-record; three sidecars change — two of them in
-geometry (the habit editor's Title row, §2d), one date-only. Cause per cell —
-every listed cell shows at least one content-sized regular TextButton whose
-realized width equals the min-width law this chunk changes:
+review.** Eight PNG cells re-record (measured stage 2, 2026-12-22 — the
+ninth listed cell, the light settings twin, re-encodes byte-identically,
+row 8 below); three sidecars change — two in geometry (the habit editor's
+title-field region, §2d), one with the phrase-button region rows plus its
+date (§2d). Cause per cell — every re-recording cell shows at least one
+content-sized regular TextButton whose realized width equals the min-width
+law this chunk changes:
 
 | # | Cell (PNG + sidecar) | Palette | Scale | Visible cause on the committed frame |
 |---|---|---|---|---|
-| 1 | `habit-history-1.0-1000` (+ sidecar date) | dark | 1.0 | pager `<`/`>` rects widen 16 px each (disabled there — no border; the boxes re-centre) |
-| 2 | `habit-edit-1.0-1000` (+ sidecar: date + the Title row w 868→852) | dark | 1.0 | `History` 48→64 px, border pulls off the label (the §2c measured face); the stretched title field absorbs the 16 px |
-| 3 | `habit-edit-readonly-1.0-1000` (+ sidecar: date + the Title row) | dark | 1.0 | same `History` face |
+| 1 | `habit-history-1.0-1000` (+ sidecar: date + the phrase-button region rows, §2d) | dark | 1.0 | the habit row's `phrase-button` (a default-regular TextButton the plan originally misclassified as stretched) widens 17→33 — its own inset face — and the card/badge rows re-flow; the pager `<`/`>` boxes widen too (no sidecar rows) |
+| 2 | `habit-edit-1.0-1000` (+ sidecar: date + the title-field region rows — Title 868→852, input 852→836, TippedField 888→872, help-tip x 924→908) | dark | 1.0 | `History` 48→64 px, border pulls off the label (the §2c measured face); the stretched title field absorbs the 16 px |
+| 3 | `habit-edit-readonly-1.0-1000` (+ sidecar: same region shape as cell 2) | dark | 1.0 | same `History` face |
 | 4 | `settings-0.5-1000` | dark | 0.5 | busy posture: disabled `Remove`/`Restore`/`action`/`Refresh`/`Disconnect` labels shift 4 px as their rects widen |
 | 5 | `settings-1.0-600` | dark | 1.0 | same, 8 px shifts |
 | 6 | `settings-1.0-1000` | dark | 1.0 | same |
 | 7 | `settings-1.0-1500` | dark | 1.0 | same |
-| 8 | `settings-light-1.0-1000` | light | 1.0 | same (light tokens re-resolve) |
+| 8 | `settings-light-1.0-1000` | light | 1.0 | **MEASURED BYTE-IDENTICAL (no re-record)**: the light twin stages the UNBOUND `golden_state_enriched_at` state (`golden_visuals.rs:1343`), not the dark captures' `bound_deck_enriched_state()` — no populated connection card renders, so no content-sized regular TextButton exists in that cell and the fix is a pixel no-op there (the rewrite at regen time re-encoded the same bytes; §13) |
 | 9 | `settings-account-cascade-overlay-1.0-1000` | dark | 1.0 | THE defect face on main: enabled `Remove` ×2, `Refresh`, `Disconnect`, `Restore` borders pull off their labels; the no-border `action-label` buttons shift too |
 
 **Predicted byte-identical** (the corpus run verifies): every other PNG and
@@ -556,9 +594,9 @@ every other sidecar — including the settings sidecars (the atlas remount is
 NOT re-run; it pixel-compares the new PNGs green and its sidecar geometry is
 row-stable), `widget-catalogue-*` (the stretched exhibit, §2b), the
 `export-dialog`/`status-panel` families (stretched), the compact/`cta`
-cells, the `November 2026` month row inside cell 1's own sidecar, and every
+cells, the `November 2026` month row inside cell 1's own sidecar, every
 other labelled row in the habit-edit sidecars outside the title-field
-region.
+region — and `settings-light-1.0-1000.png` itself (measured: row 8).
 
 **Render-review pairs to present** (before = the committed pre-fix PNG at
 the pre-PR commit, after = the regenerated PNG; both from the goldens dir):
@@ -566,13 +604,10 @@ the pre-PR commit, after = the regenerated PNG; both from the goldens dir):
 - Dark, the defect visible: `habit-edit-1.0-1000` (before/after), 
   `settings-account-cascade-overlay-1.0-1000` (before/after).
 - Dark, rect-only: `habit-history-1.0-1000` (before/after).
-- Light: `settings-light-1.0-1000` (before/after) — the light corpus has NO
-  cell with an enabled content-sized regular button (the light settings cell
-  stages the busy posture), so the light pair shows the label-shift face;
-  the enabled-face light evidence arrives with #2180's
-  `settings-enabled-1.0-1000`, which the dispatcher regenerates on
-  #2180's branch AFTER this lands (operator's instruction; not this chunk's
-  deliverable).
+- Light: NO pair — measured byte-identical (row 8); the enabled-face light
+  evidence arrives with #2180's `settings-enabled-1.0-1000`, which the
+  dispatcher regenerates on #2180's branch AFTER this lands (operator's
+  instruction; not this chunk's deliverable).
 
 **Not in this chunk**: #2180's `settings-enabled-1.0-1000.{png,geometry.toml}`
 (its branch only), any `task-view-*` or habit sidecar owned by the held PRs
@@ -636,7 +671,7 @@ journey linkage lands on main.
    text-button.slint` (the `:144` arm + the one out-property seam),
    `probes/widget_framework_probe.slint` (three seams),
    `tests/probes/widget_framework_probe_tests.rs` (two tests), plus the
-   twelve §4d-generated golden files. NOTHING else. Any `Theme`, call-site,
+   eleven §4d-generated golden files. NOTHING else. Any `Theme`, call-site,
    `layout_review.py`, `manifest.toml` (by hand), or other-widget hunk is a
    finding.
 2. **No token change** (the #1867 R-2 law): `2 * Theme.space-2` is an
@@ -652,8 +687,9 @@ journey linkage lands on main.
    exit is the designed marker, not a failure; the no-env verification run
    must exit 0.
 5. **The zero-uninvolved-bytes proof is the ledger's teeth** (§4d): exactly
-   9 PNGs + 3 sidecars (the §4d shape: date line, plus the habit-edit
-   title-field region) may change; anything else STOPs the
+   8 PNGs + 3 sidecars (the §4d measured shapes: the habit-edit title-field
+   region, the habit-history phrase-button region, the date lines) may
+   change; anything else STOPs the
    stage.
 6. **No text assertions, no sleeps** in the pins — geometry reads and
    `advance_probe_clock(0)` ticks only; the existing pins' idioms are the
@@ -717,10 +753,12 @@ Implement exactly the plan, TDD order:
    `TASKBOARD_REGEN_GOLDENS=1 … --no-fail-fast` and the exact `-E` filters;
    they FAIL BY DESIGN (the regen marker) — that nonzero exit is not a
    failure signal. Then `git status --short crates/taskboard-ui-slint/tests/goldens/`
-   must name EXACTLY the twelve predicted paths (nine PNGs; three sidecars —
-   `habit-history` date-line-only, `habit-edit`/`habit-edit-readonly` date
-   line PLUS the title-field region rows per plan §2d). Any other path, or
-   a sidecar diff outside the predicted region, is a STOP-and-report —
+   must name EXACTLY the eleven measured paths (eight PNGs; three sidecars —
+   `habit-history` date line PLUS the phrase-button region rows per plan §2d,
+   `habit-edit`/`habit-edit-readonly` date
+   line PLUS the title-field region rows per plan §2d; the light settings
+   twin re-encodes byte-identically, §7 row 8). Any other path, or
+   a sidecar diff outside the measured regions, is a STOP-and-report —
    never hand-edit a golden, never run the unfiltered full-binary regen
    (#2171).
 6. The verification run (no env): `--test journey_suites --test atlas_suites`
@@ -737,13 +775,13 @@ Implement exactly the plan, TDD order:
    applies (plan §8 — cite the wave-1 button-border journey plan in the
    commit body).
 8. Commit exactly ONE green commit (plan §11 subject; body records the RED
-   and GREEN evidence, the bite-proof, the nine-cell ledger with per-cell
+   and GREEN evidence, the bite-proof, the golden ledger with per-cell
    causes, the zero-uninvolved-bytes result, and the journey-plan citation).
    Never `--no-verify`; the pre-commit clippy runs through the gate (that
    wait is expected). `git status --short` must show only the plan-named
    paths before you commit.
 
-Traps (plan §10 — all binding): four source files + twelve generated
+Traps (plan §10 — all binding): four source files + eleven generated
 goldens, nothing else; no token change; no `enabled` term in min-width;
 targeted regen spelling only; no text assertions, no sleeps in the pins;
 the known flake `it_restore_cli::us6_s2_nondelete_target_refuses_typed`
@@ -790,7 +828,7 @@ DISCIPLINE (binding — `docs/agent_dispatch.org` §2 is the law):
   the commit body.
 
 Self-checks before handoff: the §5 gates; the RED quote; the GREEN summary;
-the bite-proof restore (`git status --short` clean); the twelve-path
+the bite-proof restore (`git status --short` clean); the eleven-path
 `git status` proof; the corpus oracle totals; dupscan exit 0.
 Report: commit sha, the RED output quote, per-gate results, the corpus
 totals, any deviation and why. Do NOT push, do NOT open a PR, do NOT remove
@@ -834,9 +872,12 @@ Chunk-specific traps to verify explicitly (plan §10):
   are `presentation.rs` and `view_state.rs`) — and NEVER edit the list.
 - The golden ledger (plan §7): re-derive the cell list YOURSELF from the
   §2b classification (content-sized regular call sites × the committed
-  corpus), then verify the committed diff touches exactly the nine PNGs and
-  that the three sidecars' diffs match plan §4d's shape — `habit-history`
-  `capture`-date-only; `habit-edit`/`habit-edit-readonly` the date line plus
+  corpus), then verify the committed diff touches exactly the eight
+  re-recording PNGs (the light settings twin re-encodes byte-identically —
+  it stages the UNBOUND state, no connection card, §7 row 8) and
+  that the three sidecars' diffs match plan §4d's measured shapes —
+  `habit-history` the date line plus the phrase-button region rows
+  (§2d's measured list); `habit-edit`/`habit-edit-readonly` the date line plus
   the title-field region rows (the Title TextInput `w` 868 → 852, plan §2d)
   and nothing else
   (`git diff origin/main...HEAD -- crates/taskboard-ui-slint/tests/goldens/`).
@@ -879,7 +920,7 @@ the branch; a correct test that found a real bug is never weakened. Then
 hand off at PR-open: `git push -u origin
 fix/text-button-regular-padding-2026-12-22`, open the PR to `main` with
 `gh` (title and body per plan §11 — the body carries the mechanism, the
-RED→GREEN evidence, the bite-proof, the nine-cell ledger with per-cell
+RED→GREEN evidence, the bite-proof, the golden ledger with per-cell
 causes, the render-review before/after image pairs (plan §7), the note that
 PR #2180's `settings-enabled` cell regenerates on its own branch after this
 lands, `Closes #2204`, and #2032 named "related, untouched by this PR"),
@@ -924,7 +965,7 @@ compact/`cta` rule to the operator; the answer is pending.
    or a new theme token (a token mint is itself an operator decision — R-2
    of #1867 froze tokens); the inset pin's `inset` expression changes to
    the same value. The cell list, gates, proofs, and ledger are
-   value-independent in shape; the nine cells re-record identically in
+   value-independent in shape; the re-recording cells re-record identically in
    kind.
 3. **Any other value** — same one-constant + one-pin-expression delta as
    option 2; nothing else in the plan moves.
@@ -954,7 +995,7 @@ on the unfixed tree (the §4b STOP condition); two throwaway diagnostics
 `1024` = `Theme.window-default-width` (`ui/theme.slint:182`) via the probe
 window's `preferred-width` (`widget_framework_probe.slint:38`). The seam
 operands themselves are sane (`label=86`, `space2=8`), so the oracle mount
-was the only broken premise. The corpus premise (§2c, the nine-cell ledger)
+was the only broken premise. The corpus premise (§2c, the golden ledger)
 is unaffected — it is layout-child evidence.
 
 **Ruling (dispatcher, 2026-12-22, implementation spelling — Decision 7
@@ -962,11 +1003,38 @@ stands):** the pins read the min-width law off a `button-min-width` seam
 (option 2): (i) the `:144` arm is the code the ruling changes, so the seam
 pins the law at its source; (ii) the mount stays byte-identical, so none of
 the other 262 tests in `probe_composition` can shift; (iii) the realized-
-geometry proof of the visible inset stays with the nine goldens + three
-sidecars (the corpus oracle). The alternative NOT taken: `width:
+geometry proof of the visible inset stays with the re-recorded goldens +
+three sidecars (the corpus oracle). The alternative NOT taken: `width:
 self.min-width;` on the mount (option 1) — rejected for reason (ii) and
 because it would duplicate the corpus oracle inside the probe. Also
 corrected here: the pins' binary is `probe_composition` (the plan's
 `widget_framework_probe_tests` named no target), and the no-jump pin is
 stated as a green-MECHANISM pin (green before, after and through the
 bite-proof — never a RED).
+
+**Addendum — the measured regen outcome (stage 2, 2026-12-22, after the
+correction above was implemented):** the targeted regen (§4d spellings,
+both runs fail-by-design as designed) produced ELEVEN changed paths, not
+twelve: eight PNGs + three sidecars. Two ledger rows were wrong and are
+corrected in §1 addition 2 / §2b / §2d / §7:
+
+1. **`settings-light-1.0-1000.png` re-encoded BYTE-IDENTICAL** (rewritten at
+   regen time, git-clean): the light twin stages
+   `fixture::golden_state_enriched_at(fixture::PINNED_NOW).1`
+   (`golden_visuals.rs:1343`) — the UNBOUND enriched state — while the dark
+   settings captures stage `support::legacy_walks::bound_deck_enriched_state()`
+   (`golden_visuals.rs:2478`, the populated connection card). No populated
+   connection card renders in the light cell, so no content-sized regular
+   TextButton exists there and the min-width raise is a pixel no-op. There
+   is NO light before/after pair for the render review.
+2. **`habit-history-1.0-1000.geometry.toml` is NOT date-only**: it carries
+   `HabitsSection::phrase-button` (`type = "TextButton"` — missed by the
+   original §1 addition 2 grep, which searched only the button LABELS), a
+   default-regular TextButton whose realized width rides the min-width law
+   (measured x 899→883, w 17→33 — the inset's fingerprint), plus its
+   `HabitsSection::slot` row (x 899→883, w 89→105), the habit card's
+   `TaskCard::title-text`/`TaskCard::deco-row` rows (w 787→771), and the
+   progress `Badge`/`RoleText` rows ("1": x 500→492, w 387→379; "1/1":
+   w 396→388, w 388→380). The `November 2026` month row stayed
+   byte-identical as predicted. The phrase-button is now affected-class
+   item 5 in §2b.
