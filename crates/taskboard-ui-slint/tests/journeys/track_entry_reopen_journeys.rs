@@ -6,6 +6,7 @@
 //! typed commands that reached the fake-engine boundary; the row model's
 //! typed affordance bits are the display oracle, never label text.
 
+use crate::journeys_support::{click_field_centre, keyboard};
 use crate::support;
 
 use std::sync::{Arc, Mutex};
@@ -18,6 +19,7 @@ use slint::Model as _;
 use taskboard_domain::{AppState, StateCommand};
 use taskboard_ui_slint::UiSettings;
 use taskboard_ui_slint::actions::ActionId;
+use taskboard_ui_slint::keymap::stroke::parse;
 
 /// Seeds one CLOSED entry for `task` at a fixed offset before the pin
 /// (the golden cell's mint shape): the end is stamped, so the row's
@@ -349,4 +351,173 @@ fn the_kiosk_overlay_gate_still_refuses() {
             "the refused overlay dispatches nothing"
         );
     });
+}
+
+// -- #2065: the track form's two closes' census re-baseline legs ------
+// The census counts are the oracle (the #1846 caveat: never
+// `focused_label()` on text inputs). Both closes leave the overlay
+// open on the list face, so the close path skips the flow-end funnel —
+// the D20 reset is the close's own obligation, and the panel-scope's
+// changed-height grab (not a settle's handback) is the restore.
+
+/// US-1/S1's commit face (#2065 row 7): `commit_track_form` pops the
+/// form child to the list face with the date field focused — the field
+/// unmounts firing no loss event and the flow never ends, so only the
+/// funnel's D20 reset (the modal-takeover arms' direct-call spelling)
+/// could re-baseline the census. The commit's own route is
+/// `us1_s3_reopen_dispatches_the_command`'s neighbourhood's pins; this
+/// leg's behavior is the close's reset.
+#[test]
+fn us1_s1_track_form_commit_close_rebaselines_the_census() {
+    reopen_journey(
+        |state, task| {
+            let start = fixture::PINNED_NOW - chrono::TimeDelta::try_hours(3).expect("3 h");
+            let _closed = add_closed_entry(
+                state,
+                task,
+                "task-0",
+                start,
+                start + chrono::TimeDelta::try_hours(1).expect("1 h"),
+            );
+        },
+        |harness, _task| {
+            harness.handle.window().invoke_track_form_add_requested();
+            harness.driver.advance_time(0);
+            assert!(
+                harness.handle.window().get_track_form_open(),
+                "the add affordance opened the unseeded form"
+            );
+            click_field_centre(harness, "Date");
+            assert_eq!(
+                harness.text_focus_count(),
+                1,
+                "the clicked date field is the one counted stop"
+            );
+            // The legal span rides the typed mirrors (the series legs'
+            // seam spelling): the add commit needs both boundaries —
+            // an open end drafts nothing for an unseeded form.
+            harness
+                .handle
+                .window()
+                .invoke_track_form_start_edited("09:00".into());
+            harness
+                .handle
+                .window()
+                .invoke_track_form_end_edited("10:00".into());
+            harness.driver.advance_time(0);
+            assert!(
+                harness.handle.window().invoke_track_form_commit_requested(),
+                "the legal span committed"
+            );
+            harness.driver.advance_time(0);
+            // The pop is the adapter's; the routed LogTime's apply is
+            // the engine's — settle is the harness's deterministic
+            // stand-in for that round-trip (the us6_s4 shape).
+            harness.engine.settle(&harness.handle);
+            harness.driver.advance_time(0);
+            assert!(
+                !harness.handle.window().get_track_form_open(),
+                "the commit closed the form child"
+            );
+            assert!(
+                harness.handle.window().get_task_model().track_entries_open,
+                "the overlay stays open on the list face"
+            );
+            assert_eq!(
+                harness.text_focus_count(),
+                0,
+                "the commit close's reset re-baselined the text count"
+            );
+            // The keyboard survived: the overlay's own Escape (the
+            // covered flow-end funnel) closes it and the menu chord
+            // resolves on the bare view (the #1821 face) — the chord is
+            // masked while the overlay holds, so the excursion runs
+            // first.
+            harness.stroke(parse("Escape").expect("Escape parses"));
+            harness.driver.advance_time(0);
+            assert!(
+                !harness.handle.window().get_task_model().track_entries_open,
+                "the overlay's Escape closed it"
+            );
+            harness.stroke(parse("Ctrl+Shift+m").expect("chord parses"));
+            harness.driver.advance_time(0);
+            assert!(
+                keyboard(harness).get_menu_open(),
+                "the menu chord resolves right after the track commit close"
+            );
+        },
+    );
+}
+
+/// US-1/S1's ladder face (#2065 row 8): the dismissal seam's ladder arm
+/// (`cancel_top_child`) ends the form child alone with the date field
+/// focused — the field unmounts firing no loss event, the overlay
+/// stays, and the flow never ends, so only the arm's D20 reset could
+/// re-baseline the census. The arm binds the match result first: the
+/// reset is the `cancel_top_child` arm's, never the overlay-close
+/// fallback's (that path ends the flow, and the flow-end funnel
+/// already owns it).
+#[test]
+fn us1_s1_track_form_ladder_close_rebaselines_the_census() {
+    reopen_journey(
+        |state, task| {
+            let start = fixture::PINNED_NOW - chrono::TimeDelta::try_hours(3).expect("3 h");
+            let _closed = add_closed_entry(
+                state,
+                task,
+                "task-0",
+                start,
+                start + chrono::TimeDelta::try_hours(1).expect("1 h"),
+            );
+        },
+        |harness, _task| {
+            harness.handle.window().invoke_track_form_add_requested();
+            harness.driver.advance_time(0);
+            assert!(
+                harness.handle.window().get_track_form_open(),
+                "the add affordance opened the unseeded form"
+            );
+            click_field_centre(harness, "Date");
+            assert_eq!(
+                harness.text_focus_count(),
+                1,
+                "the clicked date field is the one counted stop"
+            );
+            // The ladder arm: the form child ends alone, the overlay
+            // stays on the list face.
+            harness
+                .handle
+                .window()
+                .invoke_track_entries_dismiss_requested();
+            harness.driver.advance_time(0);
+            assert!(
+                !harness.handle.window().get_track_form_open(),
+                "the ladder step ended the form child"
+            );
+            assert!(
+                harness.handle.window().get_task_model().track_entries_open,
+                "the overlay stays open on the list face"
+            );
+            assert_eq!(
+                harness.text_focus_count(),
+                0,
+                "the ladder arm's reset re-baselined the text count"
+            );
+            // The keyboard survived the ladder step: the overlay's own
+            // Escape (the covered flow-end funnel) closes it and the
+            // menu chord resolves on the bare view (the #1821 face).
+            harness.stroke(parse("Escape").expect("Escape parses"));
+            harness.driver.advance_time(0);
+            assert!(
+                !harness.handle.window().get_task_model().track_entries_open,
+                "the overlay's Escape closed it"
+            );
+            harness.stroke(parse("Ctrl+Shift+m").expect("chord parses"));
+            harness.driver.advance_time(0);
+            assert!(
+                keyboard(harness).get_menu_open(),
+                "the menu chord resolves right after the ladder step"
+            );
+        },
+    );
 }

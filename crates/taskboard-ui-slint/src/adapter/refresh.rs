@@ -708,14 +708,22 @@ impl Adapter {
         // The recur row's flags ride the pass (issue #506): they
         // clear when the subject stops recurring — the buffers never
         // outlive their surface.
+        // The #2065 rows 5/6 guarded absorbs' pass-tail settle flag.
+        let mut absorb_settle = false;
         let subject_recurs = self
             .view_state
             .subject_task()
             .and_then(|id| state.tasks.get(&id))
             .is_some_and(|t| t.recur.is_some());
         if !subject_recurs {
+            // The D20 census law (#2065 row 5): the subject-death absorb
+            // unmounts the focused editor with no loss event — the
+            // settle is guarded on the flag flip (a pass-constant settle
+            // would fire a spurious reset on every subject-less pass).
+            let was_open = self.recur_pause_open;
             self.recur_pause_open = false;
             self.recur_confirm_armed = false;
+            absorb_settle |= was_open;
         }
         // The armed habit subject absorbs when its habit dies (the
         // stale-index law at the id-table level — the armed flag is
@@ -769,8 +777,13 @@ impl Adapter {
                 .get(&armed)
                 .is_some_and(taskboard_domain::habit::Habit::is_live)
         }) {
+            // The D20 census law (#2065 row 6): the subject-death absorb
+            // unmounts the focused editor with no loss event — the
+            // settle is guarded on the flag flip (row 5's twin).
+            let was_open = self.habit_pause_open;
             self.habit_pause_open = false;
             self.habit_pause_target = None;
+            absorb_settle |= was_open;
         }
         // The editor's draft dies with its subject (the editor's
         // escape/cancel discipline — the buffer-never-outlives rule).
@@ -1228,6 +1241,15 @@ impl Adapter {
         // (the seam's absorb-and-disarm) or on any user-intent seam
         // (the macro arms) — a genuine interaction un-arms before its
         // own focus move can be mis-absorbed.
+        // The #2065 rows 5/6 guarded absorbs' settle tail: the flip
+        // guards above cannot settle mid-pass (the derive pipeline's
+        // editor borrow chain holds `&self`), so the consume runs over
+        // the freshly pushed models — the D20 reset is order-free
+        // against the unmount (the generation latch), and the handback
+        // restores over the push like the sync_focus_origin tail does.
+        if absorb_settle {
+            self.settle_popover_disarm_facts(window);
+        }
         // The remount re-grab arm (#1490): see [`Self::arm_create_refocus`].
         self.arm_create_refocus();
     }
@@ -1841,6 +1863,13 @@ impl Adapter {
         let outcomes = self.view_state.complete_track_entry_form(&snapshot);
         self.apply_outcomes(window, &outcomes);
         self.finish_mutation(window);
+        // The D20 census law (#2065 row 7): the commit close pops the
+        // focused form child to the list face with no loss event and
+        // the flow stays open (the flow-end funnel is skipped) — the
+        // direct reset only; the panel-scope's changed-height grab is
+        // the restore (a settle's refocus would yank focus behind the
+        // still-open overlay).
+        Self::reset_editing_facts(window);
         true
     }
 

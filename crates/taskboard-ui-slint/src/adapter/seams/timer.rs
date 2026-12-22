@@ -223,13 +223,11 @@ pub(in crate::adapter) fn install_timer_seams(window: &AppWindow, adapter: &Rc<R
     install_seam!(window: window.on_timer_setter_dismiss_requested, adapter: adapter; // slint: timer-setter-dismiss-requested
     bind mut (a, window), args (), {        a.clear_timer_setter(&window);
     window.set_timer_setter_open(false);
-    // The own dismissal hands the keyboard back (#1821): no refresh
-    // runs on this route, so the opener origin is still held — the
-    // hand-off consumes it (the element half), else the view-scope
-    // refocus re-anchors the key path (the settle's tail).
-    if !a.exit_focus_handoff(&window) {
-        window.invoke_refocus_view();
-    }
+    // The D20 census law (#2065 row 4): the scrim dismissal unmounts
+    // the walked-to stops and any focused field with no loss event —
+    // the funnel carries the reset AND the handback (the
+    // `disarm_timer_setter` #2090 shape; the former inline pair).
+    a.settle_popover_disarm_facts(&window);
 
     });
     install_seam!(window: window.on_timer_setter_preset_picked, adapter: adapter; // slint: timer-setter-preset-picked

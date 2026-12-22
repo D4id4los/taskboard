@@ -3,8 +3,8 @@
 //! Importance/priority/urgency pickers and dropdowns, label manage/create/edit/delete/color, board color, board-select flyout, and keymap parity shortcut journeys.
 
 use crate::journeys_support::{
-    bar_facts, keyboard, label_journey_mount, label_journey_state, model_snapshot, press_preset,
-    right_click_by_label, state_board, today_section_counts,
+    bar_facts, click_field_centre, keyboard, label_journey_mount, label_journey_state,
+    model_snapshot, press_preset, right_click_by_label, state_board, today_section_counts,
 };
 use crate::support;
 use chrono::TimeDelta;
@@ -1335,4 +1335,130 @@ fn us3_s4_rule_add_shortcut_arms_the_funnel() {
             harness.assert_commands(&[]);
         },
     );
+}
+
+// -- #2065: the labels form's two closes' census re-baseline legs -----
+// The census counts are the oracle (the #1846 caveat: never
+// `focused_label()` on text inputs). Both closes leave the overlay
+// open on the roster face (the flow never ends, so the flow-end funnel
+// is skipped), and the labels panel's changed-height grab is the
+// restore — the D20 reset is the direct call, never a settle.
+
+/// US-1/S1's commit face (#2065 row 9): the form commit closes the form
+/// child back to the roster face with the title field focused — the
+/// field unmounts firing no loss event and the flow stays open, so
+/// only the commit seam's D20 reset could re-baseline the census.
+/// The commit's own command is `us15_s1_the_create_form_commits_createlabel`'s
+/// pin; this leg's behavior is the close's reset.
+#[test]
+fn us1_s1_labels_form_commit_close_rebaselines_the_census() {
+    let (_fx, state, _green, _red) = label_journey_state();
+    support::harness::run_journey(state, move |harness| {
+        label_journey_mount(&mut *harness);
+        harness.handle.window().invoke_labels_manage_asked();
+        harness.driver.advance_time(0);
+        harness
+            .handle
+            .window()
+            .invoke_labels_overlay_add_requested();
+        harness.driver.advance_time(0);
+        click_field_centre(harness, "Label title");
+        assert_eq!(
+            harness.text_focus_count(),
+            1,
+            "the clicked title field is the one counted stop"
+        );
+        harness
+            .handle
+            .window()
+            .invoke_labels_overlay_title_edited(slint::SharedString::from("urgent"));
+        harness.driver.advance_time(0);
+        assert!(
+            harness
+                .handle
+                .window()
+                .invoke_labels_overlay_form_commit_requested(),
+            "the typed draft committed"
+        );
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_task_model().labels_open,
+            "the overlay stays open on the roster face"
+        );
+        assert_eq!(
+            harness.text_focus_count(),
+            0,
+            "the commit close's reset re-baselined the text count"
+        );
+        // The keyboard survived: the overlay's own Escape (the covered
+        // flow-end funnel) closes it and the menu chord resolves on the
+        // bare view (the #1821 face) — the chord is masked while the
+        // overlay holds, so the excursion runs first.
+        harness.stroke(parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_task_model().labels_open,
+            "the overlay's Escape closed it"
+        );
+        harness.stroke(parse("Ctrl+Shift+m").expect("chord parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            keyboard(harness).get_menu_open(),
+            "the menu chord resolves right after the labels commit close"
+        );
+    });
+}
+
+/// US-1/S1's cancel face (#2065 row 10): the form cancel closes the
+/// form child back to the roster face with the title field focused —
+/// the same unmount law as the commit's, so the cancel seam carries
+/// the same direct D20 reset.
+#[test]
+fn us1_s1_labels_form_cancel_close_rebaselines_the_census() {
+    let (_fx, state, _green, _red) = label_journey_state();
+    support::harness::run_journey(state, move |harness| {
+        label_journey_mount(&mut *harness);
+        harness.handle.window().invoke_labels_manage_asked();
+        harness.driver.advance_time(0);
+        harness
+            .handle
+            .window()
+            .invoke_labels_overlay_add_requested();
+        harness.driver.advance_time(0);
+        click_field_centre(harness, "Label title");
+        assert_eq!(
+            harness.text_focus_count(),
+            1,
+            "the clicked title field is the one counted stop"
+        );
+        harness
+            .handle
+            .window()
+            .invoke_labels_overlay_form_cancelled();
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_task_model().labels_open,
+            "the overlay stays open on the roster face"
+        );
+        assert_eq!(
+            harness.text_focus_count(),
+            0,
+            "the cancel close's reset re-baselined the text count"
+        );
+        // The keyboard survived the cancel close: the overlay's own
+        // Escape closes it and the menu chord resolves on the bare
+        // view (the #1821 face).
+        harness.stroke(parse("Escape").expect("Escape parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_task_model().labels_open,
+            "the overlay's Escape closed it"
+        );
+        harness.stroke(parse("Ctrl+Shift+m").expect("chord parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            keyboard(harness).get_menu_open(),
+            "the menu chord resolves right after the labels cancel close"
+        );
+    });
 }

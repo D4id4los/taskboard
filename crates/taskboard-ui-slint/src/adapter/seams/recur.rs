@@ -203,6 +203,10 @@ pub(in crate::adapter) fn install_recur_seams(window: &AppWindow, adapter: &Rc<R
     a.pause_start_draft = staged;
     a.recur_pause_open = false;
     a.route(&window, ActionId::SeriesPauseCommit);
+    // The D20 census law (#2065 row 1): the accept's commit close
+    // unmounts the focused THROUGH field with no loss event — the
+    // settle runs after the route (#2044's placement).
+    a.settle_popover_disarm_facts(&window);
 
     });
     install_seam!(window: window.on_task_recur_pause_cancelled, adapter: adapter; // slint: task-recur-pause-cancelled

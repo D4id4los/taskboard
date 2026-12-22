@@ -92,12 +92,21 @@ pub(in crate::adapter) fn install_tracking_seams(
     // The outside click is a ladder step (D-TS1): the form child ends
     // alone (N1's generic rung); the list closes the overlay.
     let state = a.state.load();
-    let outcomes = match a.view_state.cancel_top_child(&state) {
+    let ladder_child = a.view_state.cancel_top_child(&state);
+    let ladder_stepped = ladder_child.is_some();
+    let outcomes = match ladder_child {
         Some(outcomes) => outcomes,
         None => a.view_state.close_track_entries(),
     };
     a.apply_outcomes(&window, &outcomes);
     a.finish_mutation(&window);
+    // The D20 census law (#2065 row 8): the ladder step unmounts the
+    // focused form child with no loss event and the flow stays open —
+    // the direct reset only, on the cancel_top_child arm (the overlay
+    // close is the flow-end funnel's).
+    if ladder_stepped {
+        Adapter::reset_editing_facts(&window);
+    }
 
     });
 

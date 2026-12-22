@@ -3,8 +3,8 @@
 //! Tracking chip/badge, notification/alarm rows, right-click outside, body/ghost clicks, tooltip survival, tracker kind, review surface, entries overlay, and bar dropdown journeys.
 
 use crate::journeys_support::{
-    bar_facts, current_view, keyboard, local_midnight, press_preset, raw_key, rotation_settings,
-    state_board, tooltip_state,
+    bar_facts, click_field_centre, current_view, journal_ledger_state, keyboard, local_midnight,
+    press_preset, raw_key, rotation_settings, state_board, tooltip_state,
 };
 use crate::support;
 use chrono::TimeDelta;
@@ -1462,4 +1462,116 @@ fn the_bar_dropdown_ladder_declines_the_action_layer_under_every_preset() {
             },
         );
     }
+}
+
+// -- #2065: the reflection editor's two closes' census legs -----------
+// The census counts are the oracle (the #1846 caveat: never
+// `focused_label()` on text inputs). The editor is an inline review
+// view surface — no flow, no census site, and no height-edge grab on
+// the view — so the closes run the settle spelling (reset + handback,
+// the view-scope refocus is the restore).
+
+/// US-4/S2's commit face (#2065 row 11): the editor's commit seam
+/// clears the drafts and closes the editor with the text field focused
+/// — the field unmounts firing no loss event, so only the seam's
+/// disarm settle could re-baseline the census. The commit's own mask
+/// is `us9_s3_the_editor_commits_the_exact_change_mask`'s pin (the
+/// board-drag file's); this leg's behavior is the close's settle.
+#[test]
+fn us4_s2_reflection_commit_close_rebaselines_the_census() {
+    let (_id, state) = journal_ledger_state();
+    support::harness::run_journey(state, move |harness| {
+        // The window is sized before the row activation (the geometry
+        // journeys' idiom, #2114's site-3 leg): the a11y traversal
+        // visits visible items only, so the editor's field below the
+        // ledger must sit inside the window to be addressable.
+        harness.driver.set_window_size(1000, 900);
+        harness.press(ActionId::NavPrevView);
+        harness.driver.advance_time(0);
+        harness.press(ActionId::NavPrevView);
+        harness.driver.advance_time(0);
+        assert_eq!(harness.handle.window().get_current_view(), View::Review);
+        harness.handle.window().invoke_reflection_row_activated(0);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_reflection_editor_open(),
+            "the editor opened"
+        );
+        click_field_centre(harness, "Journal entry text (empty = clear)");
+        assert_eq!(
+            harness.text_focus_count(),
+            1,
+            "the clicked text field is the one counted stop"
+        );
+        harness.handle.window().invoke_reflection_editor_committed();
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_reflection_editor_open(),
+            "the commit closed the editor"
+        );
+        assert_eq!(
+            harness.text_focus_count(),
+            0,
+            "the commit close's settle re-baselined the text count"
+        );
+        // The keyboard survived: the menu chord resolves right after
+        // the commit close (the #1821 face).
+        harness.stroke(parse("Ctrl+Shift+m").expect("chord parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            keyboard(harness).get_menu_open(),
+            "the menu chord resolves right after the reflection commit close"
+        );
+    });
+}
+
+/// US-4/S2's cancel face (#2065 row 12): the editor's cancel seam
+/// discards the drafts and closes the editor with the text field
+/// focused — the same unmount law as the commit's, so the cancel seam
+/// carries the same disarm settle.
+#[test]
+fn us4_s2_reflection_cancel_close_rebaselines_the_census() {
+    let (_id, state) = journal_ledger_state();
+    support::harness::run_journey(state, move |harness| {
+        // The window is sized before the row activation (the geometry
+        // journeys' idiom, #2114's site-3 leg): the a11y traversal
+        // visits visible items only, so the editor's field below the
+        // ledger must sit inside the window to be addressable.
+        harness.driver.set_window_size(1000, 900);
+        harness.press(ActionId::NavPrevView);
+        harness.driver.advance_time(0);
+        harness.press(ActionId::NavPrevView);
+        harness.driver.advance_time(0);
+        assert_eq!(harness.handle.window().get_current_view(), View::Review);
+        harness.handle.window().invoke_reflection_row_activated(0);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_reflection_editor_open(),
+            "the editor opened"
+        );
+        click_field_centre(harness, "Journal entry text (empty = clear)");
+        assert_eq!(
+            harness.text_focus_count(),
+            1,
+            "the clicked text field is the one counted stop"
+        );
+        harness.handle.window().invoke_reflection_editor_cancelled();
+        harness.driver.advance_time(0);
+        assert!(
+            !harness.handle.window().get_reflection_editor_open(),
+            "the cancel closed the editor"
+        );
+        assert_eq!(
+            harness.text_focus_count(),
+            0,
+            "the cancel close's settle re-baselined the text count"
+        );
+        // The keyboard survived the cancel close (the #1821 face).
+        harness.stroke(parse("Ctrl+Shift+m").expect("chord parses"));
+        harness.driver.advance_time(0);
+        assert!(
+            keyboard(harness).get_menu_open(),
+            "the menu chord resolves right after the reflection cancel close"
+        );
+    });
 }
