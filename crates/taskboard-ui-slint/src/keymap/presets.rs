@@ -160,6 +160,15 @@ impl Preset {
             // own keys ride the monopoly, the walk pair, and the
             // focused stops' raw-key halves.
             ContextId::CaptureDialog,
+            // The due/scheduled date editors (#2158, operator ruling
+            // 2026-12-21 — the fielded-popover type rule, Decision
+            // 55): a total mask like `HabitQuota` — while the
+            // `Flow::EditDate` editor holds, no key reaches the
+            // surface beneath it; the editor's own keys ride the
+            // field's raw-key half and the picker-phase grammar (the
+            // head's `DatePicker` completion), and the mask's Escape
+            // rung is the clean-close ladder's funnel.
+            ContextId::DateEditor,
             // The full habit editor (#1780): a total mask like
             // `HabitHistory` — while the variant mounts as the
             // TaskDetail root, the editor's own dismiss binding heads
@@ -541,6 +550,12 @@ const MODAL_DISMISS_ROWS: &[(ActionId, ContextId, &[&str])] = &[
     // funnel (the mask arms vi-only; the row is shared data for
     // every preset's symmetry).
     (ActionId::ModeNormal, ContextId::EditorNormal, &["Escape"]),
+    // #2158: `ContextId::DateEditor` masks `ViInsert`/`Global`, so raw
+    // Escape must be bound directly in the head context (the
+    // #1742 spelling). The row resolves the SAME `ModeNormal` funnel
+    // the `ViInsert` twin routes to today, so the r4-D25 ladder's
+    // step-back/clean-close semantics stay byte-equal.
+    (ActionId::ModeNormal, ContextId::DateEditor, &["Escape"]),
 ];
 
 /// Emacs `Ctrl+g` modal dismissal alternates (#1742, #1743, #1744, #1745):

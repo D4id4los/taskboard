@@ -594,6 +594,30 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
          AppUndoBranches; the picker's only opener is the chord, so no \
          route exists",
     ),
+    // The chord routes over the DATE EDITOR (#2158, operator ruling
+    // 2026-12-21 — the fielded-popover type rule, Decision 55): the
+    // editor arms the `DateEditor` total mask (the declared
+    // `Flow::EditDate` head), so the same Global chords CANNOT
+    // resolve over it — the setter's truncation shape, one
+    // flow-backed member later.
+    (
+        "editor-overlay",
+        "menu-host",
+        "ExclusiveByMask",
+        "the editor's arming head DateEditor is a total mask (#2158; \
+         presets' masks list; visible_chain truncates to \
+         [DateEditor]) — AppMenu's Global chord never resolves; the \
+         pointer route eats the affordance click (the editor's \
+         underlay)",
+    ),
+    (
+        "editor-overlay",
+        "undo-picker",
+        "ExclusiveByMask",
+        "the same total-mask truncation (#2158) blocks \
+         AppUndoBranches; the picker's only opener is the chord, so no \
+         route exists",
+    ),
     // The exclusivity row (the stage-3 revision's re-verdict): the
     // direct opener route is exclusive, but the menu-over-armed-
     // setter interposes a co-open route — riding the SETTER's

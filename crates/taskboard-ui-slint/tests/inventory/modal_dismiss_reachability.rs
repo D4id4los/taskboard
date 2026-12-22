@@ -69,6 +69,11 @@ enum FlowSurfaceClass {
     /// Non-masking overlay flow mounted on `ModalDialogHost` or
     /// `AnchoredOverlayHost` (`scope_head()` is empty; dismissal rides
     /// `ViInsert` or foreign-flow settle).
+    // Vacuous since both awaited fielded-popover members carry their
+    // masks (#2157's `CaptureDialog`, #2158's `DateEditor`): the
+    // classification vocabulary stays — a future non-masking overlay
+    // flow re-arms this arm.
+    #[allow(dead_code)]
     NonMaskingOverlay,
     /// Inline text editor, move/drag mode, inline confirm strip, child picker
     /// riding a parent modal's mask, or `FlowTag::None`.
@@ -89,9 +94,10 @@ const fn classify_flow_tag(tag: FlowTag) -> FlowSurfaceClass {
         // The capture dialog masks (#2157, the fielded-popover type
         // rule's fourth member): the declared head truncates the
         // chain while the dialog holds.
-        | FlowTag::Capture => FlowSurfaceClass::MaskingModal,
-
-        FlowTag::EditDate => FlowSurfaceClass::NonMaskingOverlay,
+        // The date editors' declared head masks (#2158 — the
+        // fielded-popover type rule's flow-backed member).
+        | FlowTag::Capture
+        | FlowTag::EditDate => FlowSurfaceClass::MaskingModal,
 
         FlowTag::None
         | FlowTag::Create
@@ -374,6 +380,11 @@ impl ModalSurface {
             Self::DueEditor => {
                 shell.mode = Mode::Insert;
                 shell.date_picker_grid = true;
+                // #2158: the editor's mirror bit rides too — the
+                // oracle exercises the boolean fallback's completed
+                // head (byte-equal: the chain walk returns the same
+                // completed head either way).
+                shell.date_editor = true;
                 &[FlowTag::EditDate]
             }
             Self::BoardColorPick => &[FlowTag::BoardColorPick],

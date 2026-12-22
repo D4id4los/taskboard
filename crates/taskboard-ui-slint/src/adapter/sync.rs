@@ -2423,6 +2423,12 @@ impl Adapter {
         self.shell.review_walk = self
             .view_state
             .chain_has_flow(|flow| matches!(flow, crate::view_state::Flow::ReviewWalk { .. }));
+        // The date editors' mask mirror (#2158): the `Flow::EditDate`
+        // chain-wide truth (the palette precedent — a child level on
+        // the chain's top must not unmask the editor).
+        self.shell.date_editor = self
+            .view_state
+            .chain_has_flow(|flow| matches!(flow, crate::view_state::Flow::EditDate { .. }));
         // The notification surface's engagement mirror (US-6/W-6,
         // D-N1): armed while the cursor holds AND rows exist; rows
         // emptying disarms (the posture's letter).

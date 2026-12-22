@@ -699,6 +699,11 @@ expression: rows
         - sequence:
             - Escape
           action: mode.normal
+    - context: date-editor
+      bindings:
+        - sequence:
+            - Escape
+          action: mode.normal
     - context: habit-editor
       bindings:
         - sequence:
@@ -1673,6 +1678,11 @@ expression: rows
         - sequence:
             - Escape
           action: mode.normal
+    - context: date-editor
+      bindings:
+        - sequence:
+            - Escape
+          action: mode.normal
     - context: habit-editor
       bindings:
         - sequence:
@@ -2347,6 +2357,11 @@ expression: rows
             - Escape
           action: menu.dismiss
     - context: capture-dialog
+      bindings:
+        - sequence:
+            - Escape
+          action: mode.normal
+    - context: date-editor
       bindings:
         - sequence:
             - Escape

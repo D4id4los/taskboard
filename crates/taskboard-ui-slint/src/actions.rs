@@ -137,6 +137,17 @@ pub enum ContextId {
     /// monopoly, the commit-and-continue Return, the 2-stop walk
     /// pair, the target dropdown's ladder) starves behind the mask.
     CaptureDialog,
+    /// The due/scheduled date editors (#2158, operator ruling
+    /// 2026-12-21 — the fielded-popover type rule, Decision 55): a
+    /// total mask like `SeriesPause` — while the `Flow::EditDate`
+    /// editor holds, no key reaches the surface beneath it. The
+    /// editor is flow-backed, so its dismissal is the resolver route
+    /// itself: the head binds raw Escape to the same `ModeNormal`
+    /// funnel the ladder reads, the picker phases complete the head
+    /// with the `DatePicker` grammar (keyscope's phase-aware
+    /// insertion), and every other stroke the editor's own
+    /// arms/stops do not claim starves behind the mask.
+    DateEditor,
     /// The full habit editor (#1780): a total mask like `HabitHistory` —
     /// the modal context while the habit variant mounts as the
     /// `TaskDetail` root (`subject_habit` holds); raw Escape / Emacs
@@ -222,6 +233,7 @@ impl ContextId {
             Self::HabitCreate => "habit-create",
             Self::SeriesPause => "series-pause",
             Self::CaptureDialog => "capture-dialog",
+            Self::DateEditor => "date-editor",
             Self::HabitEditor => "habit-editor",
             Self::BoardColorPick => "board-color-pick",
             Self::UndoPicker => "undo-picker",

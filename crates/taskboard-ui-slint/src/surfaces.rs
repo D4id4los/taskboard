@@ -540,6 +540,17 @@ impl FlowTag {
                 ContextId::ViInsert,
                 ContextId::Global,
             ],
+            // The due/scheduled date editors (#2158, operator ruling
+            // 2026-12-21 — the fielded-popover type rule, Decision
+            // 55): the flow-masked twin of `BoardColorPick` — the
+            // declared `DateEditor` head truncates the visible chain
+            // while `Flow::EditDate` holds; keyscope completes the
+            // head phase-aware with the picker grammar (D25/D-δ1).
+            FlowTag::EditDate => &[
+                ContextId::DateEditor,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ],
             _ => &[],
         }
     }
@@ -1135,10 +1146,12 @@ mod tests {
             ]
         );
         // The capture dialog masks (the #2157 member: the declared
-        // head is the flow-modal idiom's triple); the date editor is
-        // a non-masking flow (its picker grid rides the DatePicker
-        // context, non-masking by D25); the recur editor masks, like
-        // the entries overlay.
+        // head is the flow-modal idiom's triple); the date editor
+        // masks (#2158 — the fielded-popover type rule's flow-backed
+        // member): its declared head is the `DateEditor` total mask;
+        // the picker phases complete it with the `DatePicker` grammar
+        // in keyscope. The recur editor masks, like the entries
+        // overlay.
         assert_eq!(
             FlowTag::Capture.scope_head(),
             &[
@@ -1147,7 +1160,14 @@ mod tests {
                 ContextId::Global,
             ]
         );
-        assert_eq!(FlowTag::EditDate.scope_head(), &[]);
+        assert_eq!(
+            FlowTag::EditDate.scope_head(),
+            &[
+                ContextId::DateEditor,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ]
+        );
         assert_eq!(FlowTag::None.scope_head(), &[]);
     }
 }
