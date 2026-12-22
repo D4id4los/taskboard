@@ -26,12 +26,23 @@
 #               the exclusive lock exists to keep heavy-command
 #               concurrency at 1; a zero-Rust clippy run is not a heavy
 #               command and never skips the floor check.
+#   skip      — NO staged path is Rust-relevant AND this lane's target
+#               dir has never built (#2211, operator decision 19,
+#               2026-12-22): a docs-only commit in a never-built lane
+#               skips the hook's clippy step entirely — nothing Rust is
+#               staged, so the run cannot change clippy's verdict; the
+#               hook's other steps still run and the first Rust commit
+#               in this lane is gated as today. "Never built" is the
+#               warmth check below read as never-built: neither marker
+#               is a directory that lists non-empty (covers the absent
+#               target dir, a dir without a completed-build marker, and
+#               a partially built dir — no unit ever completed).
 #   gated     — at least one staged path is Rust-relevant (*.rs,
 #               Cargo.toml, Cargo.lock, .cargo/*.toml), OR the staged
-#               set could not be determined, OR the cache-warmth check
-#               fails (fresh worktree, wiped target/, unreadable dir —
-#               conservative default: never weaken the gate by
-#               accident).
+#               set could not be determined (conservative default:
+#               never weaken the gate by accident — unconditional on
+#               cache state, so every commit that could compile is
+#               gated).
 #
 # Usage: scripts/commit-clippy-mode.sh   (inside a git repository)
 # Exit: 0 with the verdict on stdout; 1 = not a git repository.
@@ -69,7 +80,9 @@ fi
 # explicit CARGO_TARGET_DIR -> branch target dir via
 # target-dir-for-branch.sh --print-only --auto (agent worktrees, no writes)
 # -> checkout-local target/. "Non-empty" means at least one entry beyond
-# . and ..; an unreadable or missing dir is undeterminable ⇒ gated.
+# . and ..; an unreadable or missing dir is not provably warm —
+# not-warm + docs-only ⇒ skip, not-warm + Rust-relevant ⇒ gated via the
+# staged-path check above (#2211, operator decision 19, 2026-12-22).
 target_dir="${CARGO_TARGET_DIR:-}"
 if [[ -z $target_dir ]]; then
   helper="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/target-dir-for-branch.sh"
@@ -85,8 +98,11 @@ fi
 # dropped that directory entirely — fingerprints now live under
 # `debug/build/<crate>/<hash>/fingerprint`. Either a non-empty
 # `debug/.fingerprint` or a non-empty `debug/build` proves the target dir
-# has actually built before; an unreadable or missing marker ⇒ gated
-# (conservative default, unchanged).
+# has actually built before. Anything not provably warm reads not-warm
+# (an unreadable or missing marker included): not-warm + docs-only ⇒
+# skip per #2211 (operator decision 19, 2026-12-22); not-warm +
+# Rust-relevant ⇒ gated via the staged-path check — the conservative
+# default still holds for every commit that could compile.
 debug_dir="${target_dir%/}/debug"
 classic_fingerprints="${debug_dir}/.fingerprint"
 new_layout_builds="${debug_dir}/build"
@@ -100,5 +116,10 @@ done
 if $warm; then
   echo "preflight"
 else
-  echo "gated"
+  # #2211 (operator decision 19, 2026-12-22): a docs-only commit in a
+  # lane whose target dir has never built skips the clippy step —
+  # nothing Rust is staged, so the run cannot change clippy's verdict;
+  # the hook's other steps still run and the first Rust commit in this
+  # lane is gated as today.
+  echo "skip"
 fi

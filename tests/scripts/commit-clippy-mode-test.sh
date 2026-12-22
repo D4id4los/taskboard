@@ -3,12 +3,14 @@
 # clippy admission branch (#1274).
 #
 # Typed outcomes only (no text assertions beyond the mode helper's
-# two-verdict contract, which IS the machine interface): the helper's
-# verdict is asserted exactly, and the end-to-end proof (test 5)
-# asserts completion of a docs-only commit's clippy step through
-# `memory-gate.sh --preflight` while the memory-gate lock is HELD —
-# AC-1 of the D2 plan. Time-manipulation rule honored: completion is
-# awaited by a poll-with-deadline loop, never sleeps-then-hope.
+# three-verdict contract (preflight|gated|skip), which IS the machine
+# interface): the helper's verdict is asserted exactly, and the
+# end-to-end proofs (tests 5 and 6) assert completion of a docs-only
+# commit's hook steps — preflight clippy through `memory-gate.sh
+# --preflight` (5), skip with no clippy at all (6, #2211) — while the
+# memory-gate lock is HELD — AC-1 of the D2 plan. Time-manipulation
+# rule honored: completion is awaited by a poll-with-deadline loop,
+# never sleeps-then-hope.
 #
 # Usage: tests/scripts/commit-clippy-mode-test.sh  (repo root or anywhere)
 set -euo pipefail
@@ -110,16 +112,45 @@ echo "ok 4a - Cargo 1.100 debug/build-only warmth -> preflight"
 
 # ---------------------------------------------------------------------------
 # 4b. Cold cache (#1424 premise, layout-independent): when NEITHER
-#     warmth marker is non-empty, a docs-only staged set falls back to
-#     gated (conservative default).
+#     warmth marker is non-empty, a docs-only staged set skips the
+#     clippy step entirely (#2211, operator decision 19, 2026-12-22) —
+#     nothing Rust is staged, so no clippy run can change the verdict.
 # ---------------------------------------------------------------------------
 repo4b="$(new_fixture_repo repo4b)"
 rm -rf "$repo4b/target/debug/.fingerprint" "$repo4b/target/debug/build"
 printf 'more\n' >>"$repo4b/docs/readme.md"
 git -C "$repo4b" add docs/
 verdict="$(cd "$repo4b" && bash "$repo4b/scripts/commit-clippy-mode.sh")"
-[[ $verdict == gated ]] || fail "4b: cold cache gave '$verdict', want gated"
-echo "ok 4b - cold cache (both markers absent) -> gated"
+[[ $verdict == skip ]] || fail "4b: cold cache gave '$verdict', want skip"
+echo "ok 4b - cold cache (markers absent, target dir present) + docs-only -> skip (#2211 decision 19)"
+
+# ---------------------------------------------------------------------------
+# 4c. Never-built lane (#2211, operator decision 19, 2026-12-22): the
+#     fresh scheme-D planner lane's shape — no target dir at all (the
+#     branch dir is created only by a real build; --print-only never
+#     creates it). A docs-only staged set skips the clippy step.
+# ---------------------------------------------------------------------------
+repo4c="$(new_fixture_repo repo4c)"
+rm -rf "$repo4c/target"
+printf 'more\n' >>"$repo4c/docs/readme.md"
+git -C "$repo4c" add docs/
+verdict="$(cd "$repo4c" && bash "$repo4c/scripts/commit-clippy-mode.sh")"
+[[ $verdict == skip ]] || fail "4c: never-built lane (no target dir) gave '$verdict', want skip"
+echo "ok 4c - never-built lane (no target dir) + docs-only -> skip (#2211 decision 19)"
+
+# ---------------------------------------------------------------------------
+# 4d. Guard (conservative default unchanged): the skip must never leak
+#     into a Rust-relevant commit regardless of cache state — a staged
+#     *.rs among docs in the same never-built shape stays gated.
+# ---------------------------------------------------------------------------
+repo4d="$(new_fixture_repo repo4d)"
+rm -rf "$repo4d/target"
+printf 'fn main() {}\n' >"$repo4d/src_stub.rs"
+printf 'more\n' >>"$repo4d/docs/readme.md"
+git -C "$repo4d" add docs/ src_stub.rs
+verdict="$(cd "$repo4d" && bash "$repo4d/scripts/commit-clippy-mode.sh")"
+[[ $verdict == gated ]] || fail "4d: never-built lane with staged *.rs gave '$verdict', want gated"
+echo "ok 4d - never-built lane + staged *.rs among docs -> gated (unchanged)"
 
 # ---------------------------------------------------------------------------
 # 5. The proof-of-law test (#1274, AC-1): with the memory-gate lock HELD
@@ -175,4 +206,61 @@ wait "$hook_pid" && hook_ok=1 || true
 grep -q '^cargo-stub invoked: clippy --workspace' "$log" || fail "5: the stubbed clippy step never ran (log: $(cat "$log" 2>/dev/null))"
 echo "ok 5 - docs-only clippy step completed through --preflight while the memory-gate lock was HELD"
 
-echo "commit-clippy-mode fixture: 7/7 ok"
+# ---------------------------------------------------------------------------
+# 6. End-to-end skip proof (#2211, operator decision 19, 2026-12-22): in
+#    a never-built lane (no target dir at all), a docs-only commit's
+#    hook completes with the memory-gate lock HELD — the skip verdict
+#    runs no cargo clippy at all (a `gated` verdict here would queue
+#    behind the holder and blow the deadline) — while the hook's
+#    non-clippy steps still run (the stub logs fmt). Asserted on the
+#    stub log, never on the hook output: the skip branch's own echo
+#    says "clippy", but the log only records cargo invocations.
+# ---------------------------------------------------------------------------
+repo6="$(new_fixture_repo repo6)"
+rm -rf "$repo6/target"
+mkdir -p "$repo6/bin"
+cat >"$repo6/bin/cargo" <<'STUB'
+#!/usr/bin/env bash
+printf 'cargo-stub invoked: %s\n' "$*" >>"${CARGO_STUB_LOG:?}"
+exit 0
+STUB
+chmod +x "$repo6/bin/cargo"
+lock6_file="$(git -C "$repo6" rev-parse --path-format=absolute --git-common-dir)/memory-gate.lock"
+# Hold the lock for the whole window; released when the subshell dies.
+flock "$lock6_file" -c 'sleep 60' &
+holder6_pid=$!
+cleanup_holder6() { kill "$holder6_pid" 2>/dev/null || true; wait "$holder6_pid" 2>/dev/null || true; }
+trap 'cleanup_holder6; cleanup_holder; rm -rf "$scratch"' EXIT
+sleep 0.2 # let the holder take the flock (kernel-guaranteed by flock return)
+flock -n "$lock6_file" true 2>/dev/null && fail "6: could not acquire test hold on $lock6_file"
+
+printf 'skip probe\n' >"$repo6/docs/probe.md"
+git -C "$repo6" add docs/probe.md
+
+log6="$repo6/cargo-stub.log"
+rm -f "$log6"
+hook6_ok=0
+deadline6=$(( $(date +%s) + 30 ))
+( cd "$repo6" && PATH="$repo6/bin:$PATH" CARGO_STUB_LOG="$log6" \
+    bash "$repo6/.githooks/pre-commit" ) >"$repo6/hook.out" 2>&1 &
+hook6_pid=$!
+while kill -0 "$hook6_pid" 2>/dev/null; do
+  if (( $(date +%s) >= deadline6 )); then
+    kill "$hook6_pid" 2>/dev/null || true
+    sed 's/^/    /' "$repo6/hook.out" >&2
+    fail "6: docs-only hook did not complete within 30s in a never-built lane while the memory-gate lock was HELD (gated-mode queueing?)"
+  fi
+  sleep 0.5
+done
+wait "$hook6_pid" && hook6_ok=1 || true
+[[ $hook6_ok -eq 1 ]] || {
+  sed 's/^/    /' "$repo6/hook.out" >&2
+  fail "6: the hook exited nonzero in a never-built lane"
+}
+grep -q '^cargo-stub invoked: fmt --all' "$log6" || fail "6: the hook's non-clippy steps did not run (log: $(cat "$log6" 2>/dev/null))"
+if grep -q 'clippy' "$log6"; then
+  fail "6: the skip verdict still invoked clippy (log: $(cat "$log6"))"
+fi
+echo "ok 6 - docs-only commit in a never-built lane: hook completes with the lock held; fmt ran; clippy skipped"
+
+echo "commit-clippy-mode fixture: 10/10 ok"
