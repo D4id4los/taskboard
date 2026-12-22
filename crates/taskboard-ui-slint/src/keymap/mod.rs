@@ -1782,6 +1782,12 @@ mod tests {
                     // like `TimerSetter` — while the form holds, no
                     // key reaches the view beneath it.
                     ContextId::HabitCreate,
+                    // The series pause editor (#2154, operator
+                    // ruling 2026-12-21 — the fielded-popover type
+                    // rule): non-flow modal masking like
+                    // `TimerSetter` — while the editor holds, no key
+                    // reaches the detail beneath it.
+                    ContextId::SeriesPause,
                     // The full habit editor (#1780): non-flow modal
                     // masking like `HabitHistory` / `HabitQuota`.
                     ContextId::HabitEditor,

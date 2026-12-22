@@ -250,6 +250,20 @@ fn independent_popover_mask_arm(shell: &KeymapShell) -> Option<Vec<ContextId>> {
             ContextId::Global,
         ]);
     }
+    if shell.series_pause {
+        // The series pause editor's mask (#2154, operator ruling
+        // 2026-12-21 — the fielded-popover type rule's last unmasked
+        // member): while the editor holds, NO key resolves against
+        // the detail beneath it — the head binds nothing, so every
+        // stroke the editor's own arms/stops do not claim starves
+        // behind the mask, and the Global chords are inert until the
+        // doorway Escape dismisses it.
+        return Some(vec![
+            ContextId::SeriesPause,
+            ContextId::ViInsert,
+            ContextId::Global,
+        ]);
+    }
     None
 }
 /// The ordered context stack under the pulled facts. Byte-equal to
@@ -530,6 +544,19 @@ pub fn habit_create_dismisses(open: bool, stroke: crate::keymap::Stroke) -> bool
 /// the funnel: the resolver never sees the stroke from this surface.
 #[must_use]
 pub fn habit_pause_dismisses(open: bool, stroke: crate::keymap::Stroke) -> bool {
+    open && is_bare(stroke) && stroke.named_name() == Some("Escape")
+}
+
+/// The series pause editor's dismissal arm (#2154, the twins'
+/// shape — the operator's fielded-popover type rule): bare Escape
+/// ahead of the resolver — the armed editor is presentation state,
+/// so its Escape is an explicit decline routed to the adapter's
+/// disarm funnel (cancel writes nothing). Today no arm exists and
+/// the Global `TaskMoveCancel` Escape row resolves BENEATH the open
+/// editor (the walk cancel runs while the editor stays open) — the
+/// leak this arm closes.
+#[must_use]
+pub fn series_pause_dismisses(open: bool, stroke: crate::keymap::Stroke) -> bool {
     open && is_bare(stroke) && stroke.named_name() == Some("Escape")
 }
 
@@ -1592,6 +1619,25 @@ mod tests {
             scope_stack(&i),
             vec![
                 ContextId::HabitCreate,
+                ContextId::ViInsert,
+                ContextId::Global,
+            ]
+        );
+    }
+
+    #[test]
+    fn series_pause_arms_its_masking_scope_head() {
+        let shell = KeymapShell {
+            series_pause: true,
+            view: Some(ContextId::TaskDetail),
+            ..KeymapShell::default()
+        };
+        let no_flow = Flow::None;
+        let i = inputs(&shell, &no_flow, false, false);
+        assert_eq!(
+            scope_stack(&i),
+            vec![
+                ContextId::SeriesPause,
                 ContextId::ViInsert,
                 ContextId::Global,
             ]

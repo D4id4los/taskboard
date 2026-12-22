@@ -642,10 +642,12 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
         "timer-setter",
         "palette",
         "ExclusiveByAdapter",
-        "chunk B3b: the palette chord resolves over the mask-less \
-         setter — the OpenPalette arm's settle_sibling_popovers \
-         closes the setter before the palette mounts (the us4_s2 \
-         journey pins the leg)",
+        "chunk B3b (the direct-opener face — the #2111 option-B \
+         ruling masked the chord face, see the menu-host row above): \
+         the palette's direct dispatch_action opener runs \
+         settle_sibling_popovers, closing the setter before the \
+         palette mounts (the us4_s2 remaining-openers journey pins \
+         the leg)",
     ),
     (
         "timer-setter",
@@ -661,10 +663,11 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
         "timer-setter",
         "flow chords (capture, focus overlay, review walk)",
         "ExclusiveByAdapter",
-        "chunk B3b: the three flow chords resolve over the mask-less \
-         setter — the BeginCapture / ToggleFocusMode-open / \
+        "chunk B3b (the direct-opener face — the chord face is the \
+         #2111 total mask): the BeginCapture / ToggleFocusMode-open / \
          OpenReviewWalk arms each run settle_sibling_popovers before \
-         their overlay mounts (the us4_s2 journey pins the legs)",
+         their overlay mounts (the us4_s2 remaining-openers journey \
+         pins the legs)",
     ),
     (
         "habits-pause",
@@ -695,16 +698,13 @@ const PAIR_TABLE: &[(&str, &str, &str, &str)] = &[
         "timer-setter",
         "habit-history",
         "ExclusiveByAdapter",
-        "Decision 28 (#1990): the history opener \
-         (open_habit_history_from_subject) runs \
-         settle_sibling_popovers before the dialog mounts — its \
-         Today-bound Ctrl+Shift+i chord (presets' Today row) still \
-         resolves over the mask-less setter's plain chain (the \
-         panel's open grab is the setter-scope FocusScope, not a \
-         text field; subject-gated — the walk cursor's habit row \
-         answers habit_edit_subject), so the settle — not a mask — \
-         is what forecloses the co-open (the us4_s3 journey pins \
-         the leg)",
+        "Decision 28 (#1990), re-worded by the #2111 option-B \
+         ruling: the history chord's face is the setter's total mask \
+         (the Today-bound Ctrl+Shift+i chord never resolves over the \
+         armed setter — the us4_s3 journey pins the inertness); the \
+         direct opener (open_habit_history_from_subject) runs \
+         settle_sibling_popovers before the dialog mounts — the \
+         settle is the row's remaining face",
     ),
     (
         "habits-pause",

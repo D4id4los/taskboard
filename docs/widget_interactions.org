@@ -671,8 +671,8 @@ landed):
 | Timer-setter (=on_timers_setter_opened=) | =src/adapter/seams/timer.rs= | habit-quota + habit-pause |
 | Habit-quota (the =(Flow::None, UiEffect::HabitQuotaEdit)= arm) | =src/adapter/interpret.rs= | timer-setter + habit-pause |
 | Habit-pause (the =(_, UiEffect::HabitPauseOpen)= arm + the =on_habits_pause_asked= seam) | =src/adapter/interpret.rs=, =src/adapter/seams/habit.rs= | timer-setter + habit-quota |
-| Command palette, export dialog, and the flow chords (capture, focus overlay, review walk) — B3b | the =OpenPalette= / =ExportDialogOpen= / =BeginCapture= / =ToggleFocusMode= / =OpenReviewWalk= arms in =src/adapter/interpret.rs= | the three popovers (the mask-less setter and pause editor are the live victims; the quota arm is defensive — its own total mask already blocks every chord) |
-| Habit history (=open_habit_history_from_subject= — the =(Flow::None, UiEffect::HabitHistoryOpen)= arm and the =on_habit_editor_history_clicked= seam; Decision 28, #1990; the palette's id-exact habit commit =settle_palette_target= at the =apply_palette_invoke= funnel, the =(Flow::Palette, UiEffect::ShowTask)= arm, and the =on_palette_row_activated= seam; #2006) | =src/adapter/effects.rs= | the three popovers (the export dialog's shape: the mask-less setter and pause editor are the live victims — its Today-bound chord rides the plain chain they keep; the quota arm is defensive) |
+| Command palette, export dialog, and the flow chords (capture, focus overlay, review walk) — B3b | the =OpenPalette= / =ExportDialogOpen= / =BeginCapture= / =ToggleFocusMode= / =OpenReviewWalk= arms in =src/adapter/interpret.rs= | the three popovers (the SETTER's chord face is masked too (#2111 option B) — its remaining settle rows are the direct dispatch_action routes' cross-close; the quota, the pause editor (#2150) and the series pause (#2154) arms are defensive — their own total masks already block every chord; the #2154 re-pin: the pause editor's five chord-route rows read ExclusiveByMask) |
+| Habit history (=open_habit_history_from_subject= — the =(Flow::None, UiEffect::HabitHistoryOpen)= arm and the =on_habit_editor_history_clicked= seam; Decision 28, #1990; the palette's id-exact habit commit =settle_palette_target= at the =apply_palette_invoke= funnel, the =(Flow::Palette, UiEffect::ShowTask)= arm, and the =on_palette_row_activated= seam; #2006) | =src/adapter/effects.rs= | the three popovers (the export dialog's shape: the SETTER's chord face is masked too (#2111) — the settle arm remains its direct-route cross-close; the quota, the pause editor (#2150) and the series pause (#2154) arms are defensive — their own total masks already block every chord) |
 
 Pointer-grammar note: the twins' DIRECT openers are pointer clicks
 outside the other popover's panel, so the first underlay eats the
@@ -786,8 +786,8 @@ with B3); unchanged: =OrderSanctioned=, =SharedUnderlay=,
 | menu-host | fly-out ActionMenu | SharedUnderlay (+ the C-4(a) routed dead space, clause 3) | root-panel dead space: level-back only while the non-compact fly-out is open; outside the host: the whole menu dismisses |
 | habits-quota | menu-host / undo-picker | ExclusiveByMask (the quota's arming head is a TOTAL mask — no chord resolves; the pointer route is underlay-exclusive the same way) | no co-open exists |
 | cascade-confirm | menu-host / undo-picker | ExclusiveByMask (the same total-mask shape) | no co-open exists |
-| timer-setter | menu-host / undo-picker / palette / export / habit-history / flow chords | ExclusiveByAdapter (B3/B3b: the settle disarms the setter before the opener mounts; habit-history joined the family per Decision 28, #1990) | no co-open exists (the former StackedAccepted rows) |
-| habits-pause | menu-host / undo-picker / palette / export / habit-history / flow chords | ExclusiveByAdapter (B3/B3b: the same settle; the pause editor is mask-less like the setter; habit-history joined per Decision 28, #1990) | no co-open exists |
+| timer-setter | menu-host / undo-picker / palette / export / habit-history / flow chords | ExclusiveByMask for the chord-only hosts (menu-host / undo-picker — the #2111 option-B ruling: the TimerSetter total mask truncates the chain, the chords are inert) / ExclusiveByAdapter for the direct openers (palette / export / habit-history / flow chords — B3/B3b: the settle disarms the setter before the opener mounts; habit-history joined the family per Decision 28, #1990) | no co-open exists (the former StackedAccepted rows) |
+| habits-pause | menu-host / undo-picker / palette / export / habit-history / flow chords | ExclusiveByMask (the #2150 option-1 ruling: the HabitPause arming head is a TOTAL mask — no chord resolves; the pointer route is underlay-exclusive the same way; the direct-opener settle rows keep the pairwise cross-close) | no co-open exists |
 | habits-quota | timer-setter / habits-pause | ExclusiveByAdapter (the pairwise cross-close) | no co-open exists |
 | timer-setter | habits-pause | ExclusiveByAdapter (the pairwise cross-close) | no co-open exists |
 | track-entries-host | track-entries-modal-host | ExclusiveByMountCondition (complementary view gates) | cannot co-open |
@@ -825,6 +825,23 @@ init) contains the chrome, the views, AND every window-level overlay
 host. The scope's own capture arm
 (=capture-key-pressed => intercept-key ? accept : reject=) is the
 single keyboard entry; a host carries no key handlers of its own.
+
+*The fielded-popover takeover (Decision 55, operator ruling
+2026-12-21, #2154):* every fielded popover — a popover hosting an
+input field — takes the keyboard over while it is open: no key
+reaches the surface underneath; only the popover's own keys work
+(Escape dismissal, the panel's own Tab/Shift+Tab walk, Return/Space
+on its focused controls, typed text). It is a type rule — a fielded
+popover found or added later inherits the posture without a new
+ruling. The guards: =fielded_popover_mask_census= (the two-sided
+source-scan census over every =KeymapShell= arming flag and every
+window-level overlay host) fails on an unclassified arming flag or
+an unclassified fielded host; =presets_mask_only_the_modal_contexts=
+pins the mask list. (Rulings: #2111 option B — the timer setter;
+#2150 option 1 — the habit pause editor and the create form; #2154 —
+the series pause editor and the rule itself. The known declared-head
+members awaiting their masks: the capture dialog #2157, the
+due/scheduled date editors #2158 — their issues carry the work.)
 
 *The capture-law yield exception (Decision 26.7, #1926 — recorded as
 law 2026-12-19):* the capture consults, ahead of the resolver's
@@ -1145,7 +1162,13 @@ copy is registered and structurally enforced by
    focused= or a derived watch proxy writing the =MaskWalkFacts.cursor=
    its focus gain means — so the walk arithmetic reads the control
    holding focus whatever moved it (a walk grab, a pointer, the mount
-   grab). A stop without a push desyncs the walk's wrap point.
+   grab). A stop without a push desyncs the walk's wrap point. The
+   one deliberate exception: a panel whose MOUNT posture is a non-zero
+   stop arms the mount cursor in =init= — a focus gained during init
+   never fires the stop's =changed focused= push (the initial-value
+   law) — and its census row states that arm as =CursorPush::Init=
+   with the why, checked inside the =init= block, never weakened to
+   "present anywhere".
 4. *The language limit is the drift guard.* Slint 1.18.1 cannot host
    the consumption edge once — no =changed= edge over another
    component's local property from a =global=, and the grab map needs

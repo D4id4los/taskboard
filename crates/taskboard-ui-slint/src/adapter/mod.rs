@@ -300,6 +300,11 @@ pub(crate) enum FocusSeam {
     /// its stop ladder (plus the joining board picker) lives under
     /// the same machinery (not subject-affine).
     HabitCreate,
+    /// The series pause editor (#2154): the quota's twin census
+    /// site — its four-stop walk ladder lives under the same
+    /// machinery (not subject-affine — the detail's subject is the
+    /// anchor).
+    SeriesPause,
 }
 
 impl FocusSeam {
@@ -329,6 +334,7 @@ impl FocusSeam {
             Self::HabitQuota => 19,
             Self::HabitPause => 20,
             Self::HabitCreate => 21,
+            Self::SeriesPause => 22,
         }
     }
 
@@ -1780,6 +1786,10 @@ impl crate::UiHandle {
                 // view derive rides them.
                 | ContextId::HabitPause
                 | ContextId::HabitCreate
+                // The series pause editor's mask (#2154, the quota's
+                // twin): a non-routable mask context — the editor is
+                // presentation state; no view derive rides it.
+                | ContextId::SeriesPause
                 | ContextId::HabitEditor
                 | ContextId::BoardColorPick
                 | ContextId::UndoPicker

@@ -22,8 +22,10 @@
 //! kind: an inline row's law-2 needle is the armed-gated edge OPENING
 //! (the map is the edge's own branches), the law-2/4 map-existence
 //! check runs on `Function` rows only, and law 3's rows state PER STOP
-//! the push needle that must fire inside a `changed` handler. A
-//! component carrying SEVERAL
+//! whether the push is a `changed`-handler push or a deliberate
+//! `init` mount-cursor arm (`CursorPush::Init`, with the why — the
+//! initial-value law: a focus gained DURING init never fires the
+//! stop's `changed focused` push). A component carrying SEVERAL
 //! copies registers one row PER COPY (`HabitsSection` registers two),
 //! and the exhaustiveness scan counts the copies per component — one
 //! extent declaration per copy (law 1) — against the registered rows
@@ -63,8 +65,9 @@
 //! proof) are recorded in the stage-2/stage-3 reports. The
 //! #2150/#2154 registration's proofs (a registered inline row deleted
 //! — the count scan reddens naming the component; a registered inline
-//! row's extent declaration edited away in the source — law 1 reddens)
-//! are recorded in the follow-up pass's report.
+//! row's extent declaration, then its edge opening, edited away in the
+//! source — law 1, then law 2 redden) are recorded in the follow-up
+//! pass's report.
 //!
 //! The census does not own its walk: the exhaustiveness scan reads the
 //! `ui/` tree through `source_scan`'s shared `all_ui_slint_files`
@@ -92,6 +95,16 @@ enum CursorPush {
     /// The push lives inside a `changed` handler (the stop's own
     /// focus gain publishes it — the quota idiom's spelling).
     Changed(&'static str),
+    /// The push lives inside the panel's `init` block — legitimate
+    /// ONLY for a mount cursor the panel arms once per instantiation
+    /// (the initial-value law: a focus gained DURING init never fires
+    /// the stop's `changed focused` push, so a panel whose mount
+    /// posture is a non-zero stop must arm the cursor itself). `why`
+    /// states the mount posture the arm encodes.
+    Init {
+        needle: &'static str,
+        why: &'static str,
+    },
 }
 
 /// One registered full copy of the panel-owned walk idiom. Every
@@ -130,7 +143,7 @@ struct MaskWalkPanelRow {
     host_bindings: &'static [&'static str],
     /// Law 3: every stop's cursor push, each with the only handler
     /// kind allowed to carry it (the init seed does not count as a
-    /// push).
+    /// push; an `Init` arm is the deliberate mount-cursor exception).
     cursor_pushes: &'static [CursorPush],
 }
 
@@ -259,6 +272,39 @@ const MASK_WALK_PANELS: &[MaskWalkPanelRow] = &[
             CursorPush::Changed("MaskWalkFacts.cursor = 1;"),
             CursorPush::Changed("MaskWalkFacts.cursor = 2;"),
             CursorPush::Changed("MaskWalkFacts.cursor = 3;"),
+        ],
+    },
+    MaskWalkPanelRow {
+        file: "ui/views/task-view.slint",
+        component: "TaskView",
+        map_kind: MapKind::Inline,
+        extent_decl: "out property <int> watch-extent: 4;",
+        init_seed_extent: "MaskWalkFacts.extent = self.watch-extent;",
+        // No law-1 init cursor needle: the mount cursor's arm is law
+        // 3's deliberate `Init` arm below (never merely omitted).
+        init_seed_cursor: None,
+        changed_reseed: "changed watch-extent => { MaskWalkFacts.extent = self.watch-extent; }",
+        edge_block: "changed watch-mask-nonce => { if (MaskWalkFacts.armed) {",
+        grab_map_fn: None,
+        // No overlay host: the extent law rides the panel half
+        // directly (the create form's spelling).
+        host_bindings: &[],
+        // Stops 0-3 (Starts, Through, commit, cancel) publish on
+        // their own focus gains; the mount cursor is the deliberate
+        // `Init` arm (the initial-value law).
+        cursor_pushes: &[
+            CursorPush::Changed("MaskWalkFacts.cursor = 0;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 1;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 2;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 3;"),
+            CursorPush::Init {
+                needle: "MaskWalkFacts.cursor = 1;",
+                why: "the mount posture IS stop 1 — the ruled autofocus \
+                      through-field holds focus from its own init, and a \
+                      focus gained during init never fires the stop's \
+                      `changed focused` push, so the panel arms the mount \
+                      cursor once per instantiation",
+            },
         ],
     },
 ];
@@ -463,10 +509,14 @@ fn masked_panels_map_stops_through_grab_mask_control() {
     }
 }
 
-/// Law 3: every stop's cursor push fires INSIDE a `changed` handler of
-/// the rowed component. Presence alone cannot pin this — the init seed
-/// is not a push — so each hit is located by byte offset and must fall
-/// within a `changed` handler's body.
+/// Law 3: every stop's cursor push fires INSIDE the handler kind its
+/// row states — a `changed` handler of the rowed component (the
+/// stop's own focus gain), or, for a `CursorPush::Init`, the panel's
+/// `init` block (the deliberate mount-cursor arm; the initial-value
+/// law makes it the ONLY way a non-zero mount posture publishes).
+/// Presence alone cannot pin this — the init seed is not a push — so
+/// each hit is located by byte offset and must fall within a handler
+/// body of the stated kind.
 #[test]
 fn masked_panels_push_their_stop_cursors() {
     for row in MASK_WALK_PANELS {
@@ -474,6 +524,7 @@ fn masked_panels_push_their_stop_cursors() {
         let comp = row_component(&src, row);
         let body = comp.body_open + 1..comp.body_end;
         let changed = handler_bodies(&src, body.clone(), "changed");
+        let inits = handler_bodies(&src, body.clone(), "init");
         for push in row.cursor_pushes {
             let located = |needle: &str, handlers: &[std::ops::Range<usize>]| {
                 src.text
@@ -486,17 +537,34 @@ fn masked_panels_push_their_stop_cursors() {
                             .any(|range| at >= range.start && at + needle.len() <= range.end)
                     })
             };
-            let CursorPush::Changed(needle) = push;
-            assert!(
-                located(needle, &changed),
-                "{}::{} must publish its stop cursor inside a changed handler — \
-                 the push `{}` never fires in one; a stop without a push \
-                 desyncs the walk's wrap point (docs/widget_interactions.org, \
-                 \"The panel-owned walk idiom\", law 3)",
-                row.file,
-                row.component,
-                needle
-            );
+            match push {
+                CursorPush::Changed(needle) => {
+                    assert!(
+                        located(needle, &changed),
+                        "{}::{} must publish its stop cursor inside a changed handler — \
+                         the push `{}` never fires in one; a stop without a push \
+                         desyncs the walk's wrap point (docs/widget_interactions.org, \
+                         \"The panel-owned walk idiom\", law 3)",
+                        row.file,
+                        row.component,
+                        needle
+                    );
+                }
+                CursorPush::Init { needle, why } => {
+                    assert!(
+                        located(needle, &inits),
+                        "{}::{} must arm its mount cursor inside init — the push \
+                         `{}` never fires in one (the row's stated why: {why}); the \
+                         init arm is the initial-value law's deliberate spelling, \
+                         never a push weakened to \"present anywhere\" \
+                         (docs/widget_interactions.org, \"The panel-owned walk \
+                         idiom\", law 3)",
+                        row.file,
+                        row.component,
+                        needle
+                    );
+                }
+            }
         }
     }
 }
