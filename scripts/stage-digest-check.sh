@@ -111,7 +111,7 @@ self_test() {
     "$DIGEST_DIR_REL/planner.md" > "$tmp/good/$AGENTS_DIR_REL/tb-plan-low.md"
 
   # A root with every failure mode present.
-  cp -r "$tmp/good" "$tmp/bad"
+  cp -R "$tmp/good" "$tmp/bad"
   printf -- '- Bad section. [src: AGENTS.md §99]\n- Missing file. [src: nope.md §1]\n- Bad org section. [src: docs.org §7]\n' \
     > "$tmp/bad/$DIGEST_DIR_REL/planner.md"
   head -c $((DIGEST_CAP_BYTES + 1)) /dev/zero | tr '\0' 'x' \
