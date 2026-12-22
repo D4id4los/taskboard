@@ -226,6 +226,14 @@ pub enum StateCommand {
         remote: RemoteBoardId,
         /// The connector that will own the binding.
         connector: ConnectorId,
+        /// Publish posture (`publish_on`): after the bind-wipe, enqueue
+        /// the create-class ops for every live descendant left unbound,
+        /// plus `UpdateBoard` when the board is archived and one
+        /// `FlushBoardAppData` when the board holds document-lane
+        /// content. `false` (serde default) is today's behaviour
+        /// byte-for-byte.
+        #[serde(default)]
+        upload_local: bool,
     },
     /// Rename the named board's title (accepted no-op when unchanged;
     /// pushes as a full-send when the board is bound).

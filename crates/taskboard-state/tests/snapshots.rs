@@ -792,6 +792,7 @@ async fn s7_standalone_first_run_and_bind() {
         board: s.board_id(),
         remote: taskboard_domain::RemoteBoardId::deck(77),
         connector: taskboard_domain::test_support::test_connector(),
+        upload_local: false,
     })
     .await;
     // Rebinding to the same remote is the accepted no-op.
@@ -800,6 +801,7 @@ async fn s7_standalone_first_run_and_bind() {
             board: s.board_id(),
             remote: taskboard_domain::RemoteBoardId::deck(77),
             connector: taskboard_domain::test_support::test_connector(),
+            upload_local: false,
         })
         .await
         .expect("accepted");
@@ -977,6 +979,7 @@ async fn s10_boards_reset() {
         board: s.board_id(),
         remote: taskboard_domain::RemoteBoardId::deck(77),
         connector: taskboard_domain::test_support::test_connector(),
+        upload_local: false,
     })
     .await;
     // Warm validators: the reset must clear them (the 304 trap).
@@ -2875,6 +2878,7 @@ async fn s_deck_full_sync_golden() {
         board,
         remote: taskboard_domain::RemoteBoardId::deck(42),
         connector: taskboard_domain::test_support::test_connector(),
+        upload_local: false,
     })
     .await;
     let CommandOutcome::CreatedStack(stack) = s
@@ -3008,6 +3012,7 @@ async fn s_files_board_sync_golden() {
         board,
         remote: taskboard_domain::RemoteBoardId::files(BOARD_UUID),
         connector: taskboard_domain::ConnectorId::from("files-sync"),
+        upload_local: false,
     })
     .await;
     let CommandOutcome::CreatedStack(stack) = s

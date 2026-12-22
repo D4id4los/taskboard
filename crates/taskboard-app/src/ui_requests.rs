@@ -1911,6 +1911,7 @@ async fn bind_through(
             board,
             remote,
             connector: id,
+            upload_local: false,
         })
         .await
         .map_err(|e| map_execute_error(&e))?;
@@ -3161,6 +3162,7 @@ mod tests {
                 board,
                 remote: taskboard_domain::RemoteBoardId::deck(42),
                 connector: taskboard_domain::ConnectorId::from("work"),
+                upload_local: false,
             })
             .await
             .expect("deck bind lands");
@@ -3232,6 +3234,7 @@ mod tests {
                 board: deck_bound,
                 remote: taskboard_domain::RemoteBoardId::deck(42),
                 connector: taskboard_domain::ConnectorId::from("work"),
+                upload_local: false,
             })
             .await
             .expect("deck bind lands");
@@ -3241,6 +3244,7 @@ mod tests {
                 board: files_bound,
                 remote: taskboard_domain::RemoteBoardId::files(uuid::Uuid::now_v7()),
                 connector: taskboard_domain::ConnectorId::from("files-sync"),
+                upload_local: false,
             })
             .await
             .expect("files bind lands");
@@ -3321,6 +3325,7 @@ mod tests {
                 board,
                 remote: taskboard_domain::RemoteBoardId::files(uuid::Uuid::now_v7()),
                 connector: taskboard_domain::ConnectorId::from("files-sync"),
+                upload_local: false,
             })
             .await
             .expect("files bind lands");
@@ -3345,6 +3350,7 @@ mod tests {
                 board: deck_bound,
                 remote: taskboard_domain::RemoteBoardId::deck(9),
                 connector: taskboard_domain::ConnectorId::from("work"),
+                upload_local: false,
             })
             .await
             .expect("deck bind lands");

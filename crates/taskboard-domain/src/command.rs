@@ -2593,6 +2593,7 @@ pub fn plan_command(
             board,
             remote,
             connector,
+            upload_local: _,
         } => {
             let board_id = live_board_of(app, *board)?;
             let board = &app.boards[&board_id];
@@ -8690,6 +8691,7 @@ mod tests {
                 board: board_id(),
                 remote: crate::ids::RemoteBoardId::deck(42),
                 connector: crate::test_support::test_connector(),
+                upload_local: false,
             },
         )
         .unwrap();
@@ -8717,6 +8719,7 @@ mod tests {
                 board: board_id(),
                 remote: crate::ids::RemoteBoardId::deck(42),
                 connector: crate::test_support::test_connector(),
+                upload_local: false,
             },
         )
         .unwrap();
@@ -8743,6 +8746,7 @@ mod tests {
                 board: board_id(),
                 remote: crate::ids::RemoteBoardId::deck(42),
                 connector: custom.clone(),
+                upload_local: false,
             },
             &CountingIds::default(),
             &crate::reminders::ReminderDefaults::default(),
@@ -8780,6 +8784,7 @@ mod tests {
                     board: board_id(),
                     remote: crate::ids::RemoteBoardId::deck(42),
                     connector: crate::ids::ConnectorId::from("beta"),
+                    upload_local: false,
                 },
             ),
             Err(CommandError::BoardAlreadyBound {
@@ -8807,6 +8812,7 @@ mod tests {
                 board: board_id(),
                 remote: crate::ids::RemoteBoardId::deck(42),
                 connector: crate::ids::ConnectorId::from("beta"),
+                upload_local: false,
             },
         )
         .unwrap();
@@ -8831,6 +8837,7 @@ mod tests {
                     board: board_id(),
                     remote: crate::ids::RemoteBoardId::deck(42),
                     connector: crate::test_support::test_connector(),
+                    upload_local: false,
                 },
             ),
             Err(CommandError::RemoteBoardInUse {
@@ -8853,6 +8860,7 @@ mod tests {
                     board: board_id(),
                     remote: crate::ids::RemoteBoardId::deck(42),
                     connector: crate::test_support::test_connector(),
+                    upload_local: false,
                 },
             )
             .unwrap()
@@ -8878,6 +8886,7 @@ mod tests {
                     board: board_id(),
                     remote: crate::ids::RemoteBoardId::deck(42),
                     connector: crate::test_support::test_connector(),
+                    upload_local: false,
                 }
             ),
             Err(CommandError::RemoteBoardInUse {
@@ -8951,6 +8960,7 @@ mod tests {
                 board: board_id(),
                 remote: crate::ids::RemoteBoardId::deck(2),
                 connector: crate::test_support::test_connector(),
+                upload_local: false,
             },
         )
         .unwrap();
@@ -9025,6 +9035,7 @@ mod tests {
                 board: board_id(),
                 remote: crate::ids::RemoteBoardId::deck(9),
                 connector: crate::test_support::test_connector(),
+                upload_local: false,
             },
         )
         .unwrap();
@@ -9082,6 +9093,7 @@ mod tests {
                     board: stranger,
                     remote: crate::ids::RemoteBoardId::deck(1),
                     connector: crate::test_support::test_connector(),
+                    upload_local: false,
                 }
             ),
             Err(CommandError::UnknownBoard(stranger))
@@ -9104,6 +9116,7 @@ mod tests {
                 board: board_id(),
                 remote: crate::ids::RemoteBoardId::deck(42),
                 connector: crate::test_support::test_connector(),
+                upload_local: false,
             },
         )
         .unwrap();
@@ -9116,6 +9129,7 @@ mod tests {
                     board: board_id(),
                     remote: crate::ids::RemoteBoardId::deck(43),
                     connector: crate::test_support::test_connector(),
+                    upload_local: false,
                 }
             ),
             Err(CommandError::BoardAlreadyBound {
@@ -18275,6 +18289,7 @@ mod tests {
                 board: board_id(),
                 remote: bind_target,
                 connector: crate::test_support::test_connector(),
+                upload_local: false,
             },
         )
         .expect("the bind plans");

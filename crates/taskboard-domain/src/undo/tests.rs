@@ -2967,6 +2967,7 @@ fn every_arm_journals_entry_or_nothing() {
             board,
             remote: crate::ids::RemoteBoardId::deck(1),
             connector: crate::ids::ConnectorId::from("test"),
+            upload_local: false,
         },
         StateCommand::RenameBoard {
             board,

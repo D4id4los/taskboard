@@ -120,6 +120,7 @@ impl SyncPair {
                 board: board_id,
                 remote: taskboard_domain::RemoteBoardId::deck(board),
                 connector: taskboard_domain::test_support::test_connector(),
+                upload_local: false,
             })
             .await
             .expect("board bound");

@@ -562,6 +562,7 @@ async fn two_engines_converge_a_files_board() {
             board,
             remote: taskboard_domain::RemoteBoardId::files(board_uuid),
             connector: taskboard_domain::ids::ConnectorId::from("files-sync"),
+            upload_local: false,
         })
         .await
         .expect("accepted");
@@ -788,6 +789,7 @@ async fn bind_to_deck(side: &Side, board_number: u64) -> taskboard_domain::Board
             board,
             remote: taskboard_domain::RemoteBoardId::deck(board_number),
             connector: taskboard_domain::ids::ConnectorId::from("nextcloud"),
+            upload_local: false,
         })
         .await
         .expect("accepted");
@@ -882,6 +884,7 @@ async fn run_mover(
             board,
             remote: taskboard_domain::RemoteBoardId::files(remote),
             connector: taskboard_domain::ids::ConnectorId::from("files-sync"),
+            upload_local: false,
         })
         .await
         .expect("assigned");
