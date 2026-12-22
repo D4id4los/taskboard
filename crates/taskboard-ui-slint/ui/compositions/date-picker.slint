@@ -174,10 +174,16 @@ export component DatePicker inherits Rectangle {
             }
         }
         // The consumption edge: the adapter's clamped stop arrives
-        // through the `mask-focus` seam's nonce.
+        // through the `mask-focus` seam's nonce. The grab carries the
+        // same guards as every other consumer (#2075): a CLOSED
+        // panel's grid (`walk-live`) never takes a landing, and the
+        // landing must BE this grid's stop (`mask-stop`) — a walk
+        // landing grabs a painted stop or stays put.
         property <int> watch-mask-nonce: MaskWalkFacts.nonce;
         changed watch-mask-nonce => {
-            if (MaskWalkFacts.armed) {
+            if (MaskWalkFacts.armed
+                    && root.walk-live
+                    && MaskWalkFacts.focus-index == root.mask-stop) {
                 self.focus();
                 MaskWalkFacts.cursor = 0;
             }

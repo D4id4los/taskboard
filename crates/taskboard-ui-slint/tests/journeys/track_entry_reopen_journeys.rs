@@ -662,3 +662,50 @@ fn us1_s2_the_form_face_keeps_the_degenerate_clamp() {
         },
     );
 }
+
+/// US-1/S2 (#2075): the form face's walk steps never land the hidden
+/// grid — the closed calendar child's landing edge declines like every
+/// other consumer's guarded edge, and a walk landing grabs a painted
+/// stop or stays put. The form-open posture's Tab rides the masked
+/// walk arm (the resolver consumes it; no user typing ever engaged the
+/// insert-mode monopoly), so every step is a degenerate landing whose
+/// only pre-fix consumer was the unguarded grid. The oracles are the
+/// plan's: the grid focus bit (typed) and the focused element never
+/// being the grid — the holder's own label may read `None` (#1846: a
+/// focused `TextInput` reads None), so no positive label equality here.
+#[test]
+fn us1_s2_form_face_walk_never_lands_on_the_hidden_grid() {
+    reopen_journey(
+        |state, task| {
+            let start = fixture::PINNED_NOW - chrono::TimeDelta::try_hours(3).expect("3 h");
+            let _closed = add_closed_entry(
+                state,
+                task,
+                "task-0",
+                start,
+                start + chrono::TimeDelta::try_hours(1).expect("1 h"),
+            );
+        },
+        |harness, _task| {
+            harness.handle.window().invoke_track_form_add_requested();
+            harness.driver.advance_time(0);
+            harness.driver.advance_time(0);
+            assert!(
+                harness.handle.window().get_track_form_open(),
+                "precondition: the form face holds"
+            );
+            for step in 1..=4 {
+                step_tab(harness);
+                assert!(
+                    !keyboard(harness).get_date_picker_grid(),
+                    "step {step}: the grid focus bit stayed false"
+                );
+                assert_ne!(
+                    harness.driver.focused_label().as_deref(),
+                    Some("Calendar grid"),
+                    "step {step}: the walk never lands on the hidden grid"
+                );
+            }
+        },
+    );
+}
