@@ -4,10 +4,10 @@
 //! engine + storage + sync actors, and wiremock as the Deck server.
 //! The only injected fake is the credential store (or the env store).
 //!
-//! Determinism: predicate polls with `tokio::time::timeout` guards,
-//! join-handle completion as the terminal signal, wiremock per-mock
-//! request verification for shapes. No sleeps, no message-text
-//! assertions.
+//! Determinism: state waits are engine-signal receives under
+//! `tokio::time::timeout` guards, join-handle completion as the
+//! terminal signal, wiremock per-mock request verification for shapes.
+//! No sleeps, no message-text assertions.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -153,14 +153,32 @@ fn chrono_t(secs: i64) -> chrono::DateTime<chrono::Utc> {
     chrono::DateTime::from_timestamp(secs, 0).expect("fixture timestamp")
 }
 
-/// Polls `pred` against the app's shared state under a deadline.
+/// Polls `pred` against the app's shared state under a deadline. The
+/// wait is event-driven: every state publish signals the engine's
+/// broadcast bus (`EngineSignal::StateUpdated`, sent only after the
+/// `ArcSwap` swap — `taskboard_state`'s `publish`), so each iteration
+/// awaits a real event and nothing sleeps (AGENTS §5, `testing_strategy`
+/// §6). Subscribe happens before the first predicate read, so no
+/// wakeup can be lost.
 async fn eventually(app: &App, pred: impl Fn(&taskboard_domain::AppState) -> bool) {
-    tokio::time::timeout(Duration::from_secs(60), async {
+    let mut signals = app.engine.subscribe();
+    tokio::time::timeout(Duration::from_secs(60), async move {
         loop {
             if pred(&app.engine.shared_state().load_full()) {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            match signals.recv().await {
+                // A publish landed — or some were lost to receiver lag;
+                // the loop re-reads the whole state, so a lagged window
+                // cannot miss the predicate going true.
+                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                // The engine is gone: no future publish can satisfy the
+                // predicate. Convict now instead of hot-spinning recv's
+                // `Closed` error until the deadline.
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                    panic!("engine stopped before the predicate was satisfied")
+                }
+            }
         }
     })
     .await
@@ -927,7 +945,10 @@ async fn b12_detach_then_re_attach_round_trips() {
 /// shutdown starts.
 #[derive(Debug, Default)]
 struct GateSink {
-    entered: std::sync::atomic::AtomicBool,
+    /// Notified once a delivery enters the gate — before it parks on
+    /// the release receiver, so a wait on this proves the delivery is
+    /// in flight.
+    entered: tokio::sync::Notify,
     release: std::sync::Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
 }
 
@@ -949,8 +970,7 @@ impl taskboard_app::notifications::NotificationSink for GateSink {
                 .expect("gate lock")
                 .take()
                 .expect("only one delivery is gated");
-            self.entered
-                .store(true, std::sync::atomic::Ordering::SeqCst);
+            self.entered.notify_one();
             let _ = rx.await;
             Ok(())
         })
@@ -1035,13 +1055,9 @@ async fn notifier_join_is_bounded_with_a_delivery_in_flight() {
         .await
         .expect("duedate set");
 
-    tokio::time::timeout(Duration::from_secs(30), async {
-        while !sink.entered.load(std::sync::atomic::Ordering::SeqCst) {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the delivery entered the gate");
+    tokio::time::timeout(Duration::from_secs(30), sink.entered.notified())
+        .await
+        .expect("the delivery entered the gate");
 
     let outcome = app.shutdown().await;
     assert!(
