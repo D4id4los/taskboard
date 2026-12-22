@@ -1159,7 +1159,7 @@ cells ride it; the commit body carries §14.5's evidence verbatim).
 no-regression claims):** the quota popover's own-face legs
 `habit_family_journeys.rs::us4_s1_quota_popover_mounts_from_the_row_phrase`,
 `::us4_s2_quota_commit_routes_update_habit`,
-`::us4_s3_row_shows_the_updated_quota` (the habit-family UX plan's W-5
+`::us4_s3_zero_draft_blocks_commit` (the habit-family UX plan's W-5
 nominations) — all on Today, where the belt is a no-op; the pause
 editor's arming/cancel legs in `pause_span_journeys.rs` (the batch's
 subject-death legs excepted — they are the sibling lane's work); and
