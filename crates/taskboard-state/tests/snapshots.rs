@@ -31,7 +31,10 @@ use insta::assert_yaml_snapshot;
 
 mod common;
 
-use common::{FixedClock, T0, seed_board_state, stranger_task_id, test_validators, ts};
+use common::{
+    FixedClock, T0, backlog_stack, board, due_task, label, seed_board_state, stranger_task_id,
+    test_validators, ts,
+};
 use std::collections::BTreeMap;
 
 /// A board-bearing fake repo (no command creates boards) plus the
@@ -812,6 +815,92 @@ async fn s7_standalone_first_run_and_bind() {
     );
     s.snap("s7");
     drop(s);
+}
+
+/// The bind-upload seed (#1770): one unbound board plus rows only —
+/// two stacks, one label, two live tasks (one carrying the label), and
+/// a habit row — the restore posture the undo retain manufactures:
+/// outbox and journal empty. The rows reuse the shared fixtures'
+/// builders with pinned ids (the snapshot corpus's determinism).
+fn seed_populated_unbound_board_state() -> taskboard_domain::PersistedState {
+    let board_id = taskboard_domain::BoardId::from_uuid(uuid::Uuid::from_u128(0xB0));
+    let stack_id = taskboard_domain::StackId::from_uuid(uuid::Uuid::from_u128(0xB1));
+    let label_id = taskboard_domain::LabelId::from_uuid(uuid::Uuid::from_u128(0xB3));
+    let mut board = board("restore me");
+    board.id = board_id;
+    board.color = Color::new("00ccff");
+    let mut todo = backlog_stack(stack_id, board_id);
+    todo.title = "todo".into();
+    let mut doing = backlog_stack(
+        taskboard_domain::StackId::from_uuid(uuid::Uuid::from_u128(0xB2)),
+        board_id,
+    );
+    doing.title = "doing".into();
+    let label = label(label_id, board_id, "urgent", "ff0000");
+    let mut first = due_task(
+        taskboard_domain::TaskId::from_uuid(uuid::Uuid::from_u128(0xB4)),
+        stack_id,
+        None,
+    );
+    first.title = "first".into();
+    first.label_memberships.insert(
+        label_id,
+        taskboard_domain::entities::MembershipState::Added { at: ts(T0) },
+    );
+    let mut second = due_task(
+        taskboard_domain::TaskId::from_uuid(uuid::Uuid::from_u128(0xB5)),
+        stack_id,
+        None,
+    );
+    second.title = "second".into();
+    let habit = taskboard_domain::habit::Habit {
+        id: taskboard_domain::HabitId::from_uuid(uuid::Uuid::from_u128(0xB6)),
+        board: board_id,
+        title: "meditate".into(),
+        description: String::new(),
+        target: taskboard_domain::habit::HabitTarget::PerDay(
+            taskboard_domain::habit::NonZeroCount::new(1).expect("non-zero"),
+        ),
+        order: 0,
+        anchor_time: None,
+        anchor_day: None,
+        paused_until: None,
+        scheduled_days: None,
+        reminder: None,
+        clocks: taskboard_domain::habit::HabitClocks::all(ts(T0)),
+        continued_from: None,
+        deleted: false,
+        by: None,
+        pause_span: None,
+    };
+    let mut state = taskboard_domain::PersistedState::default();
+    state.boards.insert(board.id, board);
+    state.stacks.insert(todo.id, todo);
+    state.stacks.insert(doing.id, doing);
+    state.labels.insert(label.id, label);
+    state.tasks.insert(first.id, first);
+    state.tasks.insert(second.id, second);
+    state.habits.habits.insert(habit.id, habit);
+    state
+}
+
+/// S-bind-upload (#1770): the publish posture over the restore seed —
+/// `BindBoard { upload_local: true }` populates the outbox with the
+/// create-class fan-out for every live descendant; the persisted state
+/// pins the populated outbox and the journal entry's `upload_local:
+/// true`.
+#[cfg_attr(miri, ignore)] // insta needs socketpair (environment gate)
+#[tokio::test]
+async fn s_bind_upload_snapshots_the_populated_outbox() {
+    let mut s = Scenario::start_with(seed_populated_unbound_board_state()).await;
+    s.run(StateCommand::BindBoard {
+        board: s.board_id(),
+        remote: taskboard_domain::RemoteBoardId::deck(77),
+        connector: taskboard_domain::test_support::test_connector(),
+        upload_local: true,
+    })
+    .await;
+    s.snap("s_bind_upload");
 }
 
 /// Warm validator bundles (non-empty: the engine ignores empty bundles
