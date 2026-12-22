@@ -357,7 +357,12 @@ You are the stage-2 IMPLEMENTATION agent for #2242 ("the journeys' FakeEngine se
 
 2. TDD, RED first. Write BOTH journey legs exactly as §3 spells them — h4_remove_s3_settled_tombstone_enters_the_deleted_section and h4_remove_s4_settled_tombstone_absorbs_the_open_pause_editor, in crates/taskboard-ui-slint/tests/journeys/habits_journey.rs immediately after h4_remove_s2 (ends :731 on the base tree) — WITHOUT touching fake_engine.rs. Run ONE targeted RED run (the ceiling for this stage's targeted runs; background it and poll — the first build on this lane is cold):
 
-   cd /home/viktoria/nextcloud/viktoria/programming/taskboard-WT-test-fake-engine-settle-delete-habit-2026-12-22 && scripts/memory-gate.sh cargo nextest run -p taskboard-ui-slint --test habits_journey h4_remove_s
+   cd /home/viktoria/nextcloud/viktoria/programming/taskboard-WT-test-fake-engine-settle-delete-habit-2026-12-22 && scripts/memory-gate.sh cargo nextest run -p taskboard-ui-slint --test journey_suites h4_remove_s
+
+   (Erratum, corrected at stage 2: the original spelling `--test
+   habits_journey` names no test target — the journeys file is a module
+   of the `journey_suites` binary (`tests/journey_suites.rs:74-75`); the
+   stage-2 RED run used `--test journey_suites h4_remove_s`.)
 
    Expected RED: s3 fails `assert_eq!(rows.row_count(), 1, "the settled tombstone enters the deleted-habits section")` with left: 0, right: 1; s4 fails `assert!(!window.get_habits_pause_open(), "the settled tombstone absorbs the open pause editor")`; s1/s2 stay green. CONTAMINATION GATE: if s4 is GREEN on this un-edited tree, the staging is contaminated (something else closed the editor) — fix the staging, never the assert, and re-run the RED run. A failing new test may also be a production bug — evaluate both before changing anything (AGENTS §5).
 
