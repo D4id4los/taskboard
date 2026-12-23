@@ -243,6 +243,16 @@ the tree stage 2 starts from. All others refer to today's `origin/main`
   any surviving T1 row whose branch changed — measured: none survive
   with a changed branch except the 4 residue rows, which keep the old
   text byte-identical (they stay cap-band).
+  **Stage-3 correction (measured on the landed tree at `2155e51ef`,
+  base `c58f7022d`):** the planner's scratch measurement under-counted
+  this population. Three NON-residue T1 rows survive with changed
+  branch text — `icon-probe-3.0-392` (13,340) 34x19 (em 9.0 → 7.5,
+  ascender), `icon-probe-3.0-392` (161,231) 25x17 (em 8.1 → 6.7,
+  ascender), `settings-account-cascade-overlay-1.0-1000` (397,855)
+  125x6 (em 8.6 → 7.1, ascender) — still findings, same region and
+  grade; the identity protocol holds (the full-list diff accounts every
+  one of them), only the predicted population was empty when written.
+  The 4 residue rows keep the old text byte-identical as stated.
 - D6 — **RED-first pins, four of them** (exact text in §5): the
   ascender-only title shape (17-px box, x-band majority + 2 ascender
   members, on-rung 20 → NO finding; RED under the old estimator: em
@@ -511,7 +521,7 @@ filler lines satisfy `T1_MIN_LINES`.)
 **RED — planner-measured on this box** (the pins added to the
 UNPATCHED `75b43f405` script copy; stage 2 must reproduce the same
 shape of run — exactly the three trap pins fail, the anti-pin and all
-99 existing pins pass, exit 1):
+existing pins pass, exit 1):
 
 ```
 self-test FAIL: T1 ascender-only ink class (title shape, 17-px box) → on-rung, no finding
@@ -523,7 +533,10 @@ exit=1
 
 **GREEN — expected after the §4 estimator lands** (stage 2 quotes the
 actual run): exit 0, **103 passes** (99 existing + 4 new), zero
-failures.
+failures. (Stage-3 correction: the landed tree has **101 existing
+pins**, not the 99 counted here — stages 2 and 3 both measure
+**105 passes** = 101 existing + 4 new; the RED run correspondingly
+shows 102 passes.)
 
 **Bite-proofs** (which single revert re-reddens which pin):
 
@@ -535,6 +548,16 @@ failures.
   (the baseline vote splits {n, n+1} rows and the ratio guard rejects
   the real-text shape) — measured motivation: 14 family rows returned
   in v4 exactly this way.
+  (Stage-3 correction, measured: as literally worded this bite is NOT
+  observable on the §5 sketch fixture — it has no 1-px ramp, and the
+  ±1 vote window rescues any single-row histogram anyway. The true
+  single revert is the **1-px baseline tolerance unit** (cluster merge
+  AND exact vote window) against a fixture that carries the ramp; the
+  landed asc+desc fixture gained the plan-stated 1-px subpixel baseline
+  ramp at stage 3 (two x-band bottoms ride it), and that revert
+  re-reddens exactly that pin — the 5-vote baseline splits {3,2} and
+  the ratio guard rejects the shape. The clustering's corpus-level
+  motivation stands (P7's {38: 9, 39: 18}; v4's 14 returned rows).)
 - Widening the descender branch's excess requirement away (accepting
   uniform-top sets with one hanging member) re-reddens nothing in the
   self-test but re-adds the corpus false-fire families of §2 P9 — the
@@ -587,7 +610,9 @@ python3 -B scripts/layout_review.py crates/taskboard-ui-slint/tests/goldens --ou
 
 **Planner-measured delta (the §4 reference implementation, on the
 `75b43f405` tree, --geometry):** 3188 → 3134 findings; T1 596 → 540;
-Q1 4 → 5. Removed: exactly 56 T1 rows —
+Q1 4 → 5. (Stage-3 correction: "540" is an internal slip — this
+section's own sets imply **541** = 596 − 56 + 1, and the landed tree
+measures T1 596 → 541 at `2155e51ef`.) Removed: exactly 56 T1 rows —
 
 - 37 of the 41 "line height 17 px → em ≈ 24.3" family rows (all 37
   non-residue rows, including the 4 post-#2268 family-A rows:
