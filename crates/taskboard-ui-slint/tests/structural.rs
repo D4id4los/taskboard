@@ -44,6 +44,8 @@ mod overlay_host_stacking_inventory;
 mod repeater_refresh_guard;
 #[path = "inventory/seam_inventory.rs"]
 mod seam_inventory;
+#[path = "inventory/settings_mirror_channel_census.rs"]
+mod settings_mirror_channel_census;
 #[path = "inventory/severing_census.rs"]
 mod severing_census;
 #[path = "inventory/source_scan.rs"]

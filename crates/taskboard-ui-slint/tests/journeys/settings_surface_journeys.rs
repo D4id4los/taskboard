@@ -643,6 +643,97 @@ fn the_scale_echo_renders_the_committed_scale() {
 }
 
 // ---------------------------------------------------------------------
+// #2152: the day-start field's revisit mount-paint pin
+// ---------------------------------------------------------------------
+
+/// (#2152): a Return-less general-field edit never resurfaces on
+/// revisit — the mount pass clears the staged draft and the field
+/// paints the canonical echo through the mirror channel (the mount
+/// seed + the changed re-seed). Guards the D20a mount pass's RETAINED
+/// duty while the text channel flips: a chunk that breaks the
+/// forwarding or the mount re-render reddens here and drifts the
+/// settings goldens.
+#[test]
+fn the_day_start_field_paints_its_model_echo_on_revisit() {
+    let (_fixture, state) = fixture::golden_state();
+    // The fixture's committed day-start, formatted the way the echo
+    // grammar formats it (`GeneralField::echo_of`, "%H:%M") — read
+    // from the fixture, never hand-copied.
+    let committed_day_start = state.settings.day_start_time.format("%H:%M").to_string();
+    support::harness::run_journey(state, move |harness| {
+        harness.press(ActionId::AppSettings);
+        settle_auto_lists(&*harness, no_rows);
+        let window = harness.handle.window();
+        let model = || window.global::<taskboard_ui_slint::SettingsModel>();
+
+        // Mount: the canonical echo of the committed day-start.
+        assert_eq!(
+            model().get_day_start_echo(),
+            committed_day_start,
+            "the mount echoes the committed day-start"
+        );
+
+        // A Return-less garbage edit (refusal-shaped): the draft
+        // stages per keystroke, no commit — the VM holds a stale
+        // draft and the echo renders it (the scale journey's idiom).
+        window.invoke_settings_field_edited(5, "06:66".into());
+        assert_eq!(
+            model().get_day_start_echo(),
+            "06:66",
+            "the staged draft is the echo"
+        );
+
+        // Leave and return: the mount clears the staged draft (the
+        // surface-bound lifetime) and the field paints the canonical
+        // echo through the mirror channel. Typed model facts and the
+        // a11y value seam only.
+        harness.press(ActionId::AppSettings);
+        harness.press(ActionId::AppSettings);
+        settle_auto_lists(&*harness, no_rows);
+        let window = harness.handle.window();
+        assert_eq!(
+            window
+                .global::<taskboard_ui_slint::SettingsModel>()
+                .get_day_start_echo(),
+            committed_day_start,
+            "the mount discards the stale draft"
+        );
+
+        // The row sits below the fold at the default window size and
+        // the accessibility walk materialises only in-viewport rows:
+        // scroll it into view with real wheel events (the review
+        // walk's editor idiom) until the field's node is addressable.
+        let mut day_field = None;
+        for _ in 0..20 {
+            harness.handle.window().window().dispatch_event(
+                slint::platform::WindowEvent::PointerScrolled {
+                    position: slint::LogicalPosition::new(240.0, 300.0),
+                    delta_x: 0.0,
+                    delta_y: -80.0,
+                },
+            );
+            harness.driver.advance_time(16);
+            day_field = harness
+                .driver
+                .find_all_by_label("Day starts at")
+                .into_iter()
+                .find(support::driver::Element::is_text_input);
+            if day_field.is_some() {
+                break;
+            }
+        }
+        assert_eq!(
+            day_field
+                .expect("the day-start field scrolls into view")
+                .value()
+                .as_deref(),
+            Some(committed_day_start.as_str()),
+            "the field paints the canonical echo on revisit"
+        );
+    });
+}
+
+// ---------------------------------------------------------------------
 // #1437 D3/D4: the theme row's switch journey
 // ---------------------------------------------------------------------
 
