@@ -13,6 +13,16 @@
 //! over unchanged pixels produces byte-identical TOML — one fixed
 //! float formatter, a documented sort order, no timestamps beyond the
 //! capture date, no RNG.
+//!
+//! Which named instances surface in a sidecar is the id-minting rule
+//! (#2284), documented normatively in `docs/testing_strategy.org` §7
+//! ("The layout atlas sidecars and the id-minting rule"): the
+//! mount/clip-visibility walk, the
+//! `DeclaringComponent::markup-name` id mint, the first-wins
+//! geometry dedupe, and the anonymous-row drop — version-bound to the
+//! slint 1.18.1 pins. The corpus census tests in
+//! `tests/atlas/harness_selftest.rs` pin the rule's two on-disk
+//! invariants (no duplicate rect bits, the qualified-id shape).
 
 use std::path::Path;
 

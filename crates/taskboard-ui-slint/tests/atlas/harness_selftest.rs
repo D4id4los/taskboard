@@ -141,6 +141,24 @@ fn committed_corpus_stems() -> (Vec<String>, Vec<String>) {
     (pngs, sidecars)
 }
 
+/// The committed corpus's parsed sidecars (the census tests' shared
+/// input): `(stem, document)` pairs in stem order, one read per
+/// sidecar through the same `read_sidecar` seam the corpus
+/// assertions use.
+fn committed_sidecars() -> Vec<(String, support::atlas_dump::Sidecar)> {
+    committed_corpus_stems()
+        .1
+        .into_iter()
+        .map(|stem| {
+            let sidecar = support::atlas_dump::read_sidecar(
+                &goldens_dir().join(format!("{stem}.geometry.toml")),
+            )
+            .expect("every committed sidecar parses for the census");
+            (stem, sidecar)
+        })
+        .collect()
+}
+
 /// T6 (dispatch plan §4, the sidecar-absent tolerance): every
 /// committed sidecar stem carries its PNG — the half-present pair is
 /// the typed failure. PNGs without sidecars remain the NON-atlas
@@ -191,6 +209,90 @@ fn every_committed_sidecar_parses_with_typed_fields() {
             );
         }
     }
+}
+
+/// The id-minting rule's rule-3 invariant over the committed corpus
+/// (`docs/testing_strategy.org` §7, "The layout atlas sidecars and the
+/// id-minting rule"): identity is exact geometry — within one
+/// sidecar, no two rows share the exact `(x, y, w, h)` float-BIT
+/// tuple. `to_bits()`, not float equality: the same identity
+/// `support::driver::dedupe_instances` keys the walk's first-wins
+/// collapse on, so this reddens exactly when the walk's dedupe
+/// semantics move shape. A refinement that keeps named elements over
+/// anonymous ones changes WHICH rows exist (a reviewed golden
+/// change) but never produces duplicates — the census survives it. A
+/// red run means the rule or the corpus moved: re-derive the rule
+/// before touching any golden.
+#[test]
+fn no_committed_sidecar_carries_duplicate_rect_bits() {
+    for (stem, sidecar) in committed_sidecars() {
+        let mut seen = std::collections::HashSet::<[u32; 4]>::new();
+        for row in &sidecar.elements {
+            let bits = [
+                row.rect.x.to_bits(),
+                row.rect.y.to_bits(),
+                row.rect.w.to_bits(),
+                row.rect.h.to_bits(),
+            ];
+            assert!(
+                seen.insert(bits),
+                "sidecar {stem} carries two rows with the exact rect bits {bits:?}"
+            );
+        }
+    }
+}
+
+/// The id-minting rule's rule-2 mint shape over the committed corpus
+/// (`docs/testing_strategy.org` §7): every non-empty committed id is a
+/// qualified `<Component>::<element>` pair — a CamelCase component, a
+/// `::` join, a kebab-case element (the parse-time mint's shape,
+/// i-slint-compiler 1.18.1 `object_tree.rs`, quoted as the character
+/// predicate below — the workspace pins no regex crate). A Slint bump
+/// that changes the qualified-id convention reddens here loudly
+/// instead of silently invalidating the documented rule. The empty id
+/// stays legal: the mint seeds no id for anonymous elements, and the
+/// anonymous-drop rule governs the rows those would carry.
+#[test]
+fn every_committed_sidecar_id_is_a_qualified_component_element_pair() {
+    let sidecars = committed_sidecars();
+    let ids: Vec<&str> = sidecars
+        .iter()
+        .flat_map(|(_, sidecar)| sidecar.elements.iter().map(|row| row.id.as_str()))
+        .filter(|id| !id.is_empty())
+        .collect();
+    assert!(
+        !ids.is_empty(),
+        "the committed corpus yields non-empty ids to census"
+    );
+    let unqualified = ids
+        .iter()
+        .find(|id| !id_is_a_qualified_component_element_pair(id));
+    assert!(
+        unqualified.is_none(),
+        "a committed id is not a qualified Component::element pair: {unqualified:?}"
+    );
+}
+
+/// The `^[A-Z][A-Za-z0-9]*::[a-z][a-z0-9-]*$` mint shape as a
+/// character predicate: an uppercase-leading CamelCase component, the
+/// `::` join, a lowercase-leading kebab element — and nothing else
+/// (a second `::` fails the element half, an unqualified id fails the
+/// split).
+fn id_is_a_qualified_component_element_pair(id: &str) -> bool {
+    let Some((component, element)) = id.split_once("::") else {
+        return false;
+    };
+    let camel_case = |s: &str| {
+        let mut chars = s.chars();
+        matches!(chars.next(), Some(head) if head.is_ascii_uppercase())
+            && chars.all(|ch| ch.is_ascii_alphanumeric())
+    };
+    let kebab_case = |s: &str| {
+        let mut chars = s.chars();
+        matches!(chars.next(), Some(tail) if tail.is_ascii_lowercase())
+            && chars.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
+    };
+    camel_case(component) && kebab_case(element)
 }
 
 /// T6's chunk-2 tightening (the chunk plan §6, the reachability
