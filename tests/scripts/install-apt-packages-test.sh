@@ -18,10 +18,11 @@
 # The run block is awk-extracted from action.yml (no PyYAML dependency:
 # the fixture must not care whether python3-yaml is provisioned yet) and
 # executed against fake sudo/apt-get/sleep shims — no real apt, no real
-# sleep. Since #2227 the block delegates the #1671 discipline to
-# scripts/apt-retry-install.sh; the shims intercept the script's
-# sudo/apt-get/sleep through PATH, so the fixture pins the composite AND
-# the script end-to-end.
+# sleep. Since #2227/#2292 the block delegates to
+# scripts/composite-install-apt-packages.sh (#2292), which applies the
+# #1671 discipline from scripts/apt-retry-install.sh (#2227); the shims
+# intercept both scripts' sudo/apt-get/sleep through PATH, so the
+# fixture pins the composite and the delegation chain end-to-end.
 #
 # Usage: tests/scripts/install-apt-packages-test.sh  (repo root or anywhere)
 set -euo pipefail
@@ -64,8 +65,8 @@ run_block="$(awk '
   on { on = 0 }
 ' "$action")"
 [[ -n "$run_block" ]] || fail "run block not extracted from $action"
-grep -q 'scripts/apt-retry-install.sh' <<< "$run_block" \
-  || fail "extracted block lacks the scripts/apt-retry-install.sh delegation"
+grep -q 'scripts/composite-install-apt-packages.sh' <<< "$run_block" \
+  || fail "extracted block lacks the scripts/composite-install-apt-packages.sh delegation"
 
 apt_log="$scratch/apt.log"
 sleep_log="$scratch/sleep.log"

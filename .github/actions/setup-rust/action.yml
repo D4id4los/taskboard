@@ -5,7 +5,9 @@ description: >-
   NOT read the file (its `toolchain` input is required; the @rev only
   names a default), so this wrapper makes the checked-in file the
   single source of truth for local and CI builds — no per-workflow
-  hard-coded version to drift.
+  hard-coded version to drift. The channel read lives in
+  scripts/composite-setup-rust-channel.sh (#2292); this composite
+  only carries the input hand-off.
 inputs:
   components:
     description: 'Components to install (e.g. "rustfmt, clippy")'
@@ -22,12 +24,7 @@ runs:
       id: pinned
       shell: bash
       run: |
-        channel="$(sed -n 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' rust-toolchain.toml | head -n 1)"
-        if [ -z "$channel" ]; then
-          echo "no channel entry found in rust-toolchain.toml — refusing to guess" >&2
-          exit 1
-        fi
-        echo "channel=$channel" >> "$GITHUB_OUTPUT"
+        bash "$GITHUB_WORKSPACE/scripts/composite-setup-rust-channel.sh"
     - uses: dtolnay/rust-toolchain@master
       with:
         toolchain: ${{ steps.pinned.outputs.channel }}

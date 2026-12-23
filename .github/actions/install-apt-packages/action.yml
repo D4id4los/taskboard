@@ -13,9 +13,10 @@ description: >-
   An optional probe input (#2207) adds skip-when-shipped: a shell
   command string run through `bash -c`; exit 0 skips the install
   entirely, an empty input keeps the install unconditional (the
-  minimal legs' contract, unchanged). The discipline's shell lives in
-  scripts/apt-retry-install.sh (#2227); this composite only assembles
-  the package list.
+  minimal legs' contract, unchanged). The probe guard, the package
+  parse and the delegation live in
+  scripts/composite-install-apt-packages.sh (#2292), which applies the
+  #1671 discipline extracted in #2227.
 
 inputs:
   packages:
@@ -39,16 +40,4 @@ runs:
         PACKAGES: ${{ inputs.packages }}
         PROBE: ${{ inputs.probe }}
       run: |
-        set -euo pipefail
-        # #2207: the caller's probe string owns skip-when-shipped. Empty
-        # (the 13 minimal-leg callers' shape) short-circuits the guard and
-        # the install below runs exactly as before. bash -c keeps quoted
-        # args intact ('import numpy, PIL'); the caller's own redirections
-        # apply — the composite adds none.
-        if [[ -n "${PROBE:-}" ]] && bash -c "${PROBE}"; then
-          echo "probe exited 0 — packages already present, skipping install"
-          exit 0
-        fi
-        read -r -a pkgs <<< "${PACKAGES:?packages input is required}"
-        # #1671 discipline lives in scripts/apt-retry-install.sh (#2227).
-        bash "$GITHUB_WORKSPACE/scripts/apt-retry-install.sh" "${pkgs[@]}"
+        bash "$GITHUB_WORKSPACE/scripts/composite-install-apt-packages.sh"
