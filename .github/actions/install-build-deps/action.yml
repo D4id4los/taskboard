@@ -10,8 +10,9 @@ description: >-
   four weeks (#1403). Applies apt-get retry discipline (#1671):
   Acquire::Retries=5, 30s HTTP/HTTPS timeouts, --fix-missing followed by
   a strict install pass, and one bounded retry of the whole command.
-  The discipline's shell lives in scripts/apt-retry-install.sh (#2227);
-  this composite only assembles the package list.
+  The assembly and the delegation live in
+  scripts/composite-install-build-deps.sh (#2292), which applies the
+  #1671 discipline extracted in #2227.
 
 inputs:
   extra-packages:
@@ -29,15 +30,4 @@ runs:
       env:
         EXTRA_PACKAGES: ${{ inputs.extra-packages }}
       run: |
-        set -euo pipefail
-        pkgs=(
-          lld libdbus-1-dev libasound2-dev pkg-config
-          libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libwayland-dev
-          libfontconfig1-dev
-        )
-        if [[ -n "${EXTRA_PACKAGES:-}" ]]; then
-          read -r -a extra <<< "${EXTRA_PACKAGES}"
-          pkgs+=("${extra[@]}")
-        fi
-        # #1671 discipline lives in scripts/apt-retry-install.sh (#2227).
-        bash "$GITHUB_WORKSPACE/scripts/apt-retry-install.sh" "${pkgs[@]}"
+        bash "$GITHUB_WORKSPACE/scripts/composite-install-build-deps.sh"

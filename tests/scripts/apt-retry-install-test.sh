@@ -122,20 +122,29 @@ expect_calls 0 "4"
 [[ ! -s "$sleep_log" ]] || fail "4: slept on a usage error"
 echo "ok 4 - zero arguments refuse with the usage exit"
 
-# 5. Drift guards: both composites call the one script; no other shell
-#    or yaml file carries the discipline block; the Acquire opts live in
-#    exactly one file. The wide-guard patterns below are assembled from
-#    fragments so this fixture's own source never contains them
-#    contiguously — a contiguous literal here would make the guards
-#    match this file. The pathspecs scope the pins to code files
-#    (*.sh/*.yml/*.yaml), so prose archives cannot redden them.
-script_ref='scripts/apt-retry-install.sh'
-git -C "$root" grep -q -F "$script_ref" \
+# 5. Drift guards: both composites reach the one script — each action
+#    calls its composite script (#2292) and each composite script
+#    delegates here — no other shell or yaml file carries the
+#    discipline block, and the Acquire opts live in exactly one file.
+#    The wide-guard patterns below are assembled from fragments so this
+#    fixture's own source never contains them contiguously — a
+#    contiguous literal here would make the guards match this file. The
+#    pathspecs scope the pins to code files (*.sh/*.yml/*.yaml), so
+#    prose archives cannot redden them.
+composite_ref_build_deps='scripts/composite-install-build-deps.sh'
+git -C "$root" grep -q -F "$composite_ref_build_deps" \
   -- .github/actions/install-build-deps/action.yml \
-  || fail "5: install-build-deps does not call the script"
-git -C "$root" grep -q -F "$script_ref" \
+  || fail "5: install-build-deps does not call its composite script"
+composite_ref_apt_packages='scripts/composite-install-apt-packages.sh'
+git -C "$root" grep -q -F "$composite_ref_apt_packages" \
   -- .github/actions/install-apt-packages/action.yml \
-  || fail "5: install-apt-packages does not call the script"
+  || fail "5: install-apt-packages does not call its composite script"
+delegation='apt-retry-install.sh'
+for composite in scripts/composite-install-build-deps.sh \
+                 scripts/composite-install-apt-packages.sh; do
+  git -C "$root" grep -q -F "$delegation" -- "$composite" \
+    || fail "5: $composite does not delegate to the discipline script"
+done
 discipline_fn="install""_once"
 got="$(git -C "$root" grep -l "$discipline_fn" -- '*.sh' '*.yml' '*.yaml' || true)"
 [[ "$got" == "scripts/apt-retry-install.sh" ]] \
