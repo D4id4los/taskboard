@@ -1029,3 +1029,236 @@ mod ui_small_inventory_tests {
         assert!(rows.iter().all(quiet), "the kiosk folds every row quiet");
     }
 }
+
+#[cfg(test)]
+mod shell_mirror_pull_oracle_tests {
+    //! The `sync_view_context` mirror-pull removal oracle (issue
+    //! #2251): the funnel is the production path that pushes every
+    //! `self.shell` mirror, so the tests drive `interpret` /
+    //! `finish_mutation` one layer above the writes and assert the
+    //! pushed bit. The driven rows are the nine gap pulls — the four
+    //! flow-shadowed members (the declared `FlowTag` head shadows the
+    //! boolean in keyscope's ladder, so the raw bit is the only
+    //! observable that bites) and the five keyscope-only members (the
+    //! bit IS the arming source; arm → pull → drop → next pull is the
+    //! family's phantom-mask contract). The ladder-read members have
+    //! journey-tier removal oracles (the #2251 plan's measured
+    //! `palette` bite) and the census's Side A2 nets all 23 write
+    //! sites — no rows here for either.
+
+    use crate::UiHandle;
+    use crate::router::{Mode, UiEffect, WalkIntent};
+    use crate::test_platform::on_slint_thread;
+    use crate::view_state::DateField;
+    use std::sync::Arc;
+    use taskboard_domain::{AppState, StateCommand};
+    use tokio::sync::mpsc;
+
+    /// One mounted window over `state` (the lib tests' null-platform
+    /// handover): the command lane's receiver goes with the caller so
+    /// dispatched commands drain instead of warning.
+    fn mounted(state: AppState) -> (UiHandle, mpsc::Receiver<StateCommand>) {
+        let (_system_tx, system_rx) = tokio::sync::broadcast::channel(16);
+        let (_signals_tx, signals_rx) = tokio::sync::broadcast::channel(16);
+        let (commands_tx, commands_rx) = mpsc::channel(64);
+        let (requests_tx, _requests_rx) = mpsc::channel(16);
+        let (_health_tx, health) =
+            tokio::sync::watch::channel(crate::presentation::DeliveryHealth::default());
+        let handle = crate::mount(
+            Arc::new(arc_swap::ArcSwap::from_pointee(state)),
+            signals_rx,
+            system_rx,
+            commands_tx,
+            requests_tx,
+            crate::UiSettings::default(),
+            health,
+            crate::detached_audio_posture(),
+            None,
+        )
+        .expect("mount succeeds on the null platform");
+        (handle, commands_rx)
+    }
+
+    #[test]
+    fn sync_view_context_mirrors_each_flow_backed_surface_into_its_shell_bit() {
+        on_slint_thread(|| {
+            let state = crate::view_component_tests::fixture_state();
+            let task = *state.tasks.keys().next().expect("the fixture seeds a task");
+            let (handle, _commands_rx) = mounted(state);
+            crate::view_component_tests::open_task_detail(&handle, task);
+            let adapter = handle.test_adapter();
+
+            // The capture dialog (#2157): SetMode(Normal) is the kept
+            // close (the flow table's own Capture pair row).
+            adapter
+                .borrow_mut()
+                .interpret(handle.window(), UiEffect::BeginCapture);
+            assert!(
+                adapter.borrow().shell.capture_dialog,
+                "the armed Capture flow must pull its shell bit true"
+            );
+            adapter
+                .borrow_mut()
+                .interpret(handle.window(), UiEffect::SetMode(Mode::Normal));
+            assert!(
+                !adapter.borrow().shell.capture_dialog,
+                "the closed Capture flow must pull its shell bit false"
+            );
+
+            // The time-entries overlay (r4 chunk 10, D-TS2): opens
+            // over the viewed subject, the dismissal ladder's list
+            // rung closes.
+            adapter
+                .borrow_mut()
+                .interpret(handle.window(), UiEffect::TrackEntriesOpen);
+            assert!(
+                adapter.borrow().shell.track_entries,
+                "the armed TrackEntries flow must pull its shell bit true"
+            );
+            adapter
+                .borrow_mut()
+                .interpret(handle.window(), UiEffect::TrackEntryDismiss);
+            assert!(
+                !adapter.borrow().shell.track_entries,
+                "the closed TrackEntries flow must pull its shell bit false"
+            );
+
+            // The review walk (DR-7 chunk 3, #638): opens at the
+            // Entry stage, whose Escape rung is the silent exit.
+            adapter
+                .borrow_mut()
+                .interpret(handle.window(), UiEffect::OpenReviewWalk);
+            assert!(
+                adapter.borrow().shell.review_walk,
+                "the armed ReviewWalk flow must pull its shell bit true"
+            );
+            adapter
+                .borrow_mut()
+                .interpret(handle.window(), UiEffect::ReviewWalk(WalkIntent::Back));
+            assert!(
+                !adapter.borrow().shell.review_walk,
+                "the exited ReviewWalk flow must pull its shell bit false"
+            );
+
+            // The due editor (#2158): arms over the viewed task's
+            // context with the picker default-open (round-3 D10), so
+            // the mask must survive the picker's own dismissal (the
+            // production toggle seam — the calendar button) and only
+            // the editor's Escape closes: with the picker taken,
+            // SetMode(Normal) is the no-picker clean close (the flow
+            // table's own Due pair row).
+            adapter.borrow_mut().interpret(
+                handle.window(),
+                UiEffect::BeginDateEdit {
+                    field: DateField::Due,
+                },
+            );
+            assert!(
+                adapter.borrow().shell.date_editor,
+                "the armed EditDate flow must pull its shell bit true"
+            );
+            handle.window().invoke_task_date_picker_toggled();
+            assert!(
+                adapter.borrow().shell.date_editor,
+                "the picker's dismissal alone must keep the editor's \
+                 shell bit true (the flow arms the mask, not the picker)"
+            );
+            adapter
+                .borrow_mut()
+                .interpret(handle.window(), UiEffect::SetMode(Mode::Normal));
+            assert!(
+                !adapter.borrow().shell.date_editor,
+                "the closed EditDate flow must pull its shell bit false"
+            );
+        });
+    }
+
+    #[test]
+    fn the_self_healing_popover_pulls_mirror_their_flags_through_the_mutation_pass() {
+        on_slint_thread(|| {
+            let (handle, _commands_rx) = mounted(AppState::default());
+            let adapter = handle.test_adapter();
+            let window = handle.window();
+
+            // The self-healing contract (each pull's own comment in
+            // sync.rs): no explicit drop — the next mutation pass
+            // after a close reads the dropped source. Every row: arm
+            // the source, one pass, the bit is true; drop it, one
+            // pass, false.
+
+            window.set_timer_setter_open(true);
+            adapter.borrow_mut().finish_mutation(window);
+            assert!(
+                adapter.borrow().shell.timer_setter,
+                "the open timer setter must pull its shell bit true"
+            );
+            window.set_timer_setter_open(false);
+            adapter.borrow_mut().finish_mutation(window);
+            assert!(
+                !adapter.borrow().shell.timer_setter,
+                "the closed timer setter must pull its shell bit false"
+            );
+
+            window.set_habits_pause_open(true);
+            adapter.borrow_mut().finish_mutation(window);
+            assert!(
+                adapter.borrow().shell.habit_pause,
+                "the open pause editor must pull its shell bit true"
+            );
+            window.set_habits_pause_open(false);
+            adapter.borrow_mut().finish_mutation(window);
+            assert!(
+                !adapter.borrow().shell.habit_pause,
+                "the closed pause editor must pull its shell bit false"
+            );
+
+            window.set_habits_create_open(true);
+            adapter.borrow_mut().finish_mutation(window);
+            assert!(
+                adapter.borrow().shell.habit_create,
+                "the open create form must pull its shell bit true"
+            );
+            window.set_habits_create_open(false);
+            adapter.borrow_mut().finish_mutation(window);
+            assert!(
+                !adapter.borrow().shell.habit_create,
+                "the closed create form must pull its shell bit false"
+            );
+
+            // The series pause editor (#2154): the source is the
+            // adapter's OWN field (no window getter exists — the
+            // fielded-popover type rule); the private field is
+            // visible to this descendant module.
+            adapter.borrow_mut().recur_pause_open = true;
+            adapter.borrow_mut().finish_mutation(window);
+            assert!(
+                adapter.borrow().shell.series_pause,
+                "the armed recur pause must pull its shell bit true"
+            );
+            adapter.borrow_mut().recur_pause_open = false;
+            adapter.borrow_mut().finish_mutation(window);
+            assert!(
+                !adapter.borrow().shell.series_pause,
+                "the disarmed recur pause must pull its shell bit false"
+            );
+
+            // The export dialog (the J2 export plan W-1): the
+            // production effect pair arms and drops the adapter-owned
+            // VM.
+            adapter
+                .borrow_mut()
+                .interpret(window, UiEffect::ExportDialogOpen);
+            assert!(
+                adapter.borrow().shell.export_dialog,
+                "the seeded export VM must pull its shell bit true"
+            );
+            adapter
+                .borrow_mut()
+                .interpret(window, UiEffect::ExportDialogClose);
+            assert!(
+                !adapter.borrow().shell.export_dialog,
+                "the closed export VM must pull its shell bit false"
+            );
+        });
+    }
+}

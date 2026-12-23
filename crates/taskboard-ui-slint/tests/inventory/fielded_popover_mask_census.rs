@@ -28,6 +28,17 @@
 //! with #2157's mask; the editors' declared-empty head carries their
 //! filed issue until that chunk lands).
 //!
+//! Side A2 scans the WRITE half: `adapter/sync.rs`'s
+//! `sync_view_context` funnel is the production path that pushes
+//! every `KeymapShell` mirror bit, so the set of `self.shell.<field>
+//! =` writes inside that one function's body span must equal
+//! `SYNC_MIRROR_WRITES` exactly — a removed pull is the phantom-mask
+//! bite (the bit stops following its source), a pull added without a
+//! row is the unclassified-mirror bite, a stale row is the
+//! moved-write bite. The behavioral half for the gap pulls drives the
+//! same funnel from the adapter's own test module
+//! (`src/adapter/tests.rs`, #2251); this net keeps the family total.
+//!
 //! Structural scanning only (no platform init) — `source_scan`'s
 //! blanked-source matcher, so comments and string literals never
 //! vote.
@@ -753,4 +764,94 @@ fn arming_of(key: &str) -> Arming<'static> {
     } else {
         unreachable!("unclassified fielded host reached the truth half: {key}")
     }
+}
+
+/// One Side-A2 row: a `sync_view_context` mirror write's field name.
+/// The exact sorted rows of the funnel's 23 pulls (the #2251 plan's
+/// measured inventory — copied, never re-derived); a rename of the
+/// pulled field moves its row in the same commit that renames the
+/// write.
+const SYNC_MIRROR_WRITES: &[&str] = &[
+    "capture_dialog",
+    "cascade_confirm",
+    "date_editor",
+    "export_dialog",
+    "focus_overlay",
+    "focused_stack",
+    "focused_task",
+    "focused_task_done",
+    "focused_task_effort",
+    "focused_task_scheduled",
+    "focused_task_tracker",
+    "habit_create",
+    "habit_editor",
+    "habit_history",
+    "habit_pause",
+    "habit_quota",
+    "notification_surface",
+    "palette",
+    "review_walk",
+    "series_pause",
+    "timer_setter",
+    "track_entries",
+    "view",
+];
+
+/// The funnel body's found `self.shell.<field> =` writes, span-bounded
+/// to `sync_view_context` (the disarm seam's own
+/// `self.shell.habit_quota = false` write lives outside the span and
+/// never votes) on the blanked source (comments never vote). A write
+/// line is one whose first line names the field before a spaced
+/// single `=`; a `==` comparison never carries one, so the
+/// `habit_editor` row (a comparison in its assigned expression) still
+/// matches exactly once.
+fn sync_view_context_shell_writes(src: &Blanked) -> Vec<String> {
+    let fn_at = src
+        .text
+        .find("fn sync_view_context")
+        .expect("sync_view_context exists in adapter/sync.rs");
+    let open = src.text[fn_at..]
+        .find('{')
+        .map(|off| fn_at + off)
+        .expect("the sync_view_context body opens");
+    let body = src
+        .body(open)
+        .expect("the sync_view_context body is balanced");
+    let mut found = Vec::new();
+    for line in src.text[body.start..body.end].lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("self.shell.")
+            && let Some((name, _assigned)) = rest.split_once(" = ")
+        {
+            found.push(name.trim().to_string());
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Side A2 — the write half's census: the funnel's found write set
+/// equals `SYNC_MIRROR_WRITES` (bijection, both directions — the
+/// removal oracle for every pull, including the members whose
+/// behavioral oracles live elsewhere).
+#[test]
+fn fielded_popover_census_side_a2_classifies_every_sync_view_context_write() {
+    let sync_src = blanked("src/adapter/sync.rs");
+    let found = sync_view_context_shell_writes(&sync_src);
+    assert!(
+        !found.is_empty(),
+        "the sync_view_context write scan found the mirror pulls"
+    );
+    let mut classified: Vec<String> = SYNC_MIRROR_WRITES
+        .iter()
+        .map(std::string::ToString::to_string)
+        .collect();
+    classified.sort();
+    assert_eq!(
+        found, classified,
+        "every sync_view_context shell write is classified exactly once \
+         (a removed pull leaves a phantom mask — a pull that stops \
+         following its source is the #2251 gap; an unclassified write \
+         is an unruled mirror)"
+    );
 }
