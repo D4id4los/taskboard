@@ -1,0 +1,646 @@
+# harness-generated; do not edit (the regen pass owns this file)
+name = "today-two-column-1.0-1600"
+axes = { scale = 1.0, width = 1600, height = 900 }
+window = { logical-width = 1600.0, logical-height = 900.0 }
+reachable = true
+capture = "2026-12-23"
+
+[[element]]
+id = ""
+label = "12m 0s"
+role = "Text"
+type = "RoleText"
+rect = { x = 1175.750, y = 161.000, w = 45.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "12m 0s"
+role = "Text"
+type = "RoleText"
+rect = { x = 1535.000, y = 182.000, w = 45.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1d overdue"
+role = "Text"
+type = "RoleText"
+rect = { x = 971.333, y = 845.000, w = 524.667, h = 24.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1d overdue"
+role = "Text"
+type = "RoleText"
+rect = { x = 1097.000, y = 809.000, w = 399.000, h = 24.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Habits"
+role = "Region"
+type = "HabitsBlock"
+rect = { x = 806.000, y = 226.000, w = 782.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Idle"
+role = "Text"
+type = "RoleText"
+rect = { x = 39.000, y = 881.000, w = 21.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Overdue tasks"
+role = "Region"
+type = "Rectangle"
+rect = { x = 0.000, y = 801.000, w = 1600.000, h = 76.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Timers"
+role = "Region"
+type = "TimersBlock"
+rect = { x = 12.000, y = 76.000, w = 1576.000, h = 73.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Today"
+role = "Region"
+type = "TodayView"
+rect = { x = 0.000, y = 64.000, w = 1600.000, h = 737.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Tracked"
+role = "Text"
+type = "RoleText"
+rect = { x = 12.000, y = 161.000, w = 46.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Tracked today"
+role = "Region"
+type = "TrackedTodaySection"
+rect = { x = 12.000, y = 161.000, w = 1576.000, h = 53.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Tracked today total"
+role = "Text"
+type = "Rectangle"
+rect = { x = 808.500, y = 161.000, w = 779.500, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "a very long ascii task title that overflows the card column width"
+role = "Text"
+type = "RoleText"
+rect = { x = 24.000, y = 809.000, w = 1065.000, h = 24.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "task-1"
+role = "Text"
+type = "RoleText"
+rect = { x = 20.000, y = 182.000, w = 1507.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "task-1"
+role = "Text"
+type = "RoleText"
+rect = { x = 24.000, y = 845.000, w = 939.333, h = 24.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "tracking"
+role = "Text"
+type = "RoleText"
+rect = { x = 104.000, y = 360.000, w = 678.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch"
+label = ""
+role = "None"
+type = "VerticalLayout"
+rect = { x = 509.000, y = 8.000, w = 12.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch"
+label = ""
+role = "None"
+type = "VerticalLayout"
+rect = { x = 845.000, y = 8.000, w = 12.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch-square"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 509.000, y = 9.000, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch-square"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 845.000, y = 9.500, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::text-host"
+label = "0"
+role = "Text"
+type = "RoleText"
+rect = { x = 525.000, y = 8.000, w = 296.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::text-host"
+label = "task-1 · 12m"
+role = "Text"
+type = "RoleText"
+rect = { x = 861.000, y = 8.000, w = 355.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::key-root"
+label = ""
+role = "None"
+type = "FocusScope"
+rect = { x = 0.000, y = 0.000, w = 1600.000, h = 900.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::status"
+label = ""
+role = "None"
+type = "StatusBar"
+rect = { x = 0.000, y = 801.000, w = 1600.000, h = 99.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::toolbar"
+label = ""
+role = "None"
+type = "Toolbar"
+rect = { x = 0.000, y = 0.000, w = 1600.000, h = 64.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 28.000, y = 262.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 28.000, y = 338.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "ReviewCardBlock::card-body"
+label = "2026-11-05 reviewed."
+role = "Text"
+type = "RoleText"
+rect = { x = 814.000, y = 297.000, w = 766.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "ReviewCardBlock::card-title"
+label = "Day review: done ✓"
+role = "Text"
+type = "RoleText"
+rect = { x = 814.000, y = 278.000, w = 766.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::count-role"
+label = "0"
+role = "Text"
+type = "RoleText"
+rect = { x = 80.000, y = 76.000, w = 8.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::count-role"
+label = "0"
+role = "Text"
+type = "RoleText"
+rect = { x = 871.000, y = 226.000, w = 8.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::count-role"
+label = "2"
+role = "Text"
+type = "RoleText"
+rect = { x = 89.000, y = 226.000, w = 8.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::disclosure-chevron"
+label = ""
+role = "Image"
+type = "Icon"
+rect = { x = 12.000, y = 86.000, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::disclosure-chevron"
+label = ""
+role = "Image"
+type = "Icon"
+rect = { x = 12.000, y = 227.500, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::disclosure-chevron"
+label = ""
+role = "Image"
+type = "Icon"
+rect = { x = 806.000, y = 236.000, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::header-toggle"
+label = "Habits"
+role = "Button"
+type = "TouchArea"
+rect = { x = 806.000, y = 226.000, w = 73.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::header-toggle"
+label = "Overdue"
+role = "Button"
+type = "TouchArea"
+rect = { x = 12.000, y = 226.000, w = 85.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::header-toggle"
+label = "Timers"
+role = "Button"
+type = "TouchArea"
+rect = { x = 12.000, y = 76.000, w = 76.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::title-role"
+label = "Habits"
+role = "Text"
+type = "RoleText"
+rect = { x = 826.000, y = 226.000, w = 37.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::title-role"
+label = "Overdue"
+role = "Text"
+type = "RoleText"
+rect = { x = 32.000, y = 226.000, w = 49.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "SectionHeader::title-role"
+label = "Timers"
+role = "Text"
+type = "RoleText"
+rect = { x = 32.000, y = 76.000, w = 40.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-inset"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 378.000, y = 10.000, w = 113.000, h = 44.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-inset"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 1052.000, y = 114.000, w = 534.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Alarm"
+role = "Text"
+type = "RoleText"
+rect = { x = 1331.500, y = 122.000, w = 246.500, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Board"
+role = "Text"
+type = "RoleText"
+rect = { x = 386.000, y = 18.000, w = 40.000, h = 28.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Normal"
+role = "Text"
+type = "RoleText"
+rect = { x = 1060.000, y = 122.000, w = 255.500, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Today"
+role = "Text"
+type = "RoleText"
+rect = { x = 442.000, y = 18.000, w = 41.000, h = 28.000 }
+opacity = 1.000
+
+[[element]]
+id = "StatusBar::row-scope"
+label = "a very long ascii task title that overflows the card column width"
+role = "ListItem"
+type = "FocusScope"
+rect = { x = 16.000, y = 805.000, w = 1488.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "StatusBar::row-scope"
+label = "task-1"
+role = "ListItem"
+type = "FocusScope"
+rect = { x = 16.000, y = 841.000, w = 1488.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::deco-row"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 100.000, y = 291.000, w = 686.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::deco-row"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 100.000, y = 360.000, w = 686.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::done-box"
+label = ""
+role = "None"
+type = "CheckBox"
+rect = { x = 20.000, y = 254.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::done-box"
+label = ""
+role = "None"
+type = "CheckBox"
+rect = { x = 20.000, y = 330.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::title-text"
+label = "a very long ascii task title that overflows the card column width"
+role = "Text"
+type = "RoleText"
+rect = { x = 100.000, y = 249.000, w = 686.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::title-text"
+label = "task-1"
+role = "Text"
+type = "RoleText"
+rect = { x = 100.000, y = 318.000, w = 686.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::track-control"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 56.000, y = 254.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::track-control"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 56.000, y = 330.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 20.000, y = 112.000, w = 495.000, h = 37.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::input"
+label = ""
+role = "TextInput"
+type = "TextInput"
+rect = { x = 539.000, y = 112.000, w = 495.000, h = 37.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::placeholder-text"
+label = "Timer label"
+role = "Text"
+type = "RoleText"
+rect = { x = 20.000, y = 122.000, w = 74.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TextField::placeholder-text"
+label = "in 10m · at 09:30"
+role = "Text"
+type = "RoleText"
+rect = { x = 539.000, y = 122.000, w = 110.000, h = 17.000 }
+opacity = 1.000
+
+[[element]]
+id = "TimersSection::label-field"
+label = "Timer label"
+role = "TextInput"
+type = "TextField"
+rect = { x = 12.000, y = 112.000, w = 511.000, h = 37.000 }
+opacity = 1.000
+
+[[element]]
+id = "TimersSection::setter-button"
+label = ""
+role = "None"
+type = "IconButton"
+rect = { x = 1516.000, y = 76.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TimersSection::when-field"
+label = "Timer timing (in 10m or at 09:30)"
+role = "TextInput"
+type = "TimerWhenField"
+rect = { x = 531.000, y = 112.000, w = 511.000, h = 37.000 }
+opacity = 1.000
+
+[[element]]
+id = "TimersSection::wide-insistence-picker"
+label = "Insistence"
+role = "RadioGroup"
+type = "SegmentedControl"
+rect = { x = 1050.000, y = 112.000, w = 538.000, h = 37.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodaySectionBlock::context-line"
+label = "board › a"
+role = "Text"
+type = "RoleText"
+rect = { x = 12.000, y = 382.000, w = 782.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodaySectionBlock::context-line"
+label = "dev › c"
+role = "Text"
+type = "RoleText"
+rect = { x = 12.000, y = 299.000, w = 782.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodaySectionBlock::row-viewport-clip"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 12.000, y = 245.000, w = 782.000, h = 152.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodaySectionBlock::section-header"
+label = ""
+role = "None"
+type = "SectionHeader"
+rect = { x = 12.000, y = 226.000, w = 782.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodaySectionBlock::today-row"
+label = ""
+role = "None"
+type = "VerticalLayout"
+rect = { x = 12.000, y = 245.000, w = 782.000, h = 69.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodaySectionBlock::today-row"
+label = ""
+role = "None"
+type = "VerticalLayout"
+rect = { x = 12.000, y = 314.000, w = 782.000, h = 83.000 }
+opacity = 1.000
+
+[[element]]
+id = "TodayView::grid"
+label = ""
+role = "None"
+type = "HorizontalLayout"
+rect = { x = 12.000, y = 226.000, w = 1576.000, h = 563.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::inbox-chip"
+label = ""
+role = "None"
+type = "ActionChip"
+rect = { x = 505.000, y = 8.000, w = 320.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::menu-button"
+label = ""
+role = "None"
+type = "IconButton"
+rect = { x = 1552.000, y = 8.000, w = 32.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::pill-stop"
+label = "Stop tracking"
+role = "Button"
+type = "TouchArea"
+rect = { x = 1220.000, y = 8.000, w = 320.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::title-text"
+label = "Today"
+role = "Text"
+type = "RoleText"
+rect = { x = 16.000, y = 8.000, w = 348.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::tracking-pill"
+label = ""
+role = "None"
+type = "ActionChip"
+rect = { x = 837.000, y = 8.000, w = 383.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::view-switcher"
+label = "View"
+role = "RadioGroup"
+type = "SegmentedControl"
+rect = { x = 376.000, y = 8.000, w = 117.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "TrackedTodaySection::row-entry"
+label = ""
+role = "None"
+type = "PressableRow"
+rect = { x = 12.000, y = 182.000, w = 1576.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TrackedTodaySection::total-touch"
+label = ""
+role = "None"
+type = "TouchArea"
+rect = { x = 66.000, y = 161.000, w = 734.500, h = 17.000 }
+opacity = 1.000
