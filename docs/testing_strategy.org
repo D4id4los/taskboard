@@ -226,6 +226,122 @@ suite proves *this application's* presentation layer.
   is deterministic by construction); perceptual-hash tolerance with
   a renderer-presence assertion ahead of any comparison. Golden
   regeneration is an explicit, reviewed step — never CI-blessed.
+- *The layout atlas sidecars and the id-minting rule (#2284).* Every
+  =*.geometry.toml= sidecar's rows are minted by
+  =support::atlas_dump::dump_sorted=
+  (=tests/support/atlas_dump.rs:492-500=) over
+  =support::driver::all_elements_on=
+  (=tests/support/driver.rs:547-555=). Which named instances surface
+  is the composition of five conditions, each anchored in code — the
+  anchors of the tree this section landed in, version-bound to the
+  slint pins exactly like the pin-discipline paragraph below (a bump
+  that moves any anchor re-derives the rule in the bump's own
+  commit; the census tests named in rule 3 redden if it moved
+  silently):
+
+  1. *The walk sees mounted, clip-visible items only.*
+     =all_elements_on= runs the backend's =ElementQuery= traversal
+     over the component root (=driver.rs:549=; =from_root= already
+     seeds the one descendants match, #2139), and the traversal skips
+     every item failing =ItemRc::is_visible()=
+     (i-slint-backend-testing 1.18.1, =search_api.rs:375=) — a
+     *clip-intersection test* (i-slint-core 1.18.1,
+     =item_tree.rs:408-420=), never a read of the =visible= property.
+     Consequences: an =if cond:= mount whose condition is false
+     contributes no items at all; =visible: false= compiles to a
+     zero-size =Clip= wrapper (i-slint-compiler 1.18.1,
+     =passes/visible.rs=) whose subtree fails the intersection; a
+     zero-*opacity* element still passes — opacity is not visibility
+     (corpus proof: =TooltipPanel::caption= rows at =opacity = 0.000=,
+     =widget-catalogue-1.0-1000.geometry.toml=).
+
+  2. *The id is the qualified element id of the DECLARING component.*
+     =mint_row= reads =element.id()= (=atlas_dump.rs:506=) — slot 0
+     of the compiler's per-element debug info
+     (i-slint-backend-testing 1.18.1, =search_api.rs:505-516=). The
+     compiler mints it at parse time as
+     =<EnclosingComponent>::<markup-name>= — the component whose
+     source *text* contains the declaration, never the instantiated
+     component and never a runtime path (i-slint-compiler 1.18.1,
+     =object_tree.rs:618-625= prefix and =:1699= unqualified seed;
+     the backend doc example at =search_api.rs:482-495=). So an
+     anonymous =CaptureOverlay { .. }= instance inside AppWindow's
+     capture mount rows only the elements declared inside =component
+     CaptureOverlay= (=CaptureOverlay::capture-field=,
+     =ui/compositions/capture-overlay.slint:45=), and the host's own
+     internals row as =ModalDialogHost::body=
+     (=ui/widgets/modal-dialog-host.slint:316=). The label is the
+     element's =accessible-label= (=driver.rs:184=); the role renders
+     ="none"= when absent and never gates a row (=driver.rs:313-315=;
+     the role-string contract pinned at =driver.rs:953=).
+
+  3. *Identity is exact geometry: coincident elements collapse,
+     first in walk order wins.* =dedupe_instances= keeps the first
+     element per exact =(x, y, w, h)= float-bit key and drops later
+     equals (=driver.rs:585-599=, the key at =:592-597=); the dump
+     accepts that — genuinely coincident elements collapse with
+     them, accepted, never re-widened (=atlas_dump.rs:486-490=). The
+     committed corpus carries the invariant as a census:
+     =no_committed_sidecar_carries_duplicate_rect_bits=
+     (=tests/atlas/harness_selftest.rs=) holds zero duplicate
+     float-bit rects across all 68 sidecars.
+
+  4. *A candidate with neither id nor label is dropped before the
+     write* (the filter in =dump_sorted=, =atlas_dump.rs:496=; the
+     write-side rule and the on-disk typed failure documented at
+     =atlas_dump.rs:65-68= and =:102-105=). An anonymous full-window
+     wrapper therefore leaves no row AND — by rule 3 — takes every
+     later-walked named element sharing its exact rect with it.
+
+  5. *Which mounts are live is the cell's staged state.* The atlas
+     cell tables and typed preconditions (=tests/atlas/*.rs=) decide
+     rule 1 per cell; sidecar population is cell-relative, never
+     global.
+
+  *The three observations that motivated the rule, explained.*
+  =ModalDialogHost::body= (role =none=) rows in exactly the 14
+  host-mounting cells: rule 2 — it is declared inside =component
+  ModalDialogHost=, and role strings never gate a row.
+  =CaptureOverlay::capture-field= rows in the three capture cells:
+  rule 2 again, with rule 5 deciding which cells mount it.
+  =AppWindow::capture-host=, =AppWindow::capture-unit= and
+  =AppWindow::labels-panel-detail= surface in NO sidecar, for two
+  different reasons. =capture-unit= and =capture-host= are provably
+  mounted in the capture-overlay cells (the typed precondition
+  asserts =get_capture_open()=,
+  =tests/atlas/legacy_remount.rs:181-186=) and still absent: the
+  overlay mount stack (=ui/app-window.slint:2391-2396=) puts both
+  named wrappers at the full-window rect, where rule 3's first-wins
+  collapse hands the rect to the earlier-walked
+  =AppWindow::key-root= focus scope (=ui/app-window.slint:768=) —
+  the winner carries an id and rows (the corpus's only full-window
+  rows are all =AppWindow::key-root=), and the later walkers vanish
+  with the rect. =labels-panel-detail= (=ui/app-window.slint:1963=)
+  sits inside the labels overlay's conditional mount
+  (=ui/app-window.slint:1947-1948=); no atlas cell opens that
+  overlay, so rule 1 keeps it out.
+
+  *The planner recipe.* To predict whether a new named instance rows
+  in a given cell: mounted and clip-visible in that cell's staged
+  state → carries an id =DeclaringComponent::name= or an
+  =accessible-label= → settles at a rect it wins (no earlier-walked
+  element occupies it; a shared rect goes to the earlier walker) →
+  row; otherwise no row. Root-declaration alone is not a bar:
+  =AppWindow::status= and =AppWindow::toolbar= row in every
+  AppWindow-mounted cell, and so does the root-declared full-window
+  =key-root= wrapper — winning geometry is the requirement.
+
+  *What the corpus carried when this rule was written* (measured
+  2026-12-23 over the 68 committed sidecars as this section landed:
+  4955 rows, 164 distinct ids): zero duplicate rect bits (68/68
+  files clean; the rule-3 census pins it forward), and every
+  non-empty id matching =^[A-Z][A-Za-z0-9]*::[a-z][a-z0-9-]*$=
+  (164/164; =every_committed_sidecar_id_is_a_qualified_component_element_pair=
+  pins the mint's shape forward — a Slint bump that changes the
+  qualified-id convention reddens there loudly instead of silently
+  invalidating the rule above). A red census means the rule or the
+  corpus moved: re-derive the rule in the chunk that reddens it —
+  never re-baseline goldens to hush it.
 - *Atlas golden regeneration (#2171).* THE normative regen law:
   atlas regeneration is one targeted run per capture job —
   =scripts/regen-atlas-goldens.sh <job>= sets =TASKBOARD_REGEN_GOLDENS=1=
