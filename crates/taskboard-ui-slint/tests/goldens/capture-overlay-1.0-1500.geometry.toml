@@ -3,7 +3,7 @@ name = "capture-overlay-1.0-1500"
 axes = { scale = 1.0, width = 1500, height = 900 }
 window = { logical-width = 1500.0, logical-height = 900.0 }
 reachable = true
-capture = "2026-12-22"
+capture = "2026-12-23"
 
 [[element]]
 id = ""
@@ -203,6 +203,14 @@ label = "Capture"
 role = "TextInput"
 type = "TextField"
 rect = { x = 486.000, y = 390.000, w = 528.000, h = 33.000 }
+opacity = 1.000
+
+[[element]]
+id = "CaptureOverlay::target-picker"
+label = ""
+role = "None"
+type = "Dropdown"
+rect = { x = 531.000, y = 431.000, w = 483.000, h = 25.000 }
 opacity = 1.000
 
 [[element]]

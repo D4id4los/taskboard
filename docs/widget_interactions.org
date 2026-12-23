@@ -1220,10 +1220,12 @@ census): the generic host clamp (=AnchoredOverlayHost= /
 =ModalDialogHost= — step 5 applies as written there); the board
 colour strip's inline map (host-declared =walk-stops: 5=, no
 panel-owned extent, no grab-map function); the single-stop
-fixed-grab family (date-picker, recur-editor, focus-overlay, capture
-overlay, search palette, due editor); the track-entries row edges.
-None of these declares a component-owned =watch-extent=, so neither
-registration trigger trips on them.
+fixed-grab family (date-picker, recur-editor, focus-overlay, search
+palette, due editor); the track-entries row edges. (The capture
+overlay left this family for the idiom — #2282's panel-owned
+conversion registers its copy.) None of these declares a
+component-owned =watch-extent=, so neither registration trigger
+trips on them.
 
 * Testing
 
