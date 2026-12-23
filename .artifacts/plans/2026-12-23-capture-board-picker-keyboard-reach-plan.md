@@ -89,6 +89,18 @@ Escape change, no golden PNG re-baseline, no other ignore line in the
 suite (the palette/setter/menu/focus-overlay/track/date ignores stay
 byte-identical), no `scripts/`, no CI.**
 
+**Stage-3 correction (2026-12-23, measured on the rebased tip):** the
+allowed diff grows by two review-stage paths, both folded into the
+chunk commit — `tests/journeys/m3b_overlay_stacking_journeys.rs`
+(the `us4_s2_bare_return_after_a_raw_tab_...` twin's tail pinned the
+defect-era field landing; the measured walk seats the picker's field
+at hop 5, so the twin re-pins the ruled landing — the dialog's OWN
+flyout open, the dialog still armed — structurally, beneath-face
+asserts byte-identical, per AGENTS §5's no-pins law and this file's
+own §12 wording) and `docs/widget_interactions.org` (#2298's
+one-sentence roster truth-fix: the capture overlay left the
+single-stop fixed-grab family this chunk retires it from).
+
 ### 4.1 `crates/taskboard-ui-slint/ui/compositions/capture-overlay.slint`
 
 The CaptureOverlay converts to the panel-owned walk idiom (Function
