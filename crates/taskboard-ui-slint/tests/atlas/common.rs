@@ -87,13 +87,83 @@ pub(super) struct SurfaceMeta {
 /// gate).
 pub(super) fn no_precondition(_: &taskboard_ui_slint::UiHandle) {}
 
+/// The typed regen refusals (the #2171 guard's pure half; the fixture
+/// pin is
+/// `the_regen_job_contract_refuses_every_spelling_but_the_named_single_job`).
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub(super) enum RegenRefusal {
+    #[error("TASKBOARD_REGEN_JOB is not set — a regen run must name its one capture job")]
+    Unnamed,
+    #[error("TASKBOARD_REGEN_JOB names {requested}, not this job ({job})")]
+    Mismatch {
+        requested: String,
+        job: &'static str,
+    },
+    #[error("the running test name ({running}) disagrees with this job's registered name ({job})")]
+    RunningMismatch { running: String, job: &'static str },
+}
+
+/// The single-job regen contract (#2171): `requested` must name
+/// exactly this job. `running` is nextest's per-process test name
+/// (`NEXTEST_TEST_NAME`); deliberately None-tolerant — absent (plain
+/// `cargo test`, older nextest) the cross-check is skipped, because
+/// the registered name alone already scopes the run. The running name
+/// is module-qualified (measured on nextest 0.9.148:
+/// `NEXTEST_TEST_NAME=tests::dump_env` for a fn under `mod tests`),
+/// so the cross-check compares the leaf `::` segment — an exact match
+/// against the whole string would refuse the sanctioned spelling
+/// itself. The leaf comparison assumes the capture jobs' fn names are
+/// unique across the atlas target: a duplicate test fn name in a
+/// second module would let one named request re-record both
+/// same-named jobs (none today).
+pub(super) fn regen_job_contract(
+    job: &'static str,
+    requested: Option<&str>,
+    running: Option<&str>,
+) -> Result<(), RegenRefusal> {
+    let requested = requested.ok_or(RegenRefusal::Unnamed)?;
+    if requested != job {
+        return Err(RegenRefusal::Mismatch {
+            requested: requested.to_owned(),
+            job,
+        });
+    }
+    if let Some(running) = running.filter(|name| name.rsplit("::").next() != Some(job)) {
+        return Err(RegenRefusal::RunningMismatch {
+            running: running.to_owned(),
+            job,
+        });
+    }
+    Ok(())
+}
+
 /// The shared matrix-test body: the zone pin, the capture date minted
 /// once per test (the chunk plan D-6 — the regen call site mints it,
 /// never `atlas_dump`, never per cell), the one-platform driver job,
 /// then the regen marker — a regen run can never pass.
-pub(super) fn run_capture_job(capture: fn(&mut SlintDriver, &str, bool)) {
-    pin_utc_zone();
+///
+/// The single-job regen contract (#2171): `job` is the capture job's
+/// own test fn's name, passed as a literal at the call site (the
+/// new-capture-job law: a nameless job is a compile error by
+/// construction). Before ANY capture work — the zone pin, the date
+/// mint, the driver job: no Slint platform init, no render, no write
+/// — a regen request consults the contract and a refusal panics,
+/// naming the sanctioned spelling (`scripts/regen-atlas-goldens.sh
+/// <job>`; `docs/testing_strategy.org` §7 Tier 3). Compare runs never
+/// consult the contract: the `TASKBOARD_REGEN_JOB` and
+/// `NEXTEST_TEST_NAME` reads live only in this regen branch.
+pub(super) fn run_capture_job(job: &'static str, capture: fn(&mut SlintDriver, &str, bool)) {
     let regen = regen_requested();
+    if regen {
+        let requested = std::env::var("TASKBOARD_REGEN_JOB").ok();
+        let running = std::env::var("NEXTEST_TEST_NAME").ok();
+        if let Err(refusal) = regen_job_contract(job, requested.as_deref(), running.as_deref()) {
+            panic!(
+                "the atlas regen request for job `{job}` was refused: {refusal} — the sanctioned spelling is scripts/regen-atlas-goldens.sh {job} (docs/testing_strategy.org §7 Tier 3)"
+            );
+        }
+    }
+    pin_utc_zone();
     let capture_date = minted_capture_date();
     support::driver::run(
         DriverOptions {
@@ -338,6 +408,10 @@ pub(super) fn goldens_dir() -> PathBuf {
     PathBuf::from(format!("{}/tests/goldens", env!("CARGO_MANIFEST_DIR")))
 }
 
+/// The regen gate (`TASKBOARD_REGEN_GOLDENS=1`). A true reading
+/// enters `run_capture_job`'s regen branch, whose single-job contract
+/// (`regen_job_contract`, #2171) must also name the job before any
+/// capture work runs.
 pub(super) fn regen_requested() -> bool {
     std::env::var_os("TASKBOARD_REGEN_GOLDENS").is_some_and(|v| v == "1")
 }

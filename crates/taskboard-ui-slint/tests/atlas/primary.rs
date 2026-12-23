@@ -18,10 +18,16 @@
 //!
 //! Fixtures are the corpus's own, verbatim (the golden tier's
 //! ASCII-only law); every capture rides the clock pin and the zone
-//! pin (dispatch plan §2.7). The regen protocol is the corpus's:
-//! `TASKBOARD_REGEN_GOLDENS=1` rewrites the PNGs, upserts the
-//! manifest rows, writes the sidecars — and fails afterwards, so a
-//! regen run can never pass.
+//! pin (dispatch plan §2.7). The regen protocol is the corpus's,
+//! under the #2171 single-job contract: regenerate exactly one
+//! capture job per run — `scripts/regen-atlas-goldens.sh <job>` is
+//! the citable spelling (it sets `TASKBOARD_REGEN_GOLDENS=1` and
+//! `TASKBOARD_REGEN_JOB=<job>`; the harness refuses every other
+//! spelling before it renders) — which rewrites that job's PNGs,
+//! upserts the manifest rows, writes the sidecars, and fails
+//! afterwards, so a regen run can never pass. The red-at-the-marker
+//! run plus the PNG + sidecar diff review is the expected shape
+//! (`docs/testing_strategy.org` §7 Tier 3).
 //!
 //! The capture pipeline lives in `common.rs` (chunk 3's D-2
 //! extraction — one definition, every atlas member a consumer).
@@ -171,21 +177,30 @@ pub(super) const TASK_VIEW_MID_SHORT_CELLS: &[Cell] =
 /// its sidecar against the settled frame.
 #[test]
 fn the_board_atlas_cells_hold_across_the_primary_matrix() {
-    common::run_capture_job(capture_board_cells);
+    common::run_capture_job(
+        "the_board_atlas_cells_hold_across_the_primary_matrix",
+        capture_board_cells,
+    );
 }
 
 /// The today atlas cells hold across the primary matrix (the settled
 /// `TodayFacts` frame on every cell).
 #[test]
 fn the_today_atlas_cells_hold_across_the_primary_matrix() {
-    common::run_capture_job(capture_today_cells);
+    common::run_capture_job(
+        "the_today_atlas_cells_hold_across_the_primary_matrix",
+        capture_today_cells,
+    );
 }
 
 /// The task-view atlas cells hold across the scale × width × height
 /// matrix (Tier P + the Tier H short row — one surface, both tiers).
 #[test]
 fn the_task_view_atlas_cells_hold_across_the_scale_width_height_matrix() {
-    common::run_capture_job(capture_task_view_cells);
+    common::run_capture_job(
+        "the_task_view_atlas_cells_hold_across_the_scale_width_height_matrix",
+        capture_task_view_cells,
+    );
 }
 
 /// The task-view mid-scale short cell holds (#1837): the one-cell job
@@ -194,7 +209,10 @@ fn the_task_view_atlas_cells_hold_across_the_scale_width_height_matrix() {
 /// at the 1.5 × 1000 × 700 axes.
 #[test]
 fn the_task_view_mid_short_atlas_cell_holds() {
-    common::run_capture_job(capture_task_view_mid_short_cell);
+    common::run_capture_job(
+        "the_task_view_mid_short_atlas_cell_holds",
+        capture_task_view_mid_short_cell,
+    );
 }
 
 /// The board surface's capture job (the settle table's subject: the

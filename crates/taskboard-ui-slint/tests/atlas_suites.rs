@@ -3,10 +3,15 @@
 //! The layout-atlas suites (#1411), one merged binary: per surface, a
 //! golden PNG and a `*.geometry.toml` geometry sidecar captured in the
 //! same job — settle, then snapshot, then dump, so pixels and
-//! geometry describe the same frame (dispatch plan §2.3). The regen
-//! spelling is scoped to this binary:
-//! `TASKBOARD_REGEN_GOLDENS=1 cargo nextest run -p taskboard-ui-slint
-//! --test atlas_suites`.
+//! geometry describe the same frame (dispatch plan §2.3). Regeneration
+//! runs under the single-job contract (#2171): a regen run names
+//! exactly one capture job — `TASKBOARD_REGEN_GOLDENS=1` plus
+//! `TASKBOARD_REGEN_JOB=<job>`, filtered to `<job>` — and the harness
+//! refuses an unnamed, mismatched, or running-name-disagreeing
+//! request before any render or write. The one citable spelling is
+//! `scripts/regen-atlas-goldens.sh <job>`; a regen run fails at its
+//! marker by design, and the PNG + sidecar diff is the review
+//! artefact (`docs/testing_strategy.org` §7 Tier 3).
 //!
 //! Chunk 1 shipped the harness (the sidecar module
 //! (`support::atlas_dump`), the settle-hook table and its structural

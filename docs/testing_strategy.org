@@ -226,6 +226,18 @@ suite proves *this application's* presentation layer.
   is deterministic by construction); perceptual-hash tolerance with
   a renderer-presence assertion ahead of any comparison. Golden
   regeneration is an explicit, reviewed step — never CI-blessed.
+- *Atlas golden regeneration (#2171).* THE normative regen law:
+  atlas regeneration is one targeted run per capture job —
+  =scripts/regen-atlas-goldens.sh <job>= sets =TASKBOARD_REGEN_GOLDENS=1=
+  and =TASKBOARD_REGEN_JOB=<job>= and filters nextest to that job. The
+  harness refuses an unnamed, mismatched, or running-name-disagreeing
+  request BEFORE any render or write (=regen_job_contract= in
+  =tests/atlas/common.rs=; each capture job registers its own test
+  fn's name at its =run_capture_job= call site, so a nameless job is
+  a compile error — #2171). A regen run is expected to fail at its
+  marker (the protocol: a regen run can never pass), followed by the
+  PNG + sidecar diff review and an unfiltered compare-only verify
+  (no env vars).
 - *Journey golden regeneration (#2182).* The tier is PNG-only and its
   manifest carries no clock-derived bytes, so re-recording is safe and
   surgical — unchanged cells re-encode byte-identically (the encoder
