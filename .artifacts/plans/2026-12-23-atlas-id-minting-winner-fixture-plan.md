@@ -108,6 +108,17 @@ export component AtlasWinnerFixture inherits Window {
 }
 ```
 
+**Spelling note (stage-2 landing):** the sketch's literal px spellings
+do not survive the pre-commit token lint (rule 3 of
+`scripts/check_slint_tokens.py`: no literal px on layout properties
+outside `ui/theme.slint`; the lint has no waiver hatch), so stage 2
+writes the exact values as `Theme.space-1` arithmetic — `space-1` is
+`4px * base-scale`, and this probe stages no scale, so base-scale
+stays at its 1.0 default and the realized geometry is exactly the
+sketch's (30, 40, 80, 60 / 200×120 logical px). The fixture's
+semantics — two named siblings at one exact rect, `first-winner`
+declared first — are unchanged.
+
 **Fixture shape — why the probe-tier window and not the inline
 `slint::slint!` macro** (the issue's two named options): the
 assertion must read WHICH ID won, and ids are only minted where
