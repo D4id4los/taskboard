@@ -468,6 +468,13 @@ component LabeledField inherits VerticalLayout {
     in property <bool> secret: false;
     in property <int> field-index;
     in-out property <string> text;
+    // The mirror channel (#2152): model-backed call sites bind
+    // `initial-text:` and the widget's init seed + `changed` re-seed
+    // paint the pushed value. No call site may bind a two-way model
+    // text binding any more — the instantiation write cannot reach
+    // the model (the D20a write-through class retired; the census
+    // `settings_mirror_channel_census` is the law).
+    in property <string> initial-text;
     // The help fact (r2 D31): rides the InfoTip AND the field's
     // accessible-description — one source per help fact.
     in property <string> help;
@@ -476,9 +483,10 @@ component LabeledField inherits VerticalLayout {
     in property <FieldValidity> validity: FieldValidity.neutral;
     in property <string> error-text: "";
     // The read-only rendering (the editor's env-locked rows): the
-    // edit seam is not wired — a plain value replaces the field.
-    // A dead control would be an acceptance failure; the value row
-    // wires nothing at all.
+    // row renders the FIELD read-only (GeneralField wires
+    // `editable: !root.env-locked` → the widget's `read-only`) — the
+    // value stays painted on the mirror channel and the seams stay
+    // wired; the adapter's typed refusal is the defence-in-depth.
     in property <bool> editable: true;
     callback edited(int, string);
     callback committed();
@@ -517,6 +525,7 @@ component LabeledField inherits VerticalLayout {
             validity: root.validity;
             autofocus: false;
             read-only: !root.editable;
+            initial-text: root.initial-text;
             text <=> root.text;
             edited(t) => {
                 root.edited(root.field-index, t);
@@ -717,6 +726,10 @@ component GeneralField inherits VerticalLayout {
     in property <string> help;
     in property <int> field-index;
     in-out property <string> text;
+    // The mirror channel (#2152) — the LabeledField pass-through's
+    // twin: call sites bind `initial-text:`, never a two-way model
+    // text binding.
+    in property <string> initial-text;
     in property <FieldValidity> validity;
     in property <string> error-text;
     in property <bool> env-locked: false;
@@ -730,6 +743,7 @@ component GeneralField inherits VerticalLayout {
         placeholder: root.placeholder;
         help: root.help;
         field-index: root.field-index;
+        initial-text: root.initial-text;
         text <=> root.text;
         validity: root.validity;
         error-text: root.error-text;
@@ -738,8 +752,9 @@ component GeneralField inherits VerticalLayout {
             root.edited(i, t);
         }
         committed() => {
-            // The two-way text binding is current at commit: the
-            // field's own value rides the property.
+            // The wrapper-internal buffer alias is current at commit:
+            // the field's own value rides the property (the call-site
+            // chain is the mirror channel; this read stays live).
             root.committed(root.field-index, root.text);
         }
         focus-lost() => {
@@ -774,11 +789,14 @@ export component SettingsView inherits FocusScope {
     // The export dialog's Settings-row opener (the J2 export plan
     // W-2). slint: export-settings-open
     callback export-settings-open();
-    // The mount seam (r3 D20a): the fields' two-way text bindings
-    // clobber the model's echo/draft strings at instantiation (the
-    // TextField init writes its empty initial-text through the
-    // binding), so the adapter re-pushes the VM AFTER the children
-    // initialised — the mount pass is the fresh echo/validity pass.
+    // The mount seam (r3 D20a): the surface-lifetime reset (the
+    // staged drafts die here) + the freshness pass — the adapter
+    // re-pushes the VM AFTER the children initialised, rendering the
+    // echoes, the validity flavours, and the disarm. Since #2152 the
+    // fields carry no two-way model text binding: the TextField's
+    // init write cannot clobber the model, and the paint path is the
+    // mirror channel (`initial-text:` + the widget's `changed`
+    // re-seed) — the re-push is no longer clobber compensation.
     callback view-mounted();
     callback field-edited(int, string);
     // Sign in (round-5 chunk 8): server, username, app password — the
@@ -1176,7 +1194,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "https://cloud.example.com";
             help: SettingsModel.help-server;
             field-index: 1;
-            text <=> SettingsModel.draft-server;
+            initial-text: SettingsModel.draft-server;
             validity: SettingsModel.validity-server;
             error-text: SettingsModel.error-server;
             edited(i, t) => {
@@ -1188,7 +1206,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "alice";
             help: SettingsModel.help-username;
             field-index: 2;
-            text <=> SettingsModel.draft-username;
+            initial-text: SettingsModel.draft-username;
             validity: SettingsModel.validity-username;
             error-text: SettingsModel.error-username;
             edited(i, t) => {
@@ -1361,7 +1379,7 @@ export component SettingsView inherits FocusScope {
                         placeholder: "90";
                         help: SettingsModel.help-files-poll;
                         field-index: 16;
-                        text <=> SettingsModel.files-poll-echo;
+                        initial-text: SettingsModel.files-poll-echo;
                         validity: SettingsModel.validity-files-poll;
                         error-text: SettingsModel.error-files-poll;
                         env-locked: SettingsModel.files-poll-env-locked;
@@ -1724,7 +1742,7 @@ export component SettingsView inherits FocusScope {
                     // The echo (r3 D20a): the field renders the
                     // model's draft-when-present, live-scale-
                     // otherwise string — the finding-23 sync hole.
-                    text <=> SettingsModel.scale-echo;
+                    initial-text: SettingsModel.scale-echo;
                     focus-lost() => {
                         root.scale-focus-lost();
                     }
@@ -1821,7 +1839,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "00:00";
             help: SettingsModel.help-day-start;
             field-index: 5;
-            text <=> SettingsModel.day-start-echo;
+            initial-text: SettingsModel.day-start-echo;
             validity: SettingsModel.validity-day-start;
             error-text: SettingsModel.error-day-start;
             env-locked: SettingsModel.day-start-env-locked;
@@ -1942,7 +1960,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "25";
             help: SettingsModel.help-focus-work;
             field-index: 12;
-            text <=> SettingsModel.focus-work-echo;
+            initial-text: SettingsModel.focus-work-echo;
             validity: SettingsModel.validity-focus-work;
             error-text: SettingsModel.error-focus-work;
             env-locked: SettingsModel.focus-work-env-locked;
@@ -1962,7 +1980,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "5";
             help: SettingsModel.help-focus-break;
             field-index: 13;
-            text <=> SettingsModel.focus-break-echo;
+            initial-text: SettingsModel.focus-break-echo;
             validity: SettingsModel.validity-focus-break;
             error-text: SettingsModel.error-focus-break;
             env-locked: SettingsModel.focus-break-env-locked;
@@ -2036,7 +2054,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "15";
             help: SettingsModel.help-focus-long-break;
             field-index: 14;
-            text <=> SettingsModel.focus-long-break-echo;
+            initial-text: SettingsModel.focus-long-break-echo;
             validity: SettingsModel.validity-focus-long-break;
             error-text: SettingsModel.error-focus-long-break;
             env-locked: SettingsModel.focus-long-break-env-locked;
@@ -2056,7 +2074,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "4";
             help: SettingsModel.help-focus-every;
             field-index: 15;
-            text <=> SettingsModel.focus-every-echo;
+            initial-text: SettingsModel.focus-every-echo;
             validity: SettingsModel.validity-focus-every;
             error-text: SettingsModel.error-focus-every;
             env-locked: SettingsModel.focus-every-env-locked;
@@ -2193,7 +2211,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "30";
             help: SettingsModel.help-tick;
             field-index: 6;
-            text <=> SettingsModel.tick-echo;
+            initial-text: SettingsModel.tick-echo;
             validity: SettingsModel.validity-tick;
             error-text: SettingsModel.error-tick;
             env-locked: SettingsModel.tick-env-locked;
@@ -2226,7 +2244,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "5m";
             help: SettingsModel.help-before;
             field-index: 7;
-            text <=> SettingsModel.before-echo;
+            initial-text: SettingsModel.before-echo;
             validity: SettingsModel.validity-before;
             error-text: SettingsModel.error-before;
             env-locked: SettingsModel.before-env-locked;
@@ -2314,7 +2332,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "30";
             help: SettingsModel.help-poll;
             field-index: 8;
-            text <=> SettingsModel.poll-echo;
+            initial-text: SettingsModel.poll-echo;
             validity: SettingsModel.validity-poll;
             error-text: SettingsModel.error-poll;
             env-locked: SettingsModel.poll-env-locked;
@@ -2334,7 +2352,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "5";
             help: SettingsModel.help-backoff;
             field-index: 9;
-            text <=> SettingsModel.backoff-initial-echo;
+            initial-text: SettingsModel.backoff-initial-echo;
             validity: SettingsModel.validity-backoff-initial;
             error-text: SettingsModel.error-backoff-initial;
             env-locked: SettingsModel.backoff-initial-env-locked;
@@ -2354,7 +2372,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "300";
             help: SettingsModel.help-backoff;
             field-index: 10;
-            text <=> SettingsModel.backoff-max-echo;
+            initial-text: SettingsModel.backoff-max-echo;
             validity: SettingsModel.validity-backoff-max;
             error-text: SettingsModel.error-backoff-max;
             env-locked: SettingsModel.backoff-max-env-locked;
@@ -2393,7 +2411,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "1";
             help: SettingsModel.help-due-soon;
             field-index: 11;
-            text <=> SettingsModel.due-soon-echo;
+            initial-text: SettingsModel.due-soon-echo;
             validity: SettingsModel.validity-due-soon;
             error-text: SettingsModel.error-due-soon;
             env-locked: SettingsModel.due-soon-env-locked;
@@ -2437,7 +2455,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "7";
             help: SettingsModel.help-upcoming-days;
             field-index: 17;
-            text <=> SettingsModel.upcoming-days-echo;
+            initial-text: SettingsModel.upcoming-days-echo;
             validity: SettingsModel.validity-upcoming-days;
             error-text: SettingsModel.error-upcoming-days;
             env-locked: SettingsModel.upcoming-days-env-locked;
@@ -2478,7 +2496,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "7";
             help: SettingsModel.help-review-windows;
             field-index: 18;
-            text <=> SettingsModel.review-short-echo;
+            initial-text: SettingsModel.review-short-echo;
             validity: SettingsModel.validity-review-short;
             error-text: SettingsModel.error-review-short;
             env-locked: SettingsModel.review-short-env-locked;
@@ -2519,7 +2537,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "30";
             help: SettingsModel.help-review-windows;
             field-index: 19;
-            text <=> SettingsModel.review-long-echo;
+            initial-text: SettingsModel.review-long-echo;
             validity: SettingsModel.validity-review-long;
             error-text: SettingsModel.error-review-long;
             env-locked: SettingsModel.review-long-env-locked;
@@ -2560,7 +2578,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "60";
             help: SettingsModel.help-snooze-postpone;
             field-index: 20;
-            text <=> SettingsModel.snooze-postpone-echo;
+            initial-text: SettingsModel.snooze-postpone-echo;
             validity: SettingsModel.validity-snooze-postpone;
             error-text: SettingsModel.error-snooze-postpone;
             env-locked: SettingsModel.snooze-postpone-env-locked;
@@ -2601,7 +2619,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "60, 240, 1440, 4320";
             help: SettingsModel.help-snooze-spans;
             field-index: 21;
-            text <=> SettingsModel.snooze-spans-echo;
+            initial-text: SettingsModel.snooze-spans-echo;
             validity: SettingsModel.validity-snooze-spans;
             error-text: SettingsModel.error-snooze-spans;
             env-locked: SettingsModel.snooze-spans-env-locked;
@@ -2642,7 +2660,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "10";
             help: SettingsModel.help-alarm-snooze;
             field-index: 22;
-            text <=> SettingsModel.alarm-snooze-echo;
+            initial-text: SettingsModel.alarm-snooze-echo;
             validity: SettingsModel.validity-alarm-snooze;
             error-text: SettingsModel.error-alarm-snooze;
             env-locked: SettingsModel.alarm-snooze-env-locked;
@@ -2683,7 +2701,7 @@ export component SettingsView inherits FocusScope {
             placeholder: "1, 5, 10, 25, 60";
             help: SettingsModel.help-timer-presets;
             field-index: 23;
-            text <=> SettingsModel.timer-presets-echo;
+            initial-text: SettingsModel.timer-presets-echo;
             validity: SettingsModel.validity-timer-presets;
             error-text: SettingsModel.error-timer-presets;
             env-locked: SettingsModel.timer-presets-env-locked;
