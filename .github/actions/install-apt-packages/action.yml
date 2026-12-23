@@ -13,7 +13,9 @@ description: >-
   An optional probe input (#2207) adds skip-when-shipped: a shell
   command string run through `bash -c`; exit 0 skips the install
   entirely, an empty input keeps the install unconditional (the
-  minimal legs' contract, unchanged).
+  minimal legs' contract, unchanged). The discipline's shell lives in
+  scripts/apt-retry-install.sh (#2227); this composite only assembles
+  the package list.
 
 inputs:
   packages:
@@ -48,23 +50,5 @@ runs:
           exit 0
         fi
         read -r -a pkgs <<< "${PACKAGES:?packages input is required}"
-        apt_opts=(
-          -o Acquire::Retries=5
-          -o Acquire::http::Timeout=30
-          -o Acquire::https::Timeout=30
-        )
-        # Chain with && so set -e suspension inside `if ! install_once` never
-        # skips a failing update or --fix-missing pass. The trailing strict
-        # `install -y` (without --fix-missing) is a near-instant no-op when
-        # everything installed and fails loudly if --fix-missing silently
-        # held back an unfetchable or nonexistent package (#1671).
-        install_once() {
-          sudo apt-get "${apt_opts[@]}" update \
-            && sudo apt-get "${apt_opts[@]}" install -y --fix-missing "${pkgs[@]}" \
-            && sudo apt-get "${apt_opts[@]}" install -y "${pkgs[@]}"
-        }
-        if ! install_once; then
-          echo "::warning::apt-get install failed on attempt 1/2 — retrying once after 15s" >&2
-          sleep 15
-          install_once
-        fi
+        # #1671 discipline lives in scripts/apt-retry-install.sh (#2227).
+        bash "$GITHUB_WORKSPACE/scripts/apt-retry-install.sh" "${pkgs[@]}"

@@ -9,12 +9,19 @@
 #   - the optional probe's skip-when-shipped branch — probe exit 0
 #     skips the install entirely, a failed probe falls through to it,
 #     and quoted probe args (python3 -c 'pass' 2>/dev/null) survive the
-#     bash -c handoff.
+#     bash -c handoff;
+#   - the zero-package refusal (#2227): a whitespace-only packages
+#     input passes the :? required-input guard but assembles zero
+#     packages — the delegated script's usage guard fails the step
+#     loudly instead of running an empty install.
 #
 # The run block is awk-extracted from action.yml (no PyYAML dependency:
 # the fixture must not care whether python3-yaml is provisioned yet) and
 # executed against fake sudo/apt-get/sleep shims — no real apt, no real
-# sleep.
+# sleep. Since #2227 the block delegates the #1671 discipline to
+# scripts/apt-retry-install.sh; the shims intercept the script's
+# sudo/apt-get/sleep through PATH, so the fixture pins the composite AND
+# the script end-to-end.
 #
 # Usage: tests/scripts/install-apt-packages-test.sh  (repo root or anywhere)
 set -euo pipefail
@@ -57,7 +64,8 @@ run_block="$(awk '
   on { on = 0 }
 ' "$action")"
 [[ -n "$run_block" ]] || fail "run block not extracted from $action"
-grep -q 'install_once' <<< "$run_block" || fail "extracted block lacks the install_once chain"
+grep -q 'scripts/apt-retry-install.sh' <<< "$run_block" \
+  || fail "extracted block lacks the scripts/apt-retry-install.sh delegation"
 
 apt_log="$scratch/apt.log"
 sleep_log="$scratch/sleep.log"
@@ -70,6 +78,7 @@ run_composite() {
   : > "$sleep_log"
   (
     export PATH="$fakebin:$PATH"
+    export GITHUB_WORKSPACE="$root"
     export PACKAGES="$1"
     if [[ $# -ge 2 ]]; then export PROBE="$2"; else export PROBE=""; fi
     bash -c "$run_block"
@@ -109,7 +118,7 @@ run_composite "pkg-a pkg-b" "exit 7"
 expect_calls 3 "4"
 echo "ok 4 - failed probe falls through to the install"
 
-# 5. Bounded retry: the first apt-get call fails, the whole install_once
+# 5. Bounded retry: the first apt-get call fails, the whole #1671 chain
 #    is retried once after the shimmed sleep 15.
 export APT_FAIL_FIRST=1
 run_composite "pkg-a pkg-b" ""
@@ -130,4 +139,15 @@ expect_calls 2 "6"
 [[ "$(cat "$sleep_log")" == "15" ]] || fail "6: expected exactly one retry sleep"
 echo "ok 6 - terminal failure stays loud"
 
-echo "install-apt-packages fixture: 6/6 ok"
+# 7. Zero assembled packages (#2227): a whitespace-only PACKAGES input
+#    passes the :? guard but read -r -a assembles an empty array — the
+#    call line expands to zero arguments and the script's usage guard
+#    fails the step loudly (nonzero, no apt call, no sleep).
+rc=0
+run_composite " " "" || rc=$?
+[[ "$rc" -ne 0 ]] || fail "7: zero assembled packages exited 0"
+expect_calls 0 "7"
+[[ ! -s "$sleep_log" ]] || fail "7: slept on a zero-package input"
+echo "ok 7 - zero assembled packages refuse loudly (usage guard)"
+
+echo "install-apt-packages fixture: 7/7 ok"
