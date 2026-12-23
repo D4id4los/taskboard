@@ -24,6 +24,41 @@
   chip-solid rows of §1.2 exist on today's `origin/main` already — the
   exemption resolves all 16 in one calibrated predicate.
 
+## Landing note — plan correction (2026-12-23, stage-1 re-planning pass)
+
+Stage 2 stopped on this plan's §5 anti-pin: its RED/GREEN runs were
+measured on the pre-#2265 tree (`75b43f405`), where every line took the
+cap branch; on the rebased stack tip `654c96710` (#2265's chunk with the
+topology-aware `line_em` is landed beneath this plan) the constructed
+ring+digit fixture classifies ON-rung — its digit bottoms sit 1 px apart,
+cluster 2/3 on the subpixel baseline ramp, and the line takes the
+asc+desc branch: em = (33 − 2×1.0)/1.0 = 31.0, within 15 % of rung 30 —
+so the old finding-asserting anti-pin failed in BOTH states (stage-2
+measured with the original pin: RED 105 PASS / 2 FAIL, GREEN 106 PASS /
+1 FAIL, exit 1 — the plan's RED/GREEN expectations were unreachable).
+This commit re-cuts the anti-pin and corrects the tip-drifted numbers;
+nothing else changes (mechanism, constants, corpus expectations and
+sequencing all re-verified and holding):
+
+- The anti-pin is re-stated **structurally** (§3 D6, §5): the fixture is
+  unchanged byte-for-byte and the pin no longer asserts a finding — it
+  asserts the exemption's bite boundary (the 33x33 three-member line
+  survives the exemption with all members intact). Re-measured on
+  scratch copies of `654c96710` (§5): RED 106 PASS / 1 FAIL (the
+  chip-row pin), GREEN 107 PASS / 0 FAIL, exit 0.
+- Every number re-verified at `654c96710` on 2026-12-23: corpus 3131
+  findings `--geometry` / 2556 flag-less (T1 541, Q1 2); 105 self-test
+  pins, all passing; the §1.6 calibration census reproduces (74 zone
+  members, zero text components); the §4 hunks on a scratch copy remove
+  exactly the 16 T1 fix-later rows of §1.2 with zero additions
+  (3131 → 3115 `--geometry`, 2556 → 2540 flag-less, T1 541 → 525,
+  every other finding byte-identical, the habit-history anti-targets
+  T1 (883,202) 33x33 em ≈ 47.1 cap-band and Q1 (881,200) 37x37 and the
+  four §1.3 residue rows surviving byte-identical). Self-test counts
+  corrected throughout (99/100/101 → 105/106/107); §7's corpus
+  before-totals corrected to the tip's 3131/2556 (the `75b43f405`
+  numbers 3188/3169 remain as labelled history).
+
 ## 1. Verdict (measured)
 
 Every claim re-measured 2026-12-23 by running the analyzer from
@@ -31,6 +66,8 @@ Every claim re-measured 2026-12-23 by running the analyzer from
 `75b43f405` (scratch copies under `/var/tmp`, never inside a neighbour
 worktree) over the committed corpus
 (`crates/taskboard-ui-slint/tests/goldens`, 117 goldens, `--geometry`).
+Premises re-verified on the rebased stack tip `654c96710` on 2026-12-23
+— see the landing note above; §7 carries the tip-measured totals.
 
 1. **Baselines.** `2d9cc285b`: 3153 findings — A1 1207, A2 708, T1 564,
    M1 17, C1 22, Q1 1, I1 59, G1 24, G2 549, G3 2. `75b43f405`: 3188
@@ -146,14 +183,20 @@ worktree) over the committed corpus
   CANNOT live inside it without a signature change; the two-site
   placement (P2) keeps every existing signature intact.
 - P5 — The pins are the analyzer's `--self-test` cases
-  (`self_test`, `:2257` at `75b43f405`; `:2125` on main), run by CI's
-  check job (commit `c6d0155ba`, #2176). Today: 99 pins, all passing on
-  `75b43f405` (measured: 99 PASS / 0 FAIL, exit 0).
+  (`self_test`, `:2257` at `75b43f405`; `:2390` on the rebased tip
+  `654c96710`), run by CI's check job (commit `c6d0155ba`, #2176).
+  Pin inventory: 99, all passing on `75b43f405` (measured: 99 PASS /
+  0 FAIL, exit 0); 105, all passing on the rebased tip `654c96710`
+  (re-measured 2026-12-23 in the plan-correction pass). With §5's two
+  pins the GREEN self-test reports 107 passes.
 - P6 — `grade_for` T1 (`:1763-1764` at `75b43f405`; `:1632-1633` on
   main): fix-later iff em ≥ 20 — all 16 family rows are em 40–47.1, so
   the whole delta is `('T1', 'fix-later')`.
 - P7 — Prototype proof (this planning pass, scratch copies under
-  `/var/tmp/tb-2281-scratch/`, never in a worktree): the §4 reference
+  `/var/tmp/tb-2281-scratch/`, never in a worktree; HISTORICAL — the
+  pin counts and corpus totals below were measured at `75b43f405`,
+  pre-#2265; the tip-measured RED/GREEN are §5, the tip-measured
+  corpus totals §7): the §4 reference
   implementation added to the `75b43f405` copy —
   - RED (pins only): 100 PASS / **1 FAIL** ("T1 chip row (solid 32x32
     swatch chips) → no finding, filler lines intact"), exit 1;
@@ -205,7 +248,8 @@ worktree) over the committed corpus
   Reason: §1.4/§1.6's gap — chips at min-side 28–33 / fill 0.875–1.0
   vs text at min-side ≤ 12; 24 sits below the smallest chip (28) and
   above the largest committed T1 fixture rect (21, the em-30 mixed-band
-  segment — P5's 99 pins must stay green) and above the board-drag
+  segment — P5's existing pins must stay green: 99 on `75b43f405`,
+  105 on the rebased tip) and above the board-drag
   scale-1.0 dot (17) which therefore SURVIVES (§1.3). The flat-tail
   condition of #2209's Q1 signature is dropped: at component level the
   bbox fill IS the solidity measure (a chip component is one flat fill
@@ -235,13 +279,23 @@ worktree) over the committed corpus
   pin (RED trap: a constructed 9-chip swatch row over five em-14 filler
   lines must produce NO T1 finding with the filler lines intact) and the
   anti-pin (the habit-history streak-cell shape: a hollow 33x33 ring
-  carrying two digit strokes must still produce exactly one off-rung T1
-  finding). Reason: AGENTS.md §5 TDD; the `len(lines) == 5` clause in
+  carrying two digit strokes must keep its three-member line through the
+  exemption, asserted structurally — members intact; NO finding is
+  asserted). Reason: AGENTS.md §5 TDD; the `len(lines) == 5` clause in
   the chip-row pin is the bite-proof that the exemption did not eat the
   filler lines (a green pin with eaten fillers would hide an
   over-broad predicate); the anti-pin is the structural statement of
-  "real digits on a chip survive" at the lowest layer, mirroring the
-  corpus anti-target of §1.5.
+  "real digits on a chip survive" at the lowest layer the exemption acts
+  on (glyph candidacy / line membership), mirroring the corpus
+  anti-target of §1.5 — whose finding-level survival is pinned by §7's
+  corpus battery (byte-identical). The anti-pin deliberately asserts no
+  finding: the line's em branch is the estimator's surface (#2265). The
+  original finding-asserting form measured red in BOTH states on the
+  rebased tip — the fixture's ring+digit line takes the asc+desc branch
+  (em ≈ 31.0, on-rung; digit bottoms 1 px apart cluster on the subpixel
+  baseline ramp) while the corpus golden takes the cap branch (em ≈ 47.1,
+  off-rung; digit bottoms spread 2 px and miss the ramp) — so the pin
+  was re-cut structurally (measured, landing note).
 - D7 — **The 4 residue rows of §1.3 stay, enumerated, and the #2265
   comment's premises are corrected on the issue.** Reason: measured
   facts (P3/§1.3) — three of the four are not chip-scale solids at all,
@@ -391,10 +445,18 @@ assertions):
         "T1 chip row (solid 32x32 swatch chips) → no finding, filler lines intact",
         not fs and len(_lines_chip) == 5,
     )
-    # The bite boundary (the habit-history streak-cell shape): a hollow chip
-    # ring carrying two real digit strokes — the ring is NOT a solid fill
-    # (fill ≈ 0.33) and the digits are stroke clusters — so the line survives
-    # the exemption and still reports exactly one off-rung T1 finding.
+    # The bite boundary (the habit-history streak-cell shape): a hollow 33x33
+    # chip ring carrying two mid-ring digit strokes. The ring's bbox fill is
+    # ~0.33 — far below CHIP_SOLID_FILL — and the digits are stroke clusters
+    # (min-side 4 and 9 logical), so the exemption must not touch any of the
+    # three members. Asserted structurally — the line survives with all three
+    # members; no finding is asserted because the line's em branch is the
+    # estimator's surface (#2265): the corpus's real streak-cell classifies
+    # cap-band (em ≈ 47.1, off-rung) while this fixture's 1-px-tighter digit
+    # bottoms cluster on the subpixel baseline ramp and classify asc+desc
+    # (em ≈ 31.0, on-rung). The finding-level survival is pinned by the
+    # corpus battery (§7): habit-history-1.0-1000 T1 (883,202) 33x33 stays
+    # byte-identical in both modes.
     def t1_ring_digits_fixture() -> Image.Image:
         im = _canvas(400, 220)
         for k in range(5):
@@ -408,15 +470,22 @@ assertions):
         _rect(im, 47, 40, 55, 52, color=(65, 86, 132))  # digit block
         return im
 
-    fs = [f for f in findings_of(t1_ring_digits_fixture()) if f["invariant"] == "T1"]
+    _rgb_ring = np.asarray(t1_ring_digits_fixture(), dtype=np.int16)
+    _mask_ring, _ = content_mask(_rgb_ring)
+    _, _, _lines_ring = detect_t1(_mask_ring, 1.0)
+    _ring_line = [ln for ln in _lines_ring if ln[:4] == (30, 30, 62, 62)]
     check(
-        "T1 digits on a chip ring (streak-cell shape) → exactly one off-rung finding",
-        len(fs) == 1 and fs[0]["region"][2] == 33 and fs[0]["region"][3] == 33,
+        "T1 digits on a chip ring (streak-cell shape) → line survives, 3 members intact",
+        len(_ring_line) == 1
+        and _ring_line[0][4] == 3
+        and sorted(_ring_line[0][5])
+        == [(30, 30, 62, 62), (40, 40, 43, 51), (47, 40, 55, 52)],
     )
 ```
 
-**RED — planner-measured on this box** (the pins added to the
-unexempted `75b43f405` copy; stage 2 must reproduce this run and quote
+**RED — planner-measured on this box** (the §5 pins applied to an
+unexempted scratch copy of the rebased tip `654c96710`; the identical
+run stage 2 reproduces with the pins landed in the tree first; quote
 it):
 
 ```
@@ -426,8 +495,13 @@ self-test: 1 failure(s)
 exit=1
 ```
 
-(100 PASS: the 99 existing pins plus the anti-pin, which is green in
-both states by construction — measured.)
+(106 PASS: the 105 pins already on the rebased tip plus the anti-pin,
+which is green in both states by construction — measured 2026-12-23.
+History: the pre-#2265 measurement at `75b43f405` was 100 PASS /
+1 FAIL with 99 existing pins; stage 2's first re-run with this plan's
+ORIGINAL finding-asserting anti-pin measured 105 PASS / 2 FAIL — that
+pin red in both states on the rebased tip — which is what the re-cut
+fixes.)
 
 **GREEN — planner-measured, same box, the exemption applied** (stage 2
 must reproduce):
@@ -435,12 +509,15 @@ must reproduce):
 ```
 $ python3 -B scripts/layout_review.py --self-test; echo "exit=$?"
 self-test PASS: T1 chip row (solid 32x32 swatch chips) → no finding, filler lines intact
-self-test PASS: T1 digits on a chip ring (streak-cell shape) → exactly one off-rung finding
+self-test PASS: T1 digits on a chip ring (streak-cell shape) → line survives, 3 members intact
 self-test: all invariants pinned (compliant → clean, misaligned → finding)
 exit=0
 ```
 
-(101 pins total: 99 + these two; zero failures.)
+(107 pins total: the 105 pins already on the rebased tip `654c96710` +
+these two; zero failures. The count the implementer must see at GREEN:
+**107 passes**. History: the pre-#2265 measurement at `75b43f405` was
+101 pins total — 99 + these two.)
 
 **Bite-proofs** (which single revert re-reddens which pin):
 
@@ -448,14 +525,23 @@ exit=0
   call sites) re-reddens the chip-row pin (the RED run above IS that
   revert; the corpus rows re-appear too — §7's removed-set returns).
 - The anti-pin re-reddens only if the exemption is WIDENED past its
-  bite boundary — e.g. dropping the `CHIP_SOLID_FILL` condition (any
-  ≥ 24-min-side component exempted: the fixture ring at fill 0.33
-  vanishes, its finding with it) or lowering
-  `CHIP_MIN_SIDE_LOGICAL` to ≤ 17 AND dropping the fill floor (the
-  board-drag dot goes, but so do solid text-adjacent shapes). Either
-  constant weakened ALONE within its measured margin keeps the anti-pin
-  green; the fill floor dropped alone reddens it. That asymmetry is the
-  trap the anti-pin exists to catch; stage 3 re-checks it explicitly.
+  bite boundary — measured on `654c96710` scratch copies: dropping the
+  `CHIP_SOLID_FILL` condition ALONE (set to 0.0; any ≥ 24-min-side
+  component exempted) re-reddens EXACTLY the anti-pin (106 PASS /
+  1 FAIL, exit 1 — the fixture ring at fill ≈ 0.33 is exempted and the
+  33x33 line loses its ring member, so the members-intact clause fails;
+  the chip-row pin stays green). Lowering `CHIP_MIN_SIDE_LOGICAL`
+  below 9 — the wider digit stroke's min-side — starts exempting digit
+  strokes with the fill floor intact and fails the members-intact
+  clause too (measured at floor 9.0: 90 PASS / 17 FAIL, the anti-pin
+  among them — at that width the whole T1/Q1 fixture family breaks
+  broadly, which is why the calibrated floor sits at 24). At any floor
+  ≥ 10 the anti-pin stays green by the same member arithmetic (the
+  ring's fill 0.33 < `CHIP_SOLID_FILL` can only be exempted by dropping
+  the fill floor; the digit strokes at min-side 4/9 sit below any floor
+  ≥ 10); in that band the corpus battery guards the board-drag dot
+  (17 < 24 — §7's residue-row survival). That asymmetry is the trap the
+  anti-pin exists to catch; stage 3 re-checks it explicitly.
 - The chip-row pin's `len(_lines_chip) == 5` clause re-reddens if the
   exemption eats the em-14 filler lines (min-side 10) — the over-broad
   predicate guard.
@@ -482,8 +568,8 @@ prompts):
   (compiles nothing → preflight mode per AGENT-RULES.md).
 - `python3 -m py_compile scripts/layout_review.py` — the Python
   syntax gate; clean exit required.
-- `python3 -B scripts/layout_review.py --self-test` — exit 0, 101
-  passes (§5).
+- `python3 -B scripts/layout_review.py --self-test` — exit 0, 107
+  passes (§5; 105 pins already on the rebased tip + these two).
 - The corpus oracle + identity battery (§7), both modes.
 - The full workspace suite, the coverage trio, clippy, cargo deny:
   NOT this chunk's gates — no `.rs` byte changes, and CI runs them
@@ -521,17 +607,23 @@ implementation, on the `75b43f405` tree, WITHOUT #2209's guard):**
 - Flag-less: same delta (T1 596 → 580, Q1 4 → 1).
 - Two runs byte-identical: `cmp` of two consecutive `--out` files —
   identical (measured; stage 2 repeats it).
-- Self-test with the pins: 99 → 101 passes, 0 failures (§5).
+- Self-test with the pins: 105 → 107 passes, 0 failures on the rebased
+  tip `654c96710` (§5; the pre-#2265 measurement was 99 → 101).
 
 **The landed-tree expectation (stage 2's proof, post-#2209):** the 3 Q1
 rows are already gone (the sampler guard), so the identity battery must
 show **exactly the 16 T1 fix-later rows removed, 0 added, every other
 class byte-identical in both modes, the `habit-history-1.0-1000` T1
 (883,202) 33x33 and Q1 (881,200) 37x37 rows surviving byte-identical,
-and two consecutive runs `cmp`-identical**. Any delta beyond that is a
-STOP-and-report condition (it would mean the landed #2268/#2209 state
-differs from the premises here). If #2265 has landed first, the T1
-metric strings carry its branch names and the removed rows' em text may
+and two consecutive runs `cmp`-identical**. **Measured at `654c96710`**
+(stage-2 STOP report, re-verified from the scratch `.toml`s in the
+plan-correction pass): `--geometry` 3131 → 3115, flag-less 2556 → 2540,
+T1 541 → 525, Q1 2 → 2 byte-identical; the removed set is exactly
+§1.2's 16 rows by (golden, region); zero additions. Any delta beyond
+that is a STOP-and-report condition (it would mean the landed
+#2268/#2209 state differs from the premises here). If #2265 has landed
+first, the T1 metric strings carry its branch names and the removed
+rows' em text may
 differ — the identity diff is taken against THAT tree's own before-run,
 so the removal-set check is by (golden, region) membership, and the
 4 residue rows of §1.3 must still be present before and after.
@@ -671,7 +763,7 @@ THE CWD TRAP (binding): your shell resets its working directory on EVERY command
 IMPLEMENTATION (TDD, exactly per the plan):
 1. git rebase onto the fetched origin/main (the branch carries only the stage-1 docs commit; replay is clean — the rebase dance: git fetch origin --prune; git rebase origin/main; resolve nothing unless a real conflict appears). A replay skips the pre-commit hook (docs/agent_dispatch.org §2 #1796): after the rebase re-run the pre-commit-equivalent pair at the tip — scripts/memory-gate.sh --preflight cargo fmt --all -- --check — before working on.
 2. RED: add the two pins + fixtures from plan §5 to self_test() EXACTLY as quoted, run python3 -B scripts/layout_review.py --self-test, and quote the failing output (expected: exactly one FAIL — the chip-row pin; exit 1; the anti-pin and all existing pins pass).
-3. GREEN: add the constants, the is_chip_solid helper, the panel_glyphs emit-loop filter and the detect_t1 merge filter from plan §4 (the reference implementation — semantics may not change; naming/style may), run the self-test again: exit 0, 101 passes. Quote both runs for the commit body.
+3. GREEN: add the constants, the is_chip_solid helper, the panel_glyphs emit-loop filter and the detect_t1 merge filter from plan §4 (the reference implementation — semantics may not change; naming/style may), run the self-test again: exit 0, 107 passes. Quote both runs for the commit body.
 4. Calibration re-verification (plan §5): re-run the zone census (plan §1.6 instrument) on the landed tree. If any TEXT component enters the zone (min-side >= 24 logical AND bbox fill >= 0.85 measured against the discovering mask) or the chips' signature moved, STOP and report — do not silently adjust constants.
 5. Corpus proof (plan §7): run the oracle in BOTH modes before (the pre-exemption tree: a scratch copy of the pre-exemption script under /var/tmp, never in the tree) and after; prove: exactly the 16 T1 fix-later rows removed (plan §1.2's list, matched by golden+region), zero additions, every other finding byte-identical (a full-list identity diff over golden, invariant, grade, region, metric, threshold), the habit-history-1.0-1000 T1 (883,202) and Q1 (881,200) rows surviving byte-identical, the four §1.3 residue rows surviving byte-identical, and two consecutive runs byte-identical (cmp). Record the totals with the commit they were measured at.
 6. Golden ledger (plan §8): git status --short must show only scripts/layout_review.py; git diff origin/main...HEAD -- crates/taskboard-ui-slint/tests/ must be empty.
@@ -680,7 +772,7 @@ GATES (Python-only chunk — no cargo beyond fmt and the hook):
 - The pre-commit hook runs on your commit (a .py-only diff takes the docs-only clippy mode; this lane's target dir has never built so the clippy step skips per #2211). Never --no-verify.
 - scripts/memory-gate.sh --preflight cargo fmt --all -- --check (preflight mode; compiles nothing).
 - python3 -m py_compile scripts/layout_review.py — clean.
-- python3 -B scripts/layout_review.py --self-test — exit 0, 101 passes.
+- python3 -B scripts/layout_review.py --self-test — exit 0, 107 passes.
 - The §7 corpus battery, both modes.
 - NOT your gates: the coverage trio (never locally — CI's Code Coverage job is the oracle), cargo clippy, cargo deny, nextest, cargo mutants (never — mutations only in dedicated mutation work, operator ruling 2026-12-16), the SonarCloud dupscan (it analyses .rs only; your replacement is py_compile + the self-test + the byte-identity proof).
 
@@ -715,16 +807,16 @@ BEGIN BY REBASING ONTO MAIN: git fetch origin --prune; git rebase origin/main (d
 
 REVIEW the full branch diff versus the post-rebase base (git diff origin/main...HEAD) against the plan's acceptance criteria:
 1. Diff shape: EXACTLY scripts/layout_review.py — two constants in the T1 tier-2 block, one is_chip_solid helper before classify_glyphs, one filter statement in panel_glyphs' emit loop, one filter in detect_t1's merge, two pins + fixtures at the end of self_test. Any other path is a finding. git diff origin/main...HEAD -- crates/taskboard-ui-slint/tests/ must be empty (golden ledger, plan §8).
-2. The pins must not have been weakened: the chip-row pin asserts NO T1 finding AND len(lines) == 5 (the filler lines intact); the anti-pin asserts exactly one off-rung finding with a 33x33 region. Their labels and fixtures match plan §5 verbatim (modulo recorded, reasoned adjustments).
+2. The pins must not have been weakened: the chip-row pin asserts NO T1 finding AND len(lines) == 5 (the filler lines intact); the anti-pin asserts the 33x33 ring+digit line survives the exemption with all three members intact (sorted members equal to the constructed rects; it asserts NO finding — the em branch is the estimator's surface, #2265). Their labels and fixtures match plan §5 verbatim (modulo recorded, reasoned adjustments).
 3. The predicate is the two-part measured signature (min-side >= CHIP_MIN_SIDE_LOGICAL x scale AND bbox fill >= CHIP_SOLID_FILL, measured against the discovering mask — local inside panel_glyphs, global in detect_t1); the constants are evidence-commented with the corpus census (the calibrated-constants law: no per-finding magic numbers, no "current behaviour" pins, no per-surface carve-outs).
 4. Re-run the §7 corpus battery yourself in BOTH modes: exactly the 16 T1 fix-later rows removed (plan §1.2's list), zero additions, every other finding byte-identical, the habit-history-1.0-1000 T1 (883,202) and Q1 (881,200) rows surviving byte-identical, the four §1.3 residue rows surviving, two consecutive runs byte-identical (cmp). Quote totals with the commit measured at. A delta beyond that is a BLOCKER: diagnose, do not re-baseline expectations.
 5. The habit-history survival is the chunk's bite boundary — verify the anti-pin is present AND the corpus rows survive; this is the invariant that could silently break if the exemption were widened.
-6. Single-revert bite-proofs hold: reverting the filter hunks re-reddens the chip-row pin (plan §5 RED run); no single revert re-reddens the anti-pin except widening the exemption past its bite boundary (dropping the fill floor reddens it; lowering the min-side floor alone within its measured margin does not — plan §5).
+6. Single-revert bite-proofs hold: reverting the filter hunks re-reddens the chip-row pin (plan §5 RED run); no single revert re-reddens the anti-pin except widening the exemption past its bite boundary — dropping the fill floor alone re-reddens exactly it (measured on a 654c96710 scratch: 106 PASS / 1 FAIL); lowering the min-side floor below 9 re-reddens it with the broader suite (measured at floor 9.0: 90 PASS / 17 FAIL); any floor ≥ 10 keeps it green (plan §5).
 7. If #2265 has landed first, verify the removal set is unchanged (matched by golden+region) and the four residue rows are still present before and after.
 
 CODE-QUALITY MANDATE (stage 3, every chunk): beyond functional review, evaluate (a) code quality: naming, comment discipline (comments state constraints, not narration), idiomatic use of the existing analyzer idioms, no dead code or speculative generality, test quality per AGENTS §5; (b) the Single Responsibility Principle: the exemption stays inside discovery's single job (it must not reach into sampling, grading, or reporting); (c) a single level of abstraction per function body: is_chip_solid reads as one predicate over the discovering mask; the call sites read as named operations, not mixed-level blobs. Findings are fixed on the branch like any other finding.
 
-GATES (Python-only chunk): the pre-commit hook (automatic), scripts/memory-gate.sh --preflight cargo fmt --all -- --check, python3 -m py_compile scripts/layout_review.py, python3 -B scripts/layout_review.py --self-test (exit 0, 101 passes), the §7 corpus battery both modes. NOT yours: the coverage trio, cargo mutants (never — mutations only in dedicated mutation work, operator ruling 2026-12-16), nextest, the dupscan (.rs-only; replaced by py_compile + self-test + byte-identity per plan §6).
+GATES (Python-only chunk): the pre-commit hook (automatic), scripts/memory-gate.sh --preflight cargo fmt --all -- --check, python3 -m py_compile scripts/layout_review.py, python3 -B scripts/layout_review.py --self-test (exit 0, 107 passes), the §7 corpus battery both modes. NOT yours: the coverage trio, cargo mutants (never — mutations only in dedicated mutation work, operator ruling 2026-12-16), nextest, the dupscan (.rs-only; replaced by py_compile + self-test + byte-identity per plan §6).
 
 Fix every finding on the branch by amending the single fix(layout-review) commit (no duplicate-subject fixups; every commit lands on main verbatim and must stand alone).
 
