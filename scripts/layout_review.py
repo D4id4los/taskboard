@@ -138,6 +138,38 @@ T1_MIN_LINES = 5
 # (x-height-to-cap span ≈ 0.70 em; plan §3 T1).
 EM_FRACTION = 0.70
 
+# T1 (#2265): bare fraction for lines rising above the cap/x band without
+# a descender drop (ascender-only ink). Measured on the 37-row family:
+# 20-px Typography.title lines (toolbar.slint:90) render 17-px ink boxes
+# (17/20 = 0.85; the bare fraction absorbs the ~2 logical px AA smear at
+# the calibration size).
+EM_FRACTION_ASC = 0.85
+
+# T1 (#2265): bare fraction for baseline-clustered lines whose members
+# hang below the modal baseline (descender ink); the AA smear is
+# subtracted before division. Anchor: the capture-overlay placeholder
+# (Typography.body 14 px) renders a 17-px asc+desc box (17 = 1.0*14 + 3).
+EM_FRACTION_ASC_DESC = 1.0
+
+# T1 (#2265): the ~2 logical px of antialiasing smear padding the ink box
+# (1 px per edge + baseline rounding), subtracted before the asc+desc
+# division (a bare fraction absorbs it only at its calibration size).
+AA_INK_LOGICAL = 2.0
+
+# T1 (#2265): a member hangs below the modal baseline (descender) when
+# its bottom is at least this many logical px lower.
+DESCENDER_MIN_DROP_LOGICAL = 2.5
+
+# T1 (#2265): a member rises above the modal cap/x band (ascender ink)
+# when its top is at least this many logical px higher.
+ASCENDER_EXCESS_LOGICAL = 2.0
+
+# T1 (#2265): a line is baseline-aligned text only when its modal bottom
+# cluster (bottoms within 1 px) holds at least this fraction of members.
+# Corpus: title-line families cluster 0.67-1.0; false-fire icon/chip
+# pairs measure 1/2 and tie 3/7.
+BASELINE_RATIO = 0.6
+
 # T1 (tier-2 glyph classification): a connected component taller than this
 # logical height is a block/icon/thumbnail, not a glyph cluster. Named
 # constant sits just below the display rung's tolerance ceiling
@@ -1104,6 +1136,56 @@ def panel_glyphs(
     return out, published
 
 
+def line_em(height: int, members: list, scale: float) -> tuple[float, str]:
+    """(#2265) em estimate for one grouped line, per its ink topology.
+    Guards first: a line whose member bottoms do not cluster on a
+    baseline (modal-bottom cluster < BASELINE_RATIO of members) is not
+    baseline-aligned text — cap-band divisor. The descender branch
+    additionally requires ascender variation; a top-aligned set with one
+    hanging member is a chip row, not text. Returns (em, branch) with
+    branch naming the applied divisor for the finding text: "cap",
+    "ascender", or "asc+desc"."""
+    bottoms: dict[int, int] = {}
+    tops: dict[int, int] = {}
+    for c in members:
+        bottoms[c[3]] = bottoms.get(c[3], 0) + 1
+        tops[c[1]] = tops.get(c[1], 0) + 1
+    # Cluster bottoms within 1 px (subpixel baseline ramp) before the
+    # modal vote: one baseline quantises to 2-3 adjacent rows across a
+    # long line.
+    clustered: dict[int, int] = {}
+    for b, cnt in bottoms.items():
+        placed = False
+        for cb in list(clustered):
+            if abs(b - cb) <= 1:
+                clustered[cb] += cnt
+                placed = True
+                break
+        if not placed:
+            clustered[b] = cnt
+    cbest = max(clustered, key=lambda c: (clustered[c], -c))
+    cmin, cmax = cbest - 1, cbest + 1
+    baseline_votes = sum(cnt for b, cnt in bottoms.items() if cmin <= b <= cmax)
+    baseline = max(b for b in bottoms if cmin <= b <= cmax)
+    baseline_ratio = baseline_votes / len(members)
+    drop = max(bottoms) - baseline
+    modal_top = max(tops, key=lambda t: (tops[t], t))
+    excess = modal_top - min(tops)
+    if (
+        baseline_ratio >= BASELINE_RATIO
+        and drop >= DESCENDER_MIN_DROP_LOGICAL * scale
+        and excess >= ASCENDER_EXCESS_LOGICAL * scale
+    ):
+        # asc+desc ink: subtract the ~2 logical px AA smear (size-linear)
+        return (
+            (height - AA_INK_LOGICAL * scale) / EM_FRACTION_ASC_DESC / scale,
+            "asc+desc",
+        )
+    if baseline_ratio >= BASELINE_RATIO and excess >= ASCENDER_EXCESS_LOGICAL * scale:
+        return (height / EM_FRACTION_ASC / scale, "ascender")
+    return (height / EM_FRACTION / scale, "cap")
+
+
 def group_lines(glyphs: list[tuple[int, int, int, int]], scale: float) -> list:
     """Merge glyph clusters into text lines: two glyphs join when their
     vertical centres differ by at most LINE_CENTRE_TOL_FRACTION of the
@@ -1114,9 +1196,10 @@ def group_lines(glyphs: list[tuple[int, int, int, int]], scale: float) -> list:
     could hold while P(A,C) failed: the centre tolerance uses the taller
     member, so a tall↔short pair can pass where two shorts fail) and
     order-sensitive under the (y0, x0) processing order. Returns one box
-    per line: (x0, y0, x1, y1, member_count), in (y0, x0) order of the
-    merged boxes — the same total order the previous output list
-    followed."""
+    per line: (x0, y0, x1, y1, member_count, members), in (y0, x0) order
+    of the merged boxes — the same total order the previous output list
+    followed. The 6th field carries the line's member components so the
+    em estimator reads ink topology without re-deriving it (#2265)."""
     xgap = LINE_X_GAP_LOGICAL * scale
     sweep = sorted(glyphs, key=lambda c: c[0])
     parent = list(range(len(sweep)))
@@ -1150,6 +1233,7 @@ def group_lines(glyphs: list[tuple[int, int, int, int]], scale: float) -> list:
             max(c[2] for c in members),
             max(c[3] for c in members),
             len(members),
+            members,
         )
         for members in comps.values()
     ]
@@ -1165,8 +1249,9 @@ def detect_t1(
     """INV-T1 font-size ladder (tier-2 connected-component estimator).
 
     Glyph-ness is a classification of connected components (never an
-    exclusion cap); components group into lines; each line's em is
-    height / EM_FRACTION ÷ scale. Returns (findings, skip_note, lines) —
+    exclusion cap); components group into lines; each line's em comes
+    from line_em — the line's ink topology picks the divisor (#2265).
+    Returns (findings, skip_note, lines) —
     the lines feed Q1 regardless of the ladder population (suppression
     covers the ladder judgment's honesty only, never the lines
     themselves). Below T1_MIN_LINES lines the ladder judgment suppresses
@@ -1184,9 +1269,9 @@ def detect_t1(
         return [], f"T1: skipped (n={len(lines)} lines; needs ≥ {T1_MIN_LINES})", lines
 
     findings = []
-    for x0, y0, x1, y1, ncomp in lines:
+    for x0, y0, x1, y1, ncomp, members in lines:
         height = y1 - y0 + 1
-        em = height / EM_FRACTION / scale  # logical em estimate
+        em, branch = line_em(height, members, scale)  # logical em estimate
         hit = None
         for rung in TEXT_LADDER:
             if abs(em - rung) <= rung * TEXT_TOL_FRACTION:
@@ -1194,6 +1279,22 @@ def detect_t1(
                 break
         if hit is None:
             nearest = min(TEXT_LADDER, key=lambda r: abs(em - r))
+            if branch == "cap":
+                method = (
+                    f"em = line height / {EM_FRACTION} ÷ scale {scale} "
+                    "(connected-component glyph-line estimator)"
+                )
+            elif branch == "ascender":
+                method = (
+                    f"em = line height / {EM_FRACTION_ASC} ÷ scale {scale} "
+                    "(ascender-only ink topology, #2265)"
+                )
+            else:  # asc+desc
+                method = (
+                    f"em = (line height − {AA_INK_LOGICAL} px × scale) / "
+                    f"{EM_FRACTION_ASC_DESC} ÷ scale {scale} "
+                    "(asc+desc ink topology, #2265)"
+                )
             findings.append(
                 {
                     "invariant": "T1",
@@ -1203,8 +1304,7 @@ def detect_t1(
                     f"{'s' if ncomp != 1 else ''}) → em ≈ {em:.1f} logical px; "
                     f"nearest ladder rung {nearest} px",
                     "threshold": f"em within {TEXT_TOL_FRACTION:.0%} of a TextRole rung "
-                    f"{TEXT_LADDER}; em = line height / {EM_FRACTION} ÷ scale {scale} "
-                    "(connected-component glyph-line estimator)",
+                    f"{TEXT_LADDER}; {method}",
                 }
             )
     return findings, None, lines
@@ -1265,11 +1365,11 @@ def _eval_q1_line(
     gbg_t: tuple[int, int, int],
     dark_scrim_canvas: bool,
     light_scrim_canvas: bool,
-    line: tuple[int, int, int, int, int],
+    line: tuple[int, int, int, int, int, list],
     scale: float,
 ) -> dict | None:
     """Evaluates one grouped T1 text line for INV-Q1 contrast floor."""
-    x0, y0, x1, y1, ncomp = line
+    x0, y0, x1, y1, ncomp, members = line
     if ncomp < Q1_MIN_LINE_COMPONENTS:
         return None  # single component: icon/dot/pill/stem, not a grouped text line
     if y1 - y0 + 1 < Q1_MIN_LINE_HEIGHT_PX or x1 - x0 + 1 < Q1_MIN_LINE_WIDTH_PX:
@@ -1311,7 +1411,7 @@ def _eval_q1_line(
     ink_reported = unblend_scrim(ink, scrim_rgb) if scrim_rgb is not None else ink
     bg_reported = unblend_scrim(bg, scrim_rgb) if scrim_rgb is not None else bg
     ratio = contrast_ratio(ink_reported, bg_reported)
-    em = (y1 - y0 + 1) / EM_FRACTION / scale
+    em, _branch = line_em(y1 - y0 + 1, members, scale)
     large = em >= LARGE_TEXT_EM_LOGICAL
     floor = LARGE_MIN_RATIO if large else BODY_MIN_RATIO
     if ratio >= floor:
@@ -1383,7 +1483,7 @@ def detect_i1(
         # itself — glyph-height ≠ text, and claiming it here would make
         # I1 dead code on every sparse probe golden.
         claimed = False
-        for lx0, ly0, lx1, ly1, n in lines or []:
+        for lx0, ly0, lx1, ly1, n, _line_members in lines or []:
             if n > 1 and x0 >= lx0 and y0 >= ly0 and x1 <= lx1 and y1 <= ly1:
                 claimed = True
                 break
@@ -2436,6 +2536,84 @@ def self_test() -> bool:
     fs = [f for f in findings_of(t1_fixture(14, s=2), 2.0) if f["invariant"] == "T1"]
     check("T1 scale pin (compliant fixture at scale 2.0) → no T1 finding", not fs)
 
+    # --- T1 topology-aware em estimator (#2265) -----------------------------
+    # The corpus's two mis-measured ink classes, as constructed fixtures.
+    # Ascender-only title class (toolbar title shape): x-band majority,
+    # two ascender-topped members, 17-px box — on-rung 20, no finding.
+    # (Old estimator: 17/0.70 = 24.3 → off-rung finding = the RED trap.)
+    def t1_asc_line_fixture() -> Image.Image:
+        im = _canvas(300, 220)
+        for base_y in (20, 46, 72, 98):  # four cap-band on-rung filler lines
+            for k in range(3):
+                x0 = 20 + k * 44
+                _rect(im, x0, base_y, x0 + 39, base_y + 9)  # 10-px cap band (14 em)
+        y = 130
+        for k in range(3):  # three x-band members (top y+5, bottom y+16)
+            x0 = 20 + k * 44
+            _rect(im, x0, y + 5, x0 + 39, y + 16)
+        for k in range(2):  # two ascender members (top y, bottom y+16)
+            x0 = 152 + k * 44
+            _rect(im, x0, y, x0 + 39, y + 16)
+        return im
+
+    fs = [f for f in findings_of(t1_asc_line_fixture()) if f["invariant"] == "T1"]
+    check(
+        "T1 ascender-only ink class (title shape, 17-px box) → on-rung, no finding",
+        not fs,
+    )
+
+    # Asc+desc placeholder class: a 5-vote baseline cluster straddling a
+    # 1-px subpixel ramp (two members quantise 1 px above the baseline —
+    # the P7 {38: 9, 39: 18} mechanism the cluster merge exists for), two
+    # descender members hanging 3 px below the baseline, 17-px box —
+    # on-rung 14, no finding.
+    def t1_asc_desc_line_fixture() -> Image.Image:
+        im = _canvas(300, 220)
+        for base_y in (20, 46, 72, 98):
+            for k in range(3):
+                x0 = 20 + k * 44
+                _rect(im, x0, base_y, x0 + 39, base_y + 9)
+        y = 130
+        for k in range(2):  # tall members: top y, bottom y+13 (baseline)
+            x0 = 20 + k * 44
+            _rect(im, x0, y, x0 + 39, y + 13)
+        for k in range(3):  # x-band members: top y+5; two bottoms ride the
+            # 1-px ramp (y+12), one lands on the baseline (y+13)
+            x0 = 108 + k * 44
+            _rect(im, x0, y + 5, x0 + 39, (y + 13) if k == 2 else (y + 12))
+        for k in range(2):  # descender members: hang to y+16
+            x0 = 240 + k * 24
+            _rect(im, x0, y + 5, x0 + 19, y + 16)
+        return im
+
+    fs = [f for f in findings_of(t1_asc_desc_line_fixture()) if f["invariant"] == "T1"]
+    check(
+        "T1 asc+desc ink class (placeholder shape, 17-px box) → on-rung, no finding",
+        not fs,
+    )
+
+    # Bite boundary (anti-pin): a SOLID cap-band 17-px line has no
+    # topology — it must still read off-rung (the estimator's real job).
+    # House segment style (t1_fixture): each solid segment stays within
+    # GLYPH_MAX_WIDTH_LOGICAL so the line forms; five 36x17 solid
+    # segments, gaps 4, merge into one 196x17 topology-less line.
+    def t1_solid_block_fixture() -> Image.Image:
+        im = _canvas(300, 220)
+        for base_y in (20, 46, 72, 98):
+            for k in range(3):
+                x0 = 20 + k * 44
+                _rect(im, x0, base_y, x0 + 39, base_y + 9)
+        for k in range(5):  # one merged solid cap-band 17-px line
+            x0 = 20 + k * 40
+            _rect(im, x0, 130, x0 + 35, 146)
+        return im
+
+    fs = [f for f in findings_of(t1_solid_block_fixture()) if f["invariant"] == "T1"]
+    check(
+        "T1 solid cap-band 17-px block (no topology) → still one off-rung finding",
+        len(fs) == 1 and fs[0]["region"][3] == 17,
+    )
+
     # --- T1 line grouping (#1913): group_lines must be transitive -----------
     # The 10-glyph "Standalone" word shape: the ascenders (S/t/d/l, y0 89)
     # sort before the x-height glyphs (y0 91), and the greedy first-match
@@ -2629,6 +2807,34 @@ def self_test() -> bool:
     check(
         "Q1 unscrimmed white modal panel on light-scrim canvas → sub-floor fires verbatim (scrim=False)",
         len(fs) == 1 and fs[0]["grade"] == "fix-now" and not fs[0].get("scrim"),
+    )
+    # Q1 role-class flip (#2265): an asc+desc body line at 3.9:1 — Body
+    # floor 4.5 fires; the old estimator's inflated em classed it Large
+    # (floor 3.0) and stayed silent. Member geometry per the #2265 corpus
+    # classes (baseline cluster 5/7, descender drop 3, ascender excess 5);
+    # ink pair = the settings-0.5 row's own (119,124,139) on (29,32,40),
+    # 3.91:1 (asserted in-band below, structure only).
+    def q1_asc_desc_body_fixture() -> Image.Image:
+        ink = (119, 124, 139)
+        im = _canvas(300, 140, bg=(29, 32, 40))
+        y = 20
+        for k in range(2):  # tall members: top y, bottom y+13 (baseline)
+            x0 = 20 + k * 44
+            _rect(im, x0, y, x0 + 39, y + 13, color=ink)
+        for k in range(3):  # x-band members: top y+5, bottom baseline
+            x0 = 108 + k * 44
+            _rect(im, x0, y + 5, x0 + 39, y + 13, color=ink)
+        for k in range(2):  # descender members: hang to y+16
+            x0 = 240 + k * 24
+            _rect(im, x0, y + 5, x0 + 19, y + 16, color=ink)
+        return im
+
+    fs = [f for f in findings_of(q1_asc_desc_body_fixture()) if f["invariant"] == "Q1"]
+    check(
+        "Q1 asc+desc body line at 3.9:1 → one fix-now Body finding (not masked as Large)",
+        len(fs) == 1
+        and fs[0]["grade"] == "fix-now"
+        and 3.8 <= contrast_ratio((119, 124, 139), (29, 32, 40)) <= 4.0,
     )
     # --- Modal-panel discovery (#1912) --------------------------------------
     # The real modal shape the pins above do NOT build: a scrimmed canvas
