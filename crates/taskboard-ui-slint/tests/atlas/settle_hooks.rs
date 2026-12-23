@@ -72,6 +72,18 @@ pub const SETTLE_HOOKS: &[(&str, SettleHook)] = &[
     ("capture_settings_enabled_cell", SettleHook::Trivial),
     ("capture_alarm_window_cells", SettleHook::Trivial),
     ("capture_alarm_window_task_rule_cells", SettleHook::Trivial),
+    // The legacy-tail remount (#2008, the deferral tail): ONE hook
+    // per job — the populated-today cells (the today sections'
+    // extent-report pipeline is live behind them) settle
+    // `TodayFacts`; every other tail cell settles trivially.
+    ("capture_board_extreme_cells", SettleHook::Trivial),
+    ("capture_today_extreme_cells", SettleHook::TodayFacts),
+    ("capture_task_view_extreme_cells", SettleHook::Trivial),
+    ("capture_labels_family_cells", SettleHook::Trivial),
+    ("capture_editor_overlay_cells", SettleHook::Trivial),
+    ("capture_single_state_cells", SettleHook::Trivial),
+    ("capture_today_populated_cells", SettleHook::TodayFacts),
+    ("capture_icon_probe_tail_cells", SettleHook::Trivial),
 ];
 
 /// The settle dispatcher (the table's law in execution): a
