@@ -1051,11 +1051,31 @@ impl FakeEngine {
                             if let Some(label) = state.labels.get_mut(&id) {
                                 label.deleted = true;
                             }
+                            // The undo's continuity half: the re-tombstoned
+                            // row re-enters the derived list the publish the
+                            // flag flips (the journal-free fold — without it
+                            // the round-trip hides the row from the section).
+                            state.roster.tombstoned_labels =
+                                taskboard_domain::RestoreRoster::derive_tombstones(
+                                    &state.labels,
+                                    &state.habits,
+                                )
+                                .tombstoned_labels;
                         }
                         Some(UndoFace::RestoredEntity(RestoredEntity::Habit(id))) => {
                             if let Some(habit) = state.habits.habits.get_mut(&id) {
                                 habit.deleted = true;
                             }
+                            // The habits twin of the undo's continuity half:
+                            // the re-tombstoned row re-enters the derived
+                            // list (the journal-free fold — without it the
+                            // round-trip hides the row from the section).
+                            state.roster.tombstoned_habits =
+                                taskboard_domain::RestoreRoster::derive_tombstones(
+                                    &state.labels,
+                                    &state.habits,
+                                )
+                                .tombstoned_habits;
                         }
                         Some(UndoFace::RemovedRule(row)) => {
                             state.reminders.rules.entry(row.id).or_insert(row);
@@ -1341,6 +1361,16 @@ impl FakeEngine {
                         self.ledger
                             .push(UndoFace::RestoredEntity(RestoredEntity::Label(id)));
                     }
+                    // The labels twin of the restore's continuity half: the
+                    // derived projection drops the restored row the same
+                    // publish the flag flips (the journal-free fold; the
+                    // habits half carries verbatim).
+                    state.roster.tombstoned_labels =
+                        taskboard_domain::RestoreRoster::derive_tombstones(
+                            &state.labels,
+                            &state.habits,
+                        )
+                        .tombstoned_labels;
                 }
                 StateCommand::RestoreHabit { id } => {
                     if let Some(habit) = state.habits.habits.get_mut(&id) {
@@ -1348,6 +1378,16 @@ impl FakeEngine {
                         self.ledger
                             .push(UndoFace::RestoredEntity(RestoredEntity::Habit(id)));
                     }
+                    // The restore's continuity half: the engine re-derives
+                    // the roster at every publish, so the restored row
+                    // leaves the tombstoned list (the journal-free fold; the
+                    // labels half carries verbatim).
+                    state.roster.tombstoned_habits =
+                        taskboard_domain::RestoreRoster::derive_tombstones(
+                            &state.labels,
+                            &state.habits,
+                        )
+                        .tombstoned_habits;
                 }
                 // The journey session exercises only the task verbs
                 // and the stack reorder above; anything else is
