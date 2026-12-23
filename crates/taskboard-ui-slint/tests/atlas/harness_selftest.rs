@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use arc_swap::ArcSwap;
 
-use crate::common::{Cell, RegenRefusal, regen_job_contract};
+use crate::common::{Cell, RegenRefusal, goldens_dir, regen_job_contract};
 use crate::settle_hooks::{SETTLE_HOOKS, SettleHook};
 use crate::support;
 use crate::support::atlas_dump::Axes;
@@ -115,11 +115,6 @@ fn the_atlas_dump_is_byte_stable_across_runs() {
 /// the real capture date is minted at the regen call site in chunk 2).
 const DOCUMENT_NAME: &str = "atlas-harness-pin";
 const CAPTURE_DATE: &str = "2026-12-12";
-
-/// The goldens dir (the corpus tests' input).
-fn goldens_dir() -> PathBuf {
-    PathBuf::from(format!("{}/tests/goldens", env!("CARGO_MANIFEST_DIR")))
-}
 
 /// The committed corpus's PNG stems and sidecar stems (sorted; a
 /// sidecar stem is the file name minus the `.geometry.toml` suffix).
