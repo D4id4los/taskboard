@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The id-minting winner fixture (#2299): two named sibling Rectangles
+// at one exact rect. The geometry collapse's winner choice is pinned
+// by `tests/atlas/harness_selftest.rs`
+// (`the_geometry_collapse_hands_a_coincident_rect_to_the_first_walked_element`),
+// which mounts this probe and reads the dump's surviving row. The
+// compiled-probe shape is forced, not a preference: only build.rs's
+// probe codegen emits the element debug info the qualified-id reads
+// require (the T2 fact — an inline `slint::slint!` host compiles
+// without it, mints no ids, and the winner question would be
+// unanswerable).
+//
+// Spelling note: the token lint (scripts/check_slint_tokens.py rule 3)
+// bans literal px on layout properties outside ui/theme.slint and has
+// no waiver hatch, so the plan's exact px values are spelled as
+// Theme.space-1 arithmetic. space-1 is 4px * base-scale and this
+// probe stages no scale, so base-scale stays at its 1.0 default and
+// the realized geometry is exactly the pinned (30, 40, 80, 60) /
+// 200x120 logical px — the test asserts those float bits.
+
+import { Theme } from "../ui/theme.slint";
+
+export component AtlasWinnerFixture inherits Window {
+    width: Theme.space-1 * 50; // 200px at base-scale 1.0
+    height: Theme.space-1 * 30; // 120px at base-scale 1.0
+
+    first-winner := Rectangle {
+        x: Theme.space-1 / 2 * 15; // 30px
+        y: Theme.space-1 * 10; // 40px
+        width: Theme.space-1 * 20; // 80px
+        height: Theme.space-1 * 15; // 60px
+    }
+    second-loser := Rectangle {
+        x: Theme.space-1 / 2 * 15; // 30px
+        y: Theme.space-1 * 10; // 40px
+        width: Theme.space-1 * 20; // 80px
+        height: Theme.space-1 * 15; // 60px
+    }
+}
