@@ -263,6 +263,15 @@ suite proves *this application's* presentation layer.
   never visits. The premise is pinned by
   =the_enriched_fixture_walk_lands_off_task0=; stage walk subjects
   through the helper and gate the typed landing before the snapshot.
+- *Journey accessibility reads (#2276).* The headless accessibility
+  walk materialises accessible nodes only for rows inside the
+  viewport: =find_by_label= / =find_all_by_label= return nothing for a
+  row below the fold of a scrollable surface, even while the view is
+  mounted and its model is right — zero matches is the fingerprint, not
+  a missing label. Scroll the row into view before an element-value
+  read: a bounded loop of real =PointerScrolled= events, each followed
+  by a mock-time tick, and only then the labelled read — the idiom of
+  =scroll_review_editor_into_view= (=tests/journeys/review_walk_journeys.rs=).
 - *Tier 4 — Harness smoke.* The dev-gated =slint/mcp= feature gets a
   CI job that boots headless-with-renderer, captures one screenshot,
   and asserts it is non-empty and changes after interaction; the
