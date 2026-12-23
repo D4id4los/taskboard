@@ -144,6 +144,11 @@ front-matter block above. -->
 - **Journey tests** (step-ID-named): <list>
 - **Seam tests**: <exact-command assertions>
 - **Fold/presentation tests**: <enum/flag assertions, never label text>
+- **Golden regeneration** (only if the plan names one): cites the
+  sanctioned spelling — `scripts/regen-atlas-goldens.sh <job>` for the
+  atlas tiers, or this tier's documented targeted per-test run in
+  `docs/testing_strategy.org` §7 — never a hand-invented command
+  (#2171, #2271)
 - **Kiosk gates**: <which affordances render disabled/absent>
 - **Manual**: <what only a human judges, and the walkthrough covers it
   at review>

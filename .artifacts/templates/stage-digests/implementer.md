@@ -27,8 +27,11 @@ Rules:
   sleep; use `tokio::time::pause()`/`advance()`. [src: AGENTS.md §5]
   [src: docs/testing_strategy.org §6]
 - Re-baseline a golden only when the plan names it and you can state the
-  pixel-level cause; golden regeneration is an explicit, reviewed step.
-  [src: docs/testing_strategy.org §7]
+  pixel-level cause; golden regeneration is an explicit, reviewed step,
+  spelled exactly as the plan cites it from `docs/testing_strategy.org`
+  §7 (`scripts/regen-atlas-goldens.sh <job>` for the atlas tiers; the
+  journeys tier's documented per-test run), never a hand-invented
+  command. [src: docs/testing_strategy.org §7]
 - Anything over ~3 minutes runs with the Bash tool's `run_in_background`;
   no sleep-loop pollers. Commit all landed work before any wait.
   [src: docs/agent_dispatch.org §2]
