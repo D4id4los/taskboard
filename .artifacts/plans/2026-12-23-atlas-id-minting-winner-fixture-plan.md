@@ -32,33 +32,39 @@ its rule 3 is the geometry-collapse law: *"Identity is exact
 geometry: coincident elements collapse, first in walk order wins"*
 (`dedupe_instances` keeps the first element per exact
 `(x, y, w, h)` float-bit key and drops later equals —
-`crates/taskboard-ui-slint/tests/support/driver.rs:567-583`, the
+`crates/taskboard-ui-slint/tests/support/driver.rs:585-601`, the
 `seen.insert(key)` filter; the dump accepts this verbatim: *"genuinely
 coincident elements collapse with them — accepted, never re-widened"*,
-`crates/taskboard-ui-slint/tests/support/atlas_dump.rs:478`).
+`crates/taskboard-ui-slint/tests/support/atlas_dump.rs:486-490`).
 
 Which element WON each collapsed rect is not observable from any
 committed artefact:
 
 - The dump pipeline is walk → mint → anonymous-drop → sort
-  (`atlas_dump.rs:481-489`): `all_elements_on`
-  (`driver.rs:534-543`) feeds `mint_row` (`atlas_dump.rs:495-511`).
+  (`atlas_dump.rs:492-500`): `all_elements_on`
+  (`driver.rs:547-555`) feeds `mint_row` (`atlas_dump.rs:506-522`).
   The dedupe runs BEFORE the mint, so a collapsed loser leaves no
   trace — the sidecar shows only the survivor's row.
 - The committed corpus carries zero duplicate rect bits (68/68
-  sidecars clean, 4894 rows, measured 2026-12-23 at `3b94713b5` per
-  the #2284 plan) and zero full-window rows: no sidecar ever shows
-  two candidates for one rect, so the winner's identity is
-  unobservable in every sidecar.
+  sidecars clean; 4955 rows, 164 distinct ids — re-measured 2026-12-23
+  at `1c1c93ea6`, matching the #2284 rule section's census figures):
+  no sidecar ever shows two candidates for one rect, so the winner's
+  identity is unobservable in every sidecar. (Post-#2139 correction:
+  the corpus NO LONGER carries zero full-window rows as this plan's
+  first measurement at `3b94713b5` recorded — the fixed walk now
+  emits the depth-1 `AppWindow::key-root`, and the corpus's 37
+  full-window rows are all that id, exactly as the #2284 rule section
+  documents. The unobservability claim stands on the zero-duplicate
+  rect-bits census alone: the loser still leaves no trace.)
 - No test on `origin/main` pins the winner choice directly. The only
   `dump_sorted` consumers are the atlas cell captures
   (`tests/atlas/{catalogue,common,legacy_remount,surfaces}.rs` —
   capture pipelines, not winner pins) and the byte-stability pin
-  (`tests/atlas/harness_selftest.rs:32-118` — asserts stability,
+  (`tests/atlas/harness_selftest.rs:32-112` — asserts stability,
   sortedness, the anonymous-drop rule and metadata riding along,
   never which element won a collapse). Grepping the whole crate's
   tests for `coincident`/`winner`/`first-wins` finds only the dump's
-  own doc comment (`atlas_dump.rs:478`) and unrelated domain/keymap
+  own doc comment (`atlas_dump.rs:486-490`) and unrelated domain/keymap
   code.
 
 Consequence: a future harness change that flips `dedupe_instances` to
@@ -126,18 +132,18 @@ The probe file MUST live in `probes/`: `probe_layout_split_holds`
 (`tests/inventory/severing_census.rs:493`+) fails on any non-demo
 `.slint` under `tests/`. It does not disturb the derived-probe census
 (`probe_registry` reads `*_window_max_probe` stems only,
-`severing_census.rs:157-177`) and defines no `fn capture_*`, so the
-settle-hook bijection (`tests/atlas/harness_selftest.rs:571`) is
+`severing_census.rs:161-177`) and defines no `fn capture_*`, so the
+settle-hook bijection (`tests/atlas/harness_selftest.rs:672`) is
 untouched.
 
 **The test — one harness self-test in
 `crates/taskboard-ui-slint/tests/atlas/harness_selftest.rs`** (the
 atlas_suites binary). Mount shape = the catalogue probe cell's head
-(`tests/atlas/catalogue.rs:84-107`): instantiate ON the driver thread
-inside `support::driver::run` (`driver.rs:653`; `DriverOptions {
+(`tests/atlas/catalogue.rs:86-103`): instantiate ON the driver thread
+inside `support::driver::run` (`driver.rs:671`; `DriverOptions {
 headless_renderer: crate::HEADLESS_RENDERER }`), `show()`, the
 trivial two-pass settle (`support::driver::advance_probe_clock(0)`
-twice, `driver.rs:605`; catalogue.rs:99-100), then
+twice, `driver.rs:623`; catalogue.rs:102-103), then
 `support::atlas_dump::dump_sorted(&fixture)`. The probe module rides
 in via the house `include!` (`include!(concat!(env!("OUT_DIR"),
 "/atlas_winner_fixture.rs"));` — catalogue.rs:27's pattern).
@@ -150,7 +156,7 @@ assertions):
 
 1. **The collapse**: exactly ONE row carries the fixture rect's
    float-bit tuple (`(x, y, w, h).to_bits()` — the same identity
-   `dedupe_instances` uses, `driver.rs:574-579`). Filtered on the
+   `dedupe_instances` uses, `driver.rs:592-597`). Filtered on the
    rect, not on the whole dump, so an incidental extra row can never
    blur the pin; the winner row's existence is itself the positive
    control that the walk produced the rect at all.
@@ -163,7 +169,7 @@ assertions):
 **Why the harness self-test is the LOWEST layer that can prove it.**
 Below it there is nothing to test: `dedupe_instances` takes
 `Vec<Element>` whose `Element` wraps live backend `ItemWeak` handles
-(`driver.rs:517-531`; backend `ElementHandle`, `search_api.rs`) —
+(`driver.rs:177-180`; backend `ElementHandle`, `search_api.rs`) —
 there is no construction path for those outside a mounted,
 debug-info-carrying item tree, so no pure unit test exists. One
 layer up, the corpus census (#2284) reads committed sidecars — the
@@ -181,7 +187,7 @@ visits the item tree pre-order, children front-to-back in tree order
 (`visit_children_item(.., TraversalOrder::BackToFront, ..)`,
 i-slint-core 1.18.1 `item_tree.rs:980-1011`, the call at :1011; the
 walk's `find_all` = `match_recursively` over the query stack,
-`search_api.rs:305-311`; the fixture is flat — one ancestor each —
+`search_api.rs:304-311`; the fixture is flat — one ancestor each —
 so no per-ancestor multiplicity muddies "first").
 
 **Deliberately NOT in this chunk** (the issue's remaining suggested
@@ -207,7 +213,7 @@ TDD shape for a characterization pin (the #2284 census precedent):
    stale-geometry read); re-derive before touching anything (a new
    failing test may be a production bug — evaluate both).
 2. **The bite demonstration** (ruling R2, option A recommended): hand-
-   perturb `dedupe_instances` (`driver.rs:567-583`) to keep the LAST
+   perturb `dedupe_instances` (`driver.rs:585-601`) to keep the LAST
    element per rect-bits key instead of the first (a minimal local
    edit; the perturbation semantics are normative, the exact edit is
    stage 2's). Re-run the same command → expect **RED at assertion 2**
@@ -226,15 +232,15 @@ exactly this test, and what else it touches):
 
 - The perturbation (first-wins → last-wins) can only change output
   where DISTINCT elements share exact rect bits.
-- `find_all_by_id` / `find_all_by_id_on` (`driver.rs:434-447`,
-  `:517-531`): post-#1838 the id query carries no stacked
+- `find_all_by_id` / `find_all_by_id_on` (`driver.rs:450-469`,
+  `:530-540`): post-#1838 the id query carries no stacked
   `match_descendants` (`from_root` seeds exactly one, backend
-  `search_api.rs:416-421`; the comment at `driver.rs:434-440`), each
+  `search_api.rs:415-421`; the comment at `driver.rs:452-456`), each
   item is visited once, the exact-id filter leaves one element per
   instance, and distinct instances of one component never overlap
-  (the dedupe doc's recorded invariant, `driver.rs:552-566`) — their
+  (the dedupe doc's recorded invariant, `driver.rs:557-584`) — their
   outputs are unchanged under the perturbation.
-- `all_elements_on` (`driver.rs:534-543`): its stacked
+- `all_elements_on` (`driver.rs:547-555`): its stacked
   `.match_descendants()` (kept deliberately — #2139's recorded scope)
   visits each item once per ancestor, but every multiplicity
   duplicate is the SAME instance — same geometry bits, same id, same
@@ -274,7 +280,7 @@ keyboard interaction changes.
 
 Nothing else: no `driver.rs`, no `atlas_dump.rs`, no `ui/**`, no
 `Cargo.toml` (the probe compiles via the existing `probes/`
-discovery, `build.rs:56-79`; atlas_suites is already a registered
+discovery, `build.rs:49-84`; atlas_suites is already a registered
 test target — auto-discovered, no `[[test]]` stanza needed), no
 golden bytes.
 
