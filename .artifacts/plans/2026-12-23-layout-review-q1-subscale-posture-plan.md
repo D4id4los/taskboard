@@ -549,13 +549,19 @@ implementation, on the `534ef4988` tree)**:
   2613 → 2613.
 - Skips: 0 → 19 — one per sub-scale golden, every note starting "Q1:",
   each carrying its in-scope count (measured counts: settings-0.5-1000
-  n=10, widget-catalogue-0.5-500 n=4, the five task-view-0.5 cells n=3
-  each (task-view-0.5-500 n=3), today-0.5-{600,1000,1500} n=1 each,
+  n=10, widget-catalogue-0.5-500 n=4, the six task-view-0.5 cells
+  n=3 each (task-view-0.5-{500,600-700,600-900,700,900,1500-900} —
+  stage-2 correction 2026-12-23: the planner list named five, which
+  sums 36 and contradicts the sum of 39 below; the corpus carries six),
+  today-0.5-{600,1000,1500} n=1 each,
   kiosk-today-0.5-1000 n=1, today-habits-kiosk-0.5-1000 n=2,
   board-light-0.5-600 n=1, board-0.5-{600,1000,1500} n=0,
   kiosk-board-0.5-1000 n=0, icon-probe-0.5-392 n=0 — the n=0 rows are
   the honest statement that no sub-scale line is in sampling scope
-  there; sum = 39, the census's gate-clearing set).
+  there; sum = 39, the census's gate-clearing set). Stage 2 re-derived
+  these counts on the landed post-#2209+#2265+#2281 tree: every count
+  above is unchanged there (the siblings' filters move the corpus's
+  grouped-line total, 631 → 622, not any in-scope count).
 - Two consecutive `--geometry` runs byte-identical (`cmp`) — measured.
 - Self-test: 99 → 102 pins, 0 failures (§5).
 
