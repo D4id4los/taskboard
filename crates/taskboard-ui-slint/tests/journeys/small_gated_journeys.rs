@@ -267,6 +267,129 @@ fn us2_s3_escape_cancels_staged_draft() {
     });
 }
 
+// -- #2272: the recur editor's pushed mirror follows the draft -----------
+
+/// #2272 (`us2272_pattern_pick_moves_the_pushed_arm`): a pattern pick
+/// re-mints the pushed mirror on the pass the draft seam already runs
+/// — the selector's arm follows the pick through
+/// `get_recur_editor_model()` (US-2/S2's draft-buffer law), and the
+/// seam dispatches nothing (the draft is adapter-side).
+#[test]
+fn us2272_pattern_pick_moves_the_pushed_arm() {
+    let (fx, mut state) = fixture::golden_state();
+    seed_daily_recur(&mut state, fx.task0);
+    support::harness::run_journey(state, move |harness| {
+        mount_task_detail(harness);
+        harness.handle.dispatch_action(ActionId::SeriesEdit);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_recur_editor_open());
+
+        // Pick Weekly: the seam writes the draft adapter-side; the
+        // pushed model must carry the pick after the settle.
+        harness.handle.window().invoke_recur_pattern_picked(1);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness
+                .handle
+                .window()
+                .get_recur_editor_model()
+                .pattern_kind,
+            1,
+            "the picked pattern reached the pushed mirror"
+        );
+        assert!(
+            harness.handle.window().get_recur_editor_open(),
+            "the editor stays open across the pick"
+        );
+        harness.assert_commands(&[]);
+    });
+}
+
+/// #2272 (`us2272_weekday_toggle_moves_the_pushed_mask`): a weekday
+/// toggle re-mints the pushed mask — the strip's check bit is typed
+/// state read off `get_recur_editor_model()`, never a screenshot
+/// (the Daily seed leaves the mask all-false), and the seam
+/// dispatches nothing.
+#[test]
+fn us2272_weekday_toggle_moves_the_pushed_mask() {
+    let (fx, mut state) = fixture::golden_state();
+    seed_daily_recur(&mut state, fx.task0);
+    support::harness::run_journey(state, move |harness| {
+        mount_task_detail(harness);
+        harness.handle.dispatch_action(ActionId::SeriesEdit);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_recur_editor_open());
+
+        // Pick Weekly, then toggle slot 2 (the Mon..Sun canonical
+        // order): the draft's slot-2 bit must reach the pushed mask.
+        harness.handle.window().invoke_recur_pattern_picked(1);
+        harness.driver.advance_time(0);
+        harness.handle.window().invoke_recur_weekday_toggled(2);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness
+                .handle
+                .window()
+                .get_recur_editor_model()
+                .weekdays_checked
+                .row_data(2),
+            Some(true),
+            "the toggled slot reached the pushed mask"
+        );
+        harness.assert_commands(&[]);
+    });
+}
+
+/// #2272 (`us2272_invalid_edit_flips_gate_tint_echo_together`): ONE
+/// re-minted struct carries the whole edit — the field's validity
+/// tint, the commit gate and the echo's validity bit flip in a single
+/// push (`get_recur_editor_model()` read once per settle; US-1/S4's
+/// re-validate law), and the seam dispatches nothing.
+#[test]
+fn us2272_invalid_edit_flips_gate_tint_echo_together() {
+    let (fx, mut state) = fixture::golden_state();
+    seed_daily_recur(&mut state, fx.task0);
+    support::harness::run_journey(state, move |harness| {
+        mount_task_detail(harness);
+        harness.handle.dispatch_action(ActionId::SeriesEdit);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_recur_editor_open());
+
+        // "0" fails the EveryDays grammar (the interval is >= 1): the
+        // gate closes, the tint and the echo flip together.
+        harness
+            .handle
+            .window()
+            .invoke_recur_every_days_edited(slint::SharedString::from("0"));
+        harness.driver.advance_time(0);
+        let model = harness.handle.window().get_recur_editor_model();
+        assert_eq!(
+            model.every_days_validity,
+            FieldValidity::Invalid,
+            "the invalid interval's tint moved"
+        );
+        assert!(
+            !model.commit_enabled,
+            "the commit gate closed on the invalid draft"
+        );
+        assert!(!model.echo_valid, "the echo flipped to the typed hint");
+
+        // "3" re-validates: the same struct reads the fresh edit.
+        harness
+            .handle
+            .window()
+            .invoke_recur_every_days_edited(slint::SharedString::from("3"));
+        harness.driver.advance_time(0);
+        let model = harness.handle.window().get_recur_editor_model();
+        let every_days = model.every_days_text.to_string();
+        assert_eq!(every_days, "3");
+        assert_eq!(model.every_days_validity, FieldValidity::Valid);
+        assert!(model.commit_enabled);
+        assert!(model.echo_valid);
+        harness.assert_commands(&[]);
+    });
+}
+
 /// US-3/AC-1 (`us3_s1_banner_unmute_dispatches_false`): a muted
 /// task's banner control dispatches the mute-clearing command
 /// (engine truth folds the direction; the #733 twin grammar).
