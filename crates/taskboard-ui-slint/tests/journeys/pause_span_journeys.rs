@@ -193,6 +193,93 @@ fn us5_s3_future_start_stages_without_dispatch() {
     );
 }
 
+/// US-5/S3 (W-7), the typed half of the same staging posture: a
+/// typed draft paints in the STARTS field's buffer, the field's
+/// `edited` wiring echoes each keystroke into the adapter's mirror
+/// BEFORE any commit, and the commit consumes the typed value — not
+/// the mount seed. No scroll: the editor mounts above the fold at
+/// the one-habit fixture (the `us5_s2` reachability posture).
+#[test]
+fn us5_s3_typed_start_paints_and_rides_the_mirror_before_the_commit() {
+    pause_journey(
+        |_state, _habit| {},
+        |harness, _habit| {
+            // The window handle borrows the harness: the reads stay
+            // inline so the `&mut` stroke calls below never overlap
+            // it (the habit-family typed leg's spelling).
+            harness.handle.window().invoke_habits_pause_asked(0);
+            harness.driver.advance_time(0);
+            // The THROUGH field owns mount focus (ruling 45b): the
+            // pointer press is the STARTS field's focus seam. The
+            // label's task-recur twin (the task view's gated recur
+            // flow) is unmounted here — exactly one is live.
+            let field = harness
+                .driver
+                .find_by_label("Starts")
+                .filter(support::driver::Element::is_text_input)
+                .expect("the pause editor's STARTS field is addressable");
+            let (x, y) = support::driver::centre(&field);
+            harness.driver.click_at(x, y);
+            harness.driver.advance_time(0);
+            // No Clear affordance on this field (it is opt-in): the
+            // retype leg deletes the mount seed through the same
+            // stroke path.
+            let seed = pinned_today().to_string();
+            let backspace = parse("Backspace").expect("Backspace");
+            for _ in 0..seed.chars().count() {
+                harness.stroke(backspace);
+            }
+            let typed_date = pinned_today() + chrono::Duration::days(7);
+            let typed = typed_date.to_string();
+            harness.type_text(&typed);
+            harness.driver.advance_time(0);
+            assert_eq!(
+                field.value().as_deref(),
+                Some(typed.as_str()),
+                "the typed draft paints in the field's buffer"
+            );
+            assert_eq!(
+                harness.handle.window().get_habits_pause_start_text(),
+                typed,
+                "the typed start rides the mirror from the field's buffer"
+            );
+            assert!(
+                harness.engine.drain().is_empty(),
+                "the typed draft dispatches nothing before the commit"
+            );
+            let through = pinned_today() + chrono::Duration::days(9);
+            harness
+                .handle
+                .window()
+                .invoke_habits_pause_until_picked(through.to_string().into());
+            harness.driver.advance_time(0);
+            match harness.engine.drain().as_slice() {
+                [
+                    StateCommand::PauseHabit {
+                        pause: Some(span), ..
+                    },
+                ] => {
+                    assert_eq!(
+                        span.from,
+                        day_open(typed_date),
+                        "the commit plans the TYPED start, not the seed"
+                    );
+                    assert_eq!(
+                        span.until,
+                        day_open(
+                            through
+                                .succ_opt()
+                                .expect("the morning after the through-day")
+                        ),
+                        "the span's end is the morning after the through-day"
+                    );
+                }
+                other => panic!("the commit routes the typed span, got {other:?}"),
+            }
+        },
+    );
+}
+
 /// US-5/S4 (W-7, AC-2): committing plans the SCHEDULED span — the
 /// exact `PlannedPause` instants resolve through the adapter's
 /// calendar (`day_first_instant`), the staged start verbatim.
