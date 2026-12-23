@@ -40,7 +40,11 @@ Rules:
   template. [src: AGENTS.md §7]
 - A plan that adds or changes tests names them; a plan never weakens a
   test. Plans state the goldens they expect to change, with a cause per
-  golden. [src: AGENTS.md §5]
+  golden; a plan that names a regeneration cites the sanctioned spelling
+  (`scripts/regen-atlas-goldens.sh <job>` for the atlas tiers; the
+  journeys tier's per-test run as `docs/testing_strategy.org` §7 spells
+  it), never a hand-invented one. [src: AGENTS.md §5]
+  [src: docs/testing_strategy.org §7]
 - Out-of-scope findings become `backlog:` issues (search first); report
   the numbers. [src: AGENTS.md §7]
 - Commands over ~3 minutes run in the background; no sleep-loop pollers.
