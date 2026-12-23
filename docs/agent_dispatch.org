@@ -271,7 +271,9 @@ landed-state summary, not a from-scratch prompt.
   zero-commit worktree then sits strictly below =origin/main=, exactly
   the shape the worktree-doctor's containment removal targets (the
   grace window in =scripts/worktree-doctor.sh= is the backstop, not
-  the rule).
+  the rule — and so is the stale-copy guard, #2286: run a current copy
+  of the doctor, =WORKTREE_DOCTOR_ROOT= anchored at the main checkout,
+  never the main checkout's on-disk file).
 - *Commit-less worktrees are the sweep's blind spot (#2136)*: a
   planning stage is commit-less BY DESIGN between worktree creation
   and its first on-disk file — the doctor cannot distinguish it from

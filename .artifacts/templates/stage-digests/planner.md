@@ -12,7 +12,10 @@ Rules:
 - FIRST action in the worktree: create the deliverable file
   immediately (a planner writes the plan's title + outline stub
   before any reading) — a commit-less, clean worktree is
-  indistinguishable from an abandoned one to the doctor sweep.
+  indistinguishable from an abandoned one to the doctor sweep
+  (run a current copy of `scripts/worktree-doctor.sh` — never the
+  main checkout's on-disk file — with `WORKTREE_DOCTOR_ROOT` anchored
+  at the main checkout).
   [src: docs/agent_dispatch.org §6]
 - Never `--no-verify`. Commit with `<type>(<module>): ...` subjects; every
   commit builds and passes hooks on its own. [src: AGENTS.md §8]

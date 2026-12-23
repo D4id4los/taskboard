@@ -353,8 +353,12 @@ implementation specs into the root directory or source folders.
   CI runners or in the main checkout). The branch target dir **survives
   worktree teardown** so a recreated worktree for the same branch
   resumes warm instead of paying a cold rebuild. Any agent creating (or
-  recreating) a worktree first runs `scripts/worktree-doctor.sh` from
-  the main checkout — a nonzero exit means a resource floor is breached
+  recreating) a worktree first runs a **current** copy of
+  `scripts/worktree-doctor.sh` (a worktree at the fetched `origin/main`,
+  or `git show origin/main:scripts/worktree-doctor.sh` written to a
+  temp path) with `WORKTREE_DOCTOR_ROOT` anchored at the main checkout;
+  the main checkout's on-disk copy may be stale — a nonzero exit means
+  a resource floor is breached
   (checkout disk free, MemAvailable added with #889, host tmpfs `/tmp`
   ceiling added with #1650, or the per-branch target-dir budget added
   with #1654): STOP and report.
