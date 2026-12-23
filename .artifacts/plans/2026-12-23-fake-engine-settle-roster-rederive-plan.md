@@ -206,8 +206,19 @@ block legs immediately after `us2_s5` (ends `:548`).
 4. **`us1_s9_restored_then_undone_label_reenters_the_overlay_section`**
    — the labels twin of §3.3 (arm #3, with #2's fold as precondition).
    Staging: `seed_tombstoned_label`; overlay open; arm + confirm +
-   settle; typed midpoint precondition:
-   `!get_label_overlay_has_deleted()` (drained); then close the
+   settle; typed midpoint preconditions:
+   `!get_label_overlay_has_deleted()` (drained — filter-defended,
+   green on every tree after the restore settle) AND
+   `engine.snapshot().roster.tombstoned_labels.is_empty()` (the
+   projection drained — the RED carrier; stage-2 correction, measured
+   2026-12-23: the overlay property cannot redden un-edited because
+   the labels section re-filters the roster through the live label
+   map, `refresh.rs:1016-1022` — the restored label is live, so its
+   stale roster row drops and the property reads false, exactly what
+   the landed `us1_s3` already pins green; this leg's bite-matrix row
+   "revert the `RestoreLabel` arm's splice → §3.4 reddens at its
+   midpoint" is satisfiable only through the projection read — the
+   same principle §3.2 states for the labels side); then close the
    overlay (`invoke_labels_overlay_dismiss_requested` + `advance_time(0)`
    — keeps the undo press out of the overlay's focus chain),
    `harness.press(ActionId::AppUndo)`,
@@ -218,8 +229,9 @@ block legs immediately after `us2_s5` (ends `:548`).
    re-enters the overlay section")` (the property is a global the
    refresh pass pushes unconditionally per pass — `refresh.rs:1005`,
    kiosk-gated only).
-   - **RED line on the un-edited tree**: the midpoint precondition
-     fails first (the stale row keeps the section mounted). RED again
+   - **RED line on the un-edited tree**: the midpoint projection
+     precondition fails first (the stale row never drained — the
+     hand-seeded row lingers in `roster.tombstoned_labels`). RED again
      on a restore-folds-only tree at the refill pin.
 
 **Contamination gates (binding on stage 2)**: each leg's RED line
