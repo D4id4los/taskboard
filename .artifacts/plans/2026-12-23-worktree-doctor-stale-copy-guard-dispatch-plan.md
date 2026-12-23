@@ -265,9 +265,10 @@ gitdir). No wall-clock assertions.
 | Site | Today | After |
 |---|---|---|
 | `AGENTS.md:356` | "first runs `scripts/worktree-doctor.sh` from the main checkout" | "first runs a **current** copy of `scripts/worktree-doctor.sh` (a worktree at the fetched `origin/main`, or `git show origin/main:scripts/worktree-doctor.sh` written to a temp path) with `WORKTREE_DOCTOR_ROOT` anchored at the main checkout; the main checkout's on-disk copy may be stale" |
-| `scripts/worktree-doctor.sh:5-7` (usage) + header | "from the main checkout, or set WORKTREE_DOCTOR_ROOT" | same, plus the stale-copy notice paragraph (§2 item 3) |
+| `scripts/worktree-doctor.sh:5-7` (usage) + header | "from the main checkout, or set WORKTREE_DOCTOR_ROOT" | the usage line gains the current-copy spelling (§2 item 3's normative wording — the review sharpened stage 2's keep-as-is reading), plus the header notice paragraph |
 | `docs/agent_dispatch.org:272-274` | grace window "is the backstop, not the rule" | one clause: so is the stale-copy guard — run a current copy |
 | `.artifacts/templates/stage-digests/planner.md:15` | "the doctor sweep" context | one clause: current-copy spelling (stage agents also carry the dispatcher's never-run-a-main-checkout-script rule) |
+| `.artifacts/templates/dispatch-plan.md:81-85` (Dispatch mechanics) | "runs `scripts/worktree-doctor.sh` from the main checkout first" | the safe spelling — found by stage-3 review; the template is copied into every future dispatch plan and restated into stage prompts |
 | `.github/workflows/ci.yml:197-203` | step comment lists grace rows | gains the stale-copy rows so the comment matches the fixture |
 
 `scripts/memory-gate.sh:95,457` (floor-constant comments) and
