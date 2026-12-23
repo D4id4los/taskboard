@@ -60,17 +60,58 @@ export struct ActivationLatchState {
     counted: bool,
     generation: int,
 }
+// One latch step, computed without touching any counter. The
+// language has no property references (a function parameter is a
+// value), so "which counter" cannot be an argument: the increment
+// lives at the per-counter wrapper below and THIS function stays
+// the single home of the subtle arithmetic (#2109).
+struct ActivationLatchStep {
+    state: ActivationLatchState,
+    delta: int,
+}
 export global ActivationLatch {
-    public function edge(focused: bool, state: ActivationLatchState) -> ActivationLatchState {
+    // The re-baseline/delta dance: the adapter's reset seams zero
+    // the counts and bump `EditingFacts.generation`; an edge that
+    // sees a newer generation re-baselines its latch (claims its
+    // own contribution if focused) instead of paying a stale
+    // decrement into the fresh counts. The `changed` EDGE cannot
+    // move here — slint binds a changed callback to the component's
+    // own property only (i-slint-compiler 1.18.1 object_tree.rs,
+    // "Can only refer to property in the current element") — so
+    // each site keeps one mirror + edge and hands its latch state
+    // to these functions.
+    function step(focused: bool, state: ActivationLatchState) -> ActivationLatchStep {
         if (state.generation != EditingFacts.generation) {
-            if (focused) {
-                EditingFacts.activation-focus-count += 1;
-            }
-            return { counted: focused, generation: EditingFacts.generation };
+            return {
+                state: { counted: focused, generation: EditingFacts.generation },
+                delta: focused ? 1 : 0,
+            };
         }
         if (focused != state.counted) {
-            EditingFacts.activation-focus-count += focused ? 1 : -1;
+            return {
+                state: { counted: focused, generation: state.generation },
+                delta: focused ? 1 : -1,
+            };
         }
-        return { counted: focused, generation: state.generation };
+        return { state: { counted: focused, generation: state.generation }, delta: 0 };
+    }
+    // The activation-census edge (timer-setter, the task-view
+    // done-box, icon-button, activation-stop, dropdown).
+    public function edge(focused: bool, state: ActivationLatchState) -> ActivationLatchState {
+        let r = step(focused, state);
+        EditingFacts.activation-focus-count += r.delta;
+        return r.state;
+    }
+    // The text-focus census edge (text-field).
+    public function text_edge(focused: bool, state: ActivationLatchState) -> ActivationLatchState {
+        let r = step(focused, state);
+        EditingFacts.text-focus-count += r.delta;
+        return r.state;
+    }
+    // The editor-scope census edge (multi-line-editor).
+    public function editor_edge(focused: bool, state: ActivationLatchState) -> ActivationLatchState {
+        let r = step(focused, state);
+        EditingFacts.editor-focus-count += r.delta;
+        return r.state;
     }
 }

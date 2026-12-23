@@ -13,7 +13,7 @@
 // records the mechanism against the pinned Slint).
 
 import { Theme, Typography, RoleText, Semantic } from "../theme.slint";
-import { EditingFacts } from "../editing-facts.slint";
+import { ActivationLatch, ActivationLatchState, EditingFacts } from "../editing-facts.slint";
 
 // The tri-state validity flavour (round-3 D19): neutral is the empty
 // field — no decoration; invalid/valid drive the border regardless of
@@ -86,23 +86,13 @@ export component TextField inherits Rectangle {
     // first property evaluation is not a change) while a later loss
     // does fire — unguarded, the count drifts negative. The init arm
     // publishes the settled mount-time state once; the changed arm
-    // publishes only real transitions against the latch.
-    property <bool> focus-counted: false;
-    property <int> counted-generation: -1;
+    // publishes only real transitions. The latch arithmetic is the
+    // shared `ActivationLatch.text_edge` (editing-facts.slint,
+    // #2109/#2179); this mirror + edges stay per component (a changed
+    // callback binds the component's own property only).
+    property <ActivationLatchState> text-latch: { counted: false, generation: -1 };
     changed input-has-focus => {
-        if (self.counted-generation != EditingFacts.generation) {
-            // A reset seam ran since this field last published:
-            // re-baseline against the fresh counts — never a stale
-            // decrement into them.
-            counted-generation = EditingFacts.generation;
-            focus-counted = self.input-has-focus;
-            if (self.input-has-focus) {
-                EditingFacts.text-focus-count += 1;
-            }
-        } else if (self.input-has-focus != focus-counted) {
-            EditingFacts.text-focus-count += self.input-has-focus ? 1 : -1;
-            focus-counted = self.input-has-focus;
-        }
+        self.text-latch = ActivationLatch.text_edge(self.input-has-focus, self.text-latch);
         if (!input-has-focus) {
             root.focus-lost();
         }
@@ -195,12 +185,11 @@ export component TextField inherits Rectangle {
         }
         // The D20 init publish: a field that mounts already holding
         // focus never sees a `changed` for its gain — read the settled
-        // mount-time state once and publish it.
-        counted-generation = EditingFacts.generation;
-        if (input.has-focus) {
-            EditingFacts.text-focus-count += 1;
-            focus-counted = true;
-        }
+        // mount-time state once and publish it. The default latch
+        // state ({counted: false, generation: -1}) always takes the
+        // edge's re-baseline arm, so one call reproduces the mount
+        // publish exactly.
+        self.text-latch = ActivationLatch.text_edge(input.has-focus, self.text-latch);
     }
 
     placeholder-text := RoleText {

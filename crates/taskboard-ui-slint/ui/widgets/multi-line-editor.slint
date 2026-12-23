@@ -24,15 +24,20 @@
 // delivers bound strokes ahead of any widget handler — a widget
 // discard callback would be dead code).
 //
-// Focus facts: the EditingFacts latch grammar is REPLICATED from
-// text-field.slint (the init publish + the generation re-baseline),
-// not extracted — a shared component cannot reach into another
-// component's `TextInput`; chunk 7 carried the dedup decision
-// (replicate) and added the `editor-focus-count` publication here
-// with the same latch grammar. The probe's P4b arm pins the replica.
+// Focus facts: the latch arithmetic is the shared `ActivationLatch`
+// (editing-facts.slint, #2109/#2179) — `text_edge` publishes the
+// text count, `editor_edge` the editor-scope count; the mirrors and
+// the `changed`/init edges stay per component (a shared component
+// cannot reach into another component's `TextInput`; a slint
+// `changed` callback binds the component's own property only).
+// Chunk 7 carried the earlier replicate decision and added the
+// `editor-focus-count` publication here; #2179 collapsed the
+// replica onto the shared home. The probe's P4b arm pins the
+// focus-lost tail's once-per-real-loss delivery (the site-local
+// seam below).
 
 import { Theme, Semantic, RoleText, Typography } from "../theme.slint";
-import { EditingFacts } from "../editing-facts.slint";
+import { ActivationLatch, ActivationLatchState, EditingFacts } from "../editing-facts.slint";
 import { EditorScope } from "../editor-scope.slint";
 
 export component MultiLineEditor inherits Rectangle {
@@ -247,19 +252,16 @@ export component MultiLineEditor inherits Rectangle {
                     self.focus();
                 }
                 // The latch's init publish: a mount already holding
-                // focus never sees a `changed` for its gain.
-                counted-generation = EditingFacts.generation;
-                if (self.has-focus) {
-                    EditingFacts.text-focus-count += 1;
-                    focus-counted = true;
-                }
+                // focus never sees a `changed` for its gain. The
+                // default latch states always take the edges'
+                // re-baseline arms, so the two calls (text before
+                // editor — the per-counter write order preserved)
+                // reproduce the mount publish exactly.
+                self.text-latch = ActivationLatch.text_edge(self.has-focus, self.text-latch);
                 // The editor scope's count rides the same latch
                 // grammar (round-5 chunk 7, D-δ2): the element scope
                 // the editor command tables key on.
-                if (self.has-focus) {
-                    EditingFacts.editor-focus-count += 1;
-                    editor-counted = true;
-                }
+                self.editor-latch = ActivationLatch.editor_edge(self.has-focus, self.editor-latch);
                 // The live cursor byte offset — the adapter's command
                 // arithmetic input (the EditorScope contract).
                 EditorScope.cursor-offset = self.cursor-position-byte-offset;
@@ -267,32 +269,21 @@ export component MultiLineEditor inherits Rectangle {
             }
             changed has-focus => {
                 root.input-has-focus = self.has-focus;
-                if (counted-generation != EditingFacts.generation) {
-                    // A reset seam ran since this field last
-                    // published: re-baseline against the fresh
-                    // counts — never a stale decrement into them.
-                    counted-generation = EditingFacts.generation;
-                    focus-counted = self.has-focus;
-                    editor-counted = self.has-focus;
-                    if (self.has-focus) {
-                        EditingFacts.text-focus-count += 1;
-                        EditingFacts.editor-focus-count += 1;
-                    }
-                } else if (self.has-focus != focus-counted) {
-                    EditingFacts.text-focus-count += self.has-focus ? 1 : -1;
-                    focus-counted = self.has-focus;
-                }
-                if (self.has-focus != editor-counted) {
-                    EditingFacts.editor-focus-count += self.has-focus ? 1 : -1;
-                    editor-counted = self.has-focus;
-                }
+                self.text-latch = ActivationLatch.text_edge(self.has-focus, self.text-latch);
+                self.editor-latch = ActivationLatch.editor_edge(self.has-focus, self.editor-latch);
                 if (!self.has-focus) {
                     root.focus-lost();
                 }
             }
-            property <bool> focus-counted: false;
-            property <bool> editor-counted: false;
-            property <int> counted-generation: -1;
+            // Two independent latch states over the shared
+            // `ActivationLatch` arithmetic (editing-facts.slint,
+            // #2109/#2179): both calls run adjacently in the same
+            // handler pass (single-threaded UI, no re-entrancy
+            // between them), so the two generation stamps move in
+            // lockstep exactly as the old shared `counted-generation`
+            // did.
+            property <ActivationLatchState> text-latch: { counted: false, generation: -1 };
+            property <ActivationLatchState> editor-latch: { counted: false, generation: -1 };
             // The live cursor mirror (the EditorScope contract):
             // published through the documented cursor callback and
             // the text mirror — the internal byte-offset property
