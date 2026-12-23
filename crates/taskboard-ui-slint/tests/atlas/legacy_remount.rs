@@ -333,7 +333,7 @@ fn the_alarm_window_remount_cells_hold() {
 /// receiving half handed back so the caller runs its own dance (the
 /// populated staging's `settings_request_dance` vs the rest posture's
 /// `settings_rest_dance`).
-fn mount_settings_ui(
+pub(super) fn mount_settings_ui(
     driver: &mut SlintDriver,
     scale: f64,
 ) -> (

@@ -43,27 +43,28 @@ use crate::support::driver::SlintDriver;
 /// entries verbatim where a stem already has one (the chunk plan D-1's
 /// attach path): the matrix cells carry the matrix provenance, the
 /// four base-scale-sweep cells keep their #1462 sweep provenance.
-const BOARD_STATE: &str = "board view; two stacks, label chips + recur + reminder badges, degraded sync, second board in the bar, running-timer chip";
+pub(super) const BOARD_STATE: &str = "board view; two stacks, label chips + recur + reminder badges, degraded sync, second board in the bar, running-timer chip";
 const BOARD_SWEEP_STATE: &str = "board view; the base-scale sweep (#1462; enriched base)";
-const TODAY_STATE: &str = "today view; overdue rows per board, tracked-time chip, enriched base";
+pub(super) const TODAY_STATE: &str =
+    "today view; overdue rows per board, tracked-time chip, enriched base";
 const TODAY_SWEEP_STATE: &str = "today view; the base-scale sweep (#1462; enriched base)";
-const TASK_VIEW_STATE: &str = "task detail; header/summary/description regions (enriched base; 2026-11-26 #1435 vertical space-2 editor inset)";
+pub(super) const TASK_VIEW_STATE: &str = "task detail; header/summary/description regions (enriched base; 2026-11-26 #1435 vertical space-2 editor inset)";
 
-const BOARD_META: SurfaceMeta = SurfaceMeta {
+pub(super) const BOARD_META: SurfaceMeta = SurfaceMeta {
     fixture: "golden_state_enriched_at(PINNED_NOW)",
     escape: &[ActionId::NavFocusBoard],
     mount: common::mount_enriched_board,
     verify: common::no_precondition,
 };
 
-const TODAY_META: SurfaceMeta = SurfaceMeta {
+pub(super) const TODAY_META: SurfaceMeta = SurfaceMeta {
     fixture: "today_overdue_enriched_at(PINNED_NOW)",
     escape: &[],
     mount: common::mount_overdue_today,
     verify: common::no_precondition,
 };
 
-const TASK_VIEW_META: SurfaceMeta = SurfaceMeta {
+pub(super) const TASK_VIEW_META: SurfaceMeta = SurfaceMeta {
     fixture: "golden_state_enriched_at(PINNED_NOW)",
     escape: &[
         ActionId::NavFocusBoard,

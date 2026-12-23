@@ -373,6 +373,7 @@ fn every_atlas_surface_cell_commits_a_reachable_sidecar_pair() {
 /// law, its 351×100 stem recording `reachable = false` honestly per
 /// the chunk-11 plan D5.
 #[test]
+#[allow(clippy::too_many_lines)] // the pair tables are explicit data — one row per (job, table)
 fn every_atlas_remount_cell_commits_a_sidecar_pair() {
     every_cell_pair_table_commits_under(
         [
@@ -411,6 +412,165 @@ fn every_atlas_remount_cell_commits_a_sidecar_pair() {
             (
                 "capture_alarm_window_task_rule_cells",
                 crate::legacy_remount::ALARM_TASK_RULE_CELLS,
+            ),
+            // The legacy-tail remount's tables (#2008, the deferral
+            // tail): the same AsComputed law — the tail's 12
+            // sub-minimum stems record `reachable = false` honestly.
+            (
+                "capture_board_extreme_cells",
+                crate::legacy_tail::BOARD_EXTREME_CELLS,
+            ),
+            (
+                "capture_today_extreme_cells",
+                crate::legacy_tail::TODAY_EXTREME_CELLS,
+            ),
+            (
+                "capture_task_view_extreme_cells",
+                crate::legacy_tail::TASK_VIEW_EXTREME_CELLS,
+            ),
+            (
+                "capture_labels_family_cells",
+                crate::legacy_tail::LABELS_SUBMENU_CELLS,
+            ),
+            (
+                "capture_labels_family_cells",
+                crate::legacy_tail::LABELS_OVERLAY_CELLS,
+            ),
+            (
+                "capture_labels_family_cells",
+                crate::legacy_tail::LABELS_FORM_OPEN_CELLS,
+            ),
+            (
+                "capture_labels_family_cells",
+                crate::legacy_tail::LABELS_FORM_OPEN_LIGHT_CELLS,
+            ),
+            (
+                "capture_editor_overlay_cells",
+                crate::legacy_tail::FOCUS_OVERLAY_CELLS,
+            ),
+            (
+                "capture_editor_overlay_cells",
+                crate::legacy_tail::FOCUS_OVERLAY_LIGHT_CELLS,
+            ),
+            (
+                "capture_editor_overlay_cells",
+                crate::legacy_tail::DUE_EDITOR_CELLS,
+            ),
+            (
+                "capture_editor_overlay_cells",
+                crate::legacy_tail::RECUR_MODAL_CELLS,
+            ),
+            (
+                "capture_editor_overlay_cells",
+                crate::legacy_tail::RECUR_DETACH_CELLS,
+            ),
+            (
+                "capture_editor_overlay_cells",
+                crate::legacy_tail::CONFIRM_DANGER_CELLS,
+            ),
+            (
+                "capture_editor_overlay_cells",
+                crate::legacy_tail::CONFIRM_SUCCESS_CELLS,
+            ),
+            (
+                "capture_editor_overlay_cells",
+                crate::legacy_tail::CASCADE_CELLS,
+            ),
+            (
+                "capture_single_state_cells",
+                crate::legacy_tail::BOARD_EMPTY_CELLS,
+            ),
+            (
+                "capture_single_state_cells",
+                crate::legacy_tail::TODAY_EMPTY_CELLS,
+            ),
+            (
+                "capture_single_state_cells",
+                crate::legacy_tail::REVIEW_EMPTY_CELLS,
+            ),
+            (
+                "capture_single_state_cells",
+                crate::legacy_tail::REVIEW_EMPTY_LIGHT_CELLS,
+            ),
+            (
+                "capture_single_state_cells",
+                crate::legacy_tail::SEARCH_PALETTE_EMPTY_CELLS,
+            ),
+            (
+                "capture_single_state_cells",
+                crate::legacy_tail::BOARD_OVERFLOW_CELLS,
+            ),
+            (
+                "capture_single_state_cells",
+                crate::legacy_tail::BOARD_MOVE_CELLS,
+            ),
+            (
+                "capture_single_state_cells",
+                crate::legacy_tail::TRACK_ENTRIES_CELLS,
+            ),
+            (
+                "capture_single_state_cells",
+                crate::legacy_tail::BOARD_LIGHT_CELLS,
+            ),
+            (
+                "capture_single_state_cells",
+                crate::legacy_tail::TASK_VIEW_LIGHT_CELLS,
+            ),
+            (
+                "capture_single_state_cells",
+                crate::legacy_tail::FOCUS_CELL_CELLS,
+            ),
+            (
+                "capture_single_state_cells",
+                crate::legacy_tail::OVERDUE_BANNER_CELLS,
+            ),
+            (
+                "capture_single_state_cells",
+                crate::legacy_tail::SETTINGS_LIGHT_CELLS,
+            ),
+            (
+                "capture_single_state_cells",
+                crate::legacy_tail::REVIEW_LEDGER_CELLS,
+            ),
+            (
+                "capture_single_state_cells",
+                crate::legacy_tail::KIOSK_BOARD_CELLS,
+            ),
+            (
+                "capture_single_state_cells",
+                crate::legacy_tail::SETTINGS_HALF_CELLS,
+            ),
+            (
+                "capture_today_populated_cells",
+                crate::legacy_tail::TODAY_LIGHT_CELLS,
+            ),
+            (
+                "capture_today_populated_cells",
+                crate::legacy_tail::TODAY_TWO_COLUMN_CELLS,
+            ),
+            (
+                "capture_today_populated_cells",
+                crate::legacy_tail::TODAY_TWO_COLUMN_LIGHT_CELLS,
+            ),
+            (
+                "capture_today_populated_cells",
+                crate::legacy_tail::HABITS_CELLS,
+            ),
+            (
+                "capture_today_populated_cells",
+                crate::legacy_tail::HABITS_KIOSK_CELLS,
+            ),
+            (
+                "capture_today_populated_cells",
+                crate::legacy_tail::KIOSK_TODAY_CELLS,
+            ),
+            (
+                "capture_today_populated_cells",
+                crate::legacy_tail::NOTIFICATION_CELLS,
+            ),
+            (
+                "capture_icon_probe_tail_cells",
+                crate::legacy_tail::ICON_PROBE_CELLS,
             ),
         ],
         ReachableLaw::AsComputed,
