@@ -185,6 +185,26 @@ GLYPH_MAX_HEIGHT_LOGICAL = 34.0
 # wide-and-thin; ~3 em of the display rung caps the honest glyph-cluster width.
 GLYPH_MAX_WIDTH_LOGICAL = 40.0
 
+# T1 (tier-2 chip-solid exemption, #2281): a glyph candidate that is a
+# SOLID block at chip scale is a swatch/chip fill, not glyph ink — it
+# neither joins a text line nor forms a single-component line. Measured
+# (2026-12-23, 117-golden corpus): every chip-as-line finding's members
+# are solid blocks of min-side 28-33 logical at bbox fill 0.875-1.0 (the
+# labels-form swatch chips 32x32 at fill 0.996-1.0; the 0.5-scale drag
+# dots 32 logical at 0.875; the review-ledger / today-habits streak
+# squares at 0.992-1.0), while the largest solid TEXT component
+# corpus-wide is min-side <= 12 logical (glyph stems are solid — fill up
+# to 1.0 — but 1-4 logical wide; glyph clusters <= 19 wide at fill
+# <= 0.79). The zone census (min-side >= 24 AND fill >= 0.85 over every
+# glyph candidate, top-level and panel-minted, measured against the
+# discovering mask) holds 74 components — 56 labels-form swatch chips,
+# the 8 top-level solids, 10 widget-catalogue samples — and zero text
+# components. Anti-targets inside the zone's margins stay: the
+# habit-history streak ring at bbox fill 0.27 (4x below the floor) and
+# the em-30 mixed-band fixture segment at min-side 21.
+CHIP_SOLID_FILL = 0.85
+CHIP_MIN_SIDE_LOGICAL = 24.0
+
 # T1 (tier-2 line grouping): components whose vertical centres differ by at
 # most this fraction of the taller component's height AND whose horizontal
 # gap is at most LINE_X_GAP_LOGICAL merge into one text line. Calibration:
@@ -1003,6 +1023,25 @@ def detect_a2(mask: np.ndarray, scale: float) -> list[dict]:
     return findings
 
 
+def is_chip_solid(
+    mask: np.ndarray, comp: tuple[int, int, int, int], scale: float
+) -> bool:
+    """Chip-solid exemption (#2281): the component is a solid block at chip
+    scale — its bbox is at least CHIP_MIN_SIDE_LOGICAL (× scale) on the
+    smaller side and at least CHIP_SOLID_FILL of the bbox is content — so
+    it is a swatch/chip fill, not glyph ink. Measured against the mask the
+    component was discovered in (the global content mask for top-level
+    components, the re-thresholded panel interior for panel_glyphs
+    candidates): a chip whose fill sits inside the global noise floor
+    (the grey swatch on labels-form-open-light) is solid in its LOCAL mask
+    at fill 0.996 and must classify out there."""
+    x0, y0, x1, y1 = comp
+    w, h = x1 - x0 + 1, y1 - y0 + 1
+    if min(w, h) < CHIP_MIN_SIDE_LOGICAL * scale:
+        return False
+    return bool(mask[y0 : y1 + 1, x0 : x1 + 1].mean() >= CHIP_SOLID_FILL)
+
+
 def classify_glyphs(components: list[tuple[int, int, int, int]], scale: float) -> list:
     """Tier-2 text-ness classification: a component is a glyph candidate
     when its height is at least MIN_LINE_RUN_PX and within
@@ -1122,6 +1161,8 @@ def panel_glyphs(
         published[y0 + oy : y1 + oy + 1, x0 + ox : x1 + ox + 1] = local
         comps2 = connected_components(local)
         for gx0, gy0, gx1, gy1 in classify_glyphs(comps2, scale):
+            if is_chip_solid(local, (gx0, gy0, gx1, gy1), scale):
+                continue  # chip-solid exemption (#2281): a swatch fill is not glyph ink
             g = (gx0 + x0 + ox, gy0 + y0 + oy, gx1 + x0 + ox, gy1 + y0 + oy)
             if g not in seen:
                 seen.add(g)
@@ -1261,7 +1302,11 @@ def detect_t1(
     """
     if components is None:
         components = connected_components(mask)
-    glyphs = classify_glyphs(components, scale)
+    glyphs = [
+        g
+        for g in classify_glyphs(components, scale)
+        if not is_chip_solid(mask, g, scale)
+    ]
     if extra_glyphs:
         glyphs = glyphs + list(extra_glyphs)
     lines = group_lines(glyphs, scale)
@@ -3657,6 +3702,77 @@ def self_test() -> bool:
     check(
         "Q1 text strokes on a chip fill (streak-cell shape) → still one fix-now finding",
         len(fs) == 1 and fs[0]["grade"] == "fix-now",
+    )
+
+    # --- T1 chip-solid exemption (#2281) -------------------------------------
+    # A row of solid colour chips (the labels-form swatch-row shape, drawn
+    # top-level so no panel pass is involved): each chip is a solid block at
+    # chip scale — a swatch fill, not glyph ink — so the row must not read
+    # as a text line and no T1 finding may fire. The five filler lines keep
+    # the fixture above the ladder-population floor so the green outcome is
+    # discovery, not suppression (len(lines) == 5 asserts the fillers
+    # survived the exemption too).
+    chip_inks_2281 = [
+        (34, 142, 87), (34, 78, 162), (192, 47, 34), (209, 157, 20),
+        (118, 49, 195), (105, 105, 105), (179, 93, 28), (81, 51, 28),
+        (28, 128, 120),
+    ]
+
+    def t1_chip_row_fixture() -> Image.Image:
+        im = _canvas(400, 220)
+        for k, c in enumerate(chip_inks_2281):
+            x0 = 20 + k * 36
+            _rect(im, x0, 20, x0 + 31, 51, color=c)
+        for k in range(5):
+            y = 90 + k * 18
+            for seg in range(3):
+                x0 = 20 + seg * 44
+                _rect(im, x0, y, x0 + 39, y + 9)  # em-14 lines (10 px ≈ 0.7 em)
+        return im
+
+    fs = [f for f in findings_of(t1_chip_row_fixture()) if f["invariant"] == "T1"]
+    _rgb_chip = np.asarray(t1_chip_row_fixture(), dtype=np.int16)
+    _mask_chip, _ = content_mask(_rgb_chip)
+    _, _, _lines_chip = detect_t1(_mask_chip, 1.0)
+    check(
+        "T1 chip row (solid 32x32 swatch chips) → no finding, filler lines intact",
+        not fs and len(_lines_chip) == 5,
+    )
+    # The bite boundary (the habit-history streak-cell shape): a hollow 33x33
+    # chip ring carrying two mid-ring digit strokes. The ring's bbox fill is
+    # ~0.33 — far below CHIP_SOLID_FILL — and the digits are stroke clusters
+    # (min-side 4 and 9 logical), so the exemption must not touch any of the
+    # three members. Asserted structurally — the line survives with all three
+    # members; no finding is asserted because the line's em branch is the
+    # estimator's surface (#2265): the corpus's real streak-cell classifies
+    # cap-band (em ≈ 47.1, off-rung) while this fixture's 1-px-tighter digit
+    # bottoms cluster on the subpixel baseline ramp and classify asc+desc
+    # (em ≈ 31.0, on-rung). The finding-level survival is pinned by the
+    # corpus battery (§7): habit-history-1.0-1000 T1 (883,202) 33x33 stays
+    # byte-identical in both modes.
+    def t1_ring_digits_fixture() -> Image.Image:
+        im = _canvas(400, 220)
+        for k in range(5):
+            y = 90 + k * 18
+            for seg in range(3):
+                x0 = 120 + seg * 44
+                _rect(im, x0, y, x0 + 39, y + 9)  # five on-rung filler lines
+        _rect(im, 30, 30, 62, 62, color=(66, 70, 84))   # 33x33 ring outer
+        _rect(im, 33, 33, 59, 59, color=(29, 32, 40))   # hollow interior
+        _rect(im, 40, 40, 43, 51, color=(65, 86, 132))  # digit stroke
+        _rect(im, 47, 40, 55, 52, color=(65, 86, 132))  # digit block
+        return im
+
+    _rgb_ring = np.asarray(t1_ring_digits_fixture(), dtype=np.int16)
+    _mask_ring, _ = content_mask(_rgb_ring)
+    _, _, _lines_ring = detect_t1(_mask_ring, 1.0)
+    _ring_line = [ln for ln in _lines_ring if ln[:4] == (30, 30, 62, 62)]
+    check(
+        "T1 digits on a chip ring (streak-cell shape) → line survives, 3 members intact",
+        len(_ring_line) == 1
+        and _ring_line[0][4] == 3
+        and sorted(_ring_line[0][5])
+        == [(30, 30, 62, 62), (40, 40, 43, 51), (47, 40, 55, 52)],
     )
 
     print()
