@@ -229,6 +229,23 @@ Q1_MIN_LINE_COMPONENTS = 2
 # local background — rounding noise, never text ink.
 Q1_LOCAL_NOISE_FLOOR = 2
 
+# Q1 swatch-fill guard (#2209): a grouped text line's extreme tail is
+# glyph strokes — many antialiasing shades over small stroke boxes. When
+# the tail instead resolves to one flat colour whose content pixels form
+# a SOLID chip-scale block, the sampled "ink" is a coloured chip/swatch
+# FILL carried inside the line box (the labels-form swatch rows), not
+# text ink, and the measured pair is fill-vs-surface — a structural
+# false positive this sampler must not report. Calibration (2026-12-23,
+# 117-golden corpus at 534ef4988, 2312 Q1 lines evaluated): among
+# flat-tail blocks at min-side >= 24 logical, text tops out at bbox
+# fill 0.28 while the six swatch rows fill 0.98 — the only blocks that
+# pass all three conditions below. Fill >= 0.85 alone is not
+# swatch-shaped: 88 stroke-scale 1-px stems fill up to 1.00, which the
+# min-side condition excludes.
+SWATCH_TAIL_SHARE = 0.90
+SWATCH_MIN_SIDE_LOGICAL = 24.0
+SWATCH_BLOCK_FILL = 0.85
+
 # Q1 scrim recovery (#1492, extended for light palette + canvas guard in
 # #1674): modal overlays paint a 50% translucent scrim across the whole
 # canvas — Palette::DARK.scrim #0b0d1280 = (11,13,18) on dark goldens
@@ -1272,6 +1289,22 @@ def _eval_q1_line(
         return None  # sub-noise rounding fringe against local bg (U-2, #1674)
     content, bg, dev = _peel_container_fill(content, bg, dev)
     extreme = content[dev >= np.percentile(dev, Q1_INK_EXTREME_PERCENTILE)]
+    # Swatch-fill guard (#2209): the ink-as-sampled must not be a chip fill.
+    if extreme.size:
+        tail_vals, tail_cnts = np.unique(extreme, axis=0, return_counts=True)
+        top = int(np.argmax(tail_cnts))
+        if tail_cnts[top] >= SWATCH_TAIL_SHARE * len(extreme):
+            box_sel = np.all(box == tail_vals[top], axis=1) & boxmask
+            idxs = np.flatnonzero(box_sel)
+            if idxs.size:
+                wbox = px1 - px0 + 1
+                bx, by = idxs % wbox, idxs // wbox
+                bw, bh = int(bx.max() - bx.min() + 1), int(by.max() - by.min() + 1)
+                if (
+                    min(bw, bh) >= SWATCH_MIN_SIDE_LOGICAL * scale
+                    and idxs.size >= SWATCH_BLOCK_FILL * bw * bh
+                ):
+                    return None  # a chip/swatch fill carries this line: no text pair to judge
     ink = _modal_colour(extreme)
     scrim_rgb = _resolve_q1_scrim_rgb(ink, bg, dark_scrim_canvas, light_scrim_canvas)
     scrim = scrim_rgb is not None
@@ -3376,6 +3409,49 @@ def self_test() -> bool:
             and "G1" in {f["invariant"] for f in parsed3["finding"]}
             and out3.read_bytes() != b1,
         )
+
+    # --- Q1 swatch-fill guard (#2209) ---------------------------------------
+    # A row of solid colour chips inside a light panel (the labels-form
+    # swatch-row shape): the extreme tail is one chip's flat fill, not glyph
+    # strokes, so no Q1 finding may fire — fill-vs-surface is not a text pair.
+    swatch_row_inks = [
+        (209, 157, 20), (42, 191, 178), (191, 123, 71), (28, 128, 120),
+        (34, 78, 162), (105, 105, 105), (118, 49, 195), (179, 93, 28),
+        (192, 47, 34),
+    ]
+
+    def q1_swatch_row_fixture() -> Image.Image:
+        im = _canvas(400, 90, bg=(238, 240, 242))
+        for k, c in enumerate(swatch_row_inks):
+            x0 = 20 + k * 36
+            _rect(im, x0, 20, x0 + 31, 51, color=c)
+        return im
+
+    fs = [f for f in findings_of(q1_swatch_row_fixture()) if f["invariant"] == "Q1"]
+    check(
+        "Q1 swatch chip row (labels-form shape) → no finding (ink is a fill, not text)",
+        not fs,
+    )
+    # The guard's bite boundary: real text strokes ON a chip fill still fire
+    # (the habit-history streak-cell shape — ring + digits; the container-fill
+    # peel resolves the fill as the background). Removing the guard re-reddens
+    # the pin above, never this one.
+    def q1_ring_digits_fixture() -> Image.Image:
+        panel, ring, ink = (23, 26, 35), (66, 70, 84), (65, 86, 132)
+        im = _canvas(200, 120, bg=panel)
+        for k in range(4):
+            x0 = 20 + k * 44
+            _rect(im, x0, 20, x0 + 32, 52, color=ring)
+            _rect(im, x0 + 2, 22, x0 + 30, 50, color=panel)  # hollow interior
+        _rect(im, 26, 32, 30, 43, color=ink)  # digit stem
+        _rect(im, 33, 32, 42, 44, color=ink)  # digit block
+        return im
+
+    fs = [f for f in findings_of(q1_ring_digits_fixture()) if f["invariant"] == "Q1"]
+    check(
+        "Q1 text strokes on a chip fill (streak-cell shape) → still one fix-now finding",
+        len(fs) == 1 and fs[0]["grade"] == "fix-now",
+    )
 
     print()
     if failures:
