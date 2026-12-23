@@ -103,8 +103,9 @@ jobs:
         # release workflow) against regressions in its golden cases.
         run: python3 scripts/changelog.py self-test
 
-      - name: Install python3-numpy + python3-pil (probe + #1671 retry)
-        # #2207: the analyzer step's provisioning moved onto the shared
+      - name: Install python3-numpy + python3-pil (probe, with retry)
+        # The #1671 retry discipline rides the composite action. #2207:
+        # the analyzer step's provisioning moved onto the shared
         # composite; the probe string is the inline block's own probe,
         # byte-equal (skip the install when both imports succeed).
         uses: ./.github/actions/install-apt-packages
@@ -164,10 +165,11 @@ jobs:
           shellcheck --version
           shellcheck -x scripts/*.sh tests/scripts/*.sh .githooks/*
 
-      - name: Install python3-yaml (probe + #1671 retry)
-        # #2207: the lint step's provisioning moved onto the shared
-        # composite; the probe string is the inline block's own probe,
-        # byte-equal (skip the install when the import succeeds).
+      - name: Install python3-yaml (probe, with retry)
+        # The #1671 retry discipline rides the composite action. #2207:
+        # the lint step's provisioning moved onto the shared composite;
+        # the probe string is the inline block's own probe, byte-equal
+        # (skip the install when the import succeeds).
         uses: ./.github/actions/install-apt-packages
         with:
           packages: python3-yaml
