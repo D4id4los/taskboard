@@ -298,6 +298,22 @@ SWATCH_TAIL_SHARE = 0.90
 SWATCH_MIN_SIDE_LOGICAL = 24.0
 SWATCH_BLOCK_FILL = 0.85
 
+# Q1 sub-scale posture (#2288): below this manifest scale the sampler is
+# out of its calibrated domain — the extreme-5%-tail ink isolation
+# (Q1_INK_EXTREME_PERCENTILE) isolates core glyph pixels only at scale
+# >= 1.0, and at scale 0.5 a 14-px-em body line is ~7 phys px tall with
+# every pixel an antialiasing blend (Q1_MIN_LINE_HEIGHT_PX's calibration
+# law). Measured 2026-12-23 sub-scale census (19 goldens, scale 0.5):
+# 39 gate-clearing lines, 3 sampling 60-65% blends at 3.91:1 (the
+# settings Switch-label artifact — the true pair is 7.12:1, enforced
+# compliant by token_tests.rs) and 6 more on partial blends at
+# 4.5-7.0:1. Judging those pairs reports rasterization, not the token
+# pair; the token-pair truth stays with token_tests.rs and the
+# scale-1.0 sibling goldens, and the sub-scale legibility question is
+# #1894's. Q1 records an honest per-golden skip note instead (the T1
+# population-suppression precedent) — never a silent drop.
+Q1_SUBSCALE_MIN_SCALE = 1.0
+
 # Q1 scrim recovery (#1492, extended for light palette + canvas guard in
 # #1674): modal overlays paint a 50% translucent scrim across the whole
 # canvas — Palette::DARK.scrim #0b0d1280 = (11,13,18) on dark goldens
@@ -1355,6 +1371,21 @@ def detect_t1(
     return findings, None, lines
 
 
+def _q1_line_in_scope(line) -> bool:
+    """The sampler's cheap admission gates — the same law `_eval_q1_line`
+    applies before sampling (a grouped multi-component line whose raster
+    box is tall/wide enough to carry core ink pixels). Exposed so the
+    sub-scale skip note (#2288) counts the lines it declines to judge.
+    Reads the first five fields so a future line-tuple extension (the
+    #2265 members field) cannot desync the count from the gates."""
+    x0, y0, x1, y1, ncomp = line[:5]
+    return (
+        ncomp >= Q1_MIN_LINE_COMPONENTS
+        and y1 - y0 + 1 >= Q1_MIN_LINE_HEIGHT_PX
+        and x1 - x0 + 1 >= Q1_MIN_LINE_WIDTH_PX
+    )
+
+
 def _peel_container_fill(
     content: np.ndarray,
     bg: tuple[int, int, int],
@@ -1415,10 +1446,8 @@ def _eval_q1_line(
 ) -> dict | None:
     """Evaluates one grouped T1 text line for INV-Q1 contrast floor."""
     x0, y0, x1, y1, ncomp, members = line
-    if ncomp < Q1_MIN_LINE_COMPONENTS:
-        return None  # single component: icon/dot/pill/stem, not a grouped text line
-    if y1 - y0 + 1 < Q1_MIN_LINE_HEIGHT_PX or x1 - x0 + 1 < Q1_MIN_LINE_WIDTH_PX:
-        return None  # no core ink pixels at this raster size (calibrated skip)
+    if not _q1_line_in_scope(line):
+        return None  # single component (icon/dot/pill/stem) or sub-gate raster size
     h, w = mask.shape
     px0, py0 = max(0, x0 - Q1_BOX_PAD_PX), max(0, y0 - Q1_BOX_PAD_PX)
     px1, py1 = min(w - 1, x1 + Q1_BOX_PAD_PX), min(h - 1, y1 + Q1_BOX_PAD_PX)
@@ -1482,7 +1511,7 @@ def detect_q1(
     scale: float,
     rgb: np.ndarray,
     global_bg: np.ndarray,
-) -> list[dict]:
+) -> tuple[list[dict], str | None]:
     """INV-Q1 text contrast floor (#1410, refined #1492/#1674): per grouped
     multi-component T1 text line, sample ink vs local background and judge
     the WCAG 2.x contrast ratio against the role-class floor (Body 4.5:1,
@@ -1493,9 +1522,22 @@ def detect_q1(
     global corner-sampled background). When a component is a filled
     container tile carrying inner foreground strokes (e.g. a surface-raised
     button tile), the dominant container fill peels into `bg` so the inner
-    ink is judged against its true container surface."""
+    ink is judged against its true container surface.
+    Returns (findings, skip_note) — below Q1_SUBSCALE_MIN_SCALE the
+    sampler is out of its calibrated domain, judges nothing, and returns
+    the honest per-golden skip note instead (#2288; the T1 suppression
+    precedent — never a silent drop)."""
     gbg_t = tuple(int(v) for v in global_bg)
     dark_scrim_canvas, light_scrim_canvas = canvas_scrim_flags(gbg_t)
+    if scale < Q1_SUBSCALE_MIN_SCALE:
+        in_scope = sum(1 for line in lines if _q1_line_in_scope(line))
+        return [], (
+            f"Q1: skipped (scale {scale} < {Q1_SUBSCALE_MIN_SCALE:g}; "
+            f"n={in_scope} line(s) in sampling scope; sub-scale ink is an "
+            "antialiasing blend, not the token pair — the sampler isolates "
+            "core glyph pixels only at scale >= 1.0; token pairs stay "
+            "enforced by token_tests.rs)"
+        )
     findings = []
     for line in lines:
         finding = _eval_q1_line(
@@ -1503,7 +1545,7 @@ def detect_q1(
         )
         if finding is not None:
             findings.append(finding)
-    return findings
+    return findings, None
 
 
 def detect_i1(
@@ -1969,9 +2011,12 @@ def analyze_golden(
     panel_glyph_boxes, q1_mask = panel_glyphs(mask, rgb, scale, components)
     t1, skip, lines = detect_t1(mask, scale, components, extra_glyphs=panel_glyph_boxes)
     findings += t1
-    findings += detect_q1(q1_mask, lines, scale, rgb, bg)
+    q1, q1_skip = detect_q1(q1_mask, lines, scale, rgb, bg)
+    findings += q1
     findings += detect_i1(components, scale, name, lines)
     skips = [skip] if skip else []
+    if q1_skip:
+        skips.append(q1_skip)
     for f in findings:
         f["grade"] = grade_for(f, golden or name, design_width, design_height)
     return findings, skips
@@ -2454,7 +2499,8 @@ def self_test() -> bool:
         panel_glyph_boxes, q1_mask = panel_glyphs(mask, rgb, scale, components)
         t1, _, lines = detect_t1(mask, scale, components, extra_glyphs=panel_glyph_boxes)
         out += t1
-        out += detect_q1(q1_mask, lines, scale, rgb, bg)
+        q1_fs, _ = detect_q1(q1_mask, lines, scale, rgb, bg)
+        out += q1_fs
         out += detect_i1(components, scale, name, lines)
         for f in out:
             f["grade"] = grade_for(f, name)
@@ -2846,7 +2892,7 @@ def self_test() -> bool:
     rgb_lmodal = np.asarray(im_lmodal_bad, dtype=np.int16)
     mask_lmodal, _ = content_mask(rgb_lmodal)
     lines_lmodal = group_lines(classify_glyphs(connected_components(mask_lmodal), 1.0), 1.0)
-    fs = detect_q1(mask_lmodal, lines_lmodal, 1.0, rgb_lmodal, np.array(lscrim_gbg))
+    fs, _ = detect_q1(mask_lmodal, lines_lmodal, 1.0, rgb_lmodal, np.array(lscrim_gbg))
     for f in fs:
         f["grade"] = grade_for(f, "")
     check(
@@ -3773,6 +3819,58 @@ def self_test() -> bool:
         and _ring_line[0][4] == 3
         and sorted(_ring_line[0][5])
         == [(30, 30, 62, 62), (40, 40, 43, 51), (47, 40, 55, 52)],
+    )
+
+    # --- Q1 sub-scale posture (#2288) ---------------------------------------
+    # Below manifest scale 1.0 the sampler is out of its calibrated domain
+    # (Q1_INK_EXTREME_PERCENTILE / Q1_MIN_LINE_HEIGHT_PX: core glyph pixels
+    # exist only at scale >= 1.0), so Q1 judges nothing there and records an
+    # honest skip note — the T1 population-suppression precedent. The
+    # constructed proxy uses a FULL-ink sub-floor pair (2.74:1 — sub-floor at
+    # any role class) because constructed rects carry no antialiasing; the
+    # real-blend corpus side is the corpus battery. The same fixture at
+    # scale 1.0 must still emit exactly one fix-now finding — the posture
+    # must not leak above the boundary (removing the posture re-reddens the
+    # first pin; widening it past 1.0 re-reddens the second).
+    def q1_subscale_fixture() -> Image.Image:
+        ink = (90, 100, 120)  # 2.74:1 on the (29,32,40) canvas
+        im = _canvas(200, 80, bg=(29, 32, 40))
+        _rect(im, 40, 20, 45, 27, color=ink)  # glyph block 1
+        _rect(im, 48, 20, 53, 27, color=ink)  # glyph block 2 (gap 3 <= LINE_X_GAP_LOGICAL x 0.5)
+        return im
+
+    fs = [f for f in findings_of(q1_subscale_fixture(), scale=0.5) if f["invariant"] == "Q1"]
+    check(
+        "Q1 sub-scale posture: a sub-floor line at scale 0.5 emits no finding",
+        not fs,
+    )
+    fs = [f for f in findings_of(q1_subscale_fixture(), scale=1.0) if f["invariant"] == "Q1"]
+    check(
+        "Q1 sub-scale posture: the same line at scale 1.0 still emits one fix-now finding",
+        len(fs) == 1 and fs[0]["grade"] == "fix-now",
+    )
+    _, sk = analyze_golden(np.asarray(q1_subscale_fixture(), dtype=np.int16), 0.5, name="")
+    check(
+        "Q1 sub-scale posture: the scale-0.5 golden records an honest Q1 skip note with its in-scope count",
+        any(s.startswith("Q1:") and "n=1" in s for s in sk),
+    )
+    # Per-golden honesty pin (#2288 review): a scale-0.5 golden with NO
+    # in-scope line still records the skip note with count 0 — the plan's
+    # per-golden honesty law ("the skip is per-golden honesty, not
+    # per-line"). One glyph-sized block groups into a line with ncomp=1,
+    # below Q1_MIN_LINE_COMPONENTS, so the note's counter must report 0
+    # over a NON-EMPTY line list; minting the note only when in_scope > 0
+    # re-reddens exactly this pin (before it, only the corpus's five n=0
+    # goldens caught that regression).
+    def q1_subscale_zero_scope_fixture() -> Image.Image:
+        im = _canvas(200, 80, bg=(29, 32, 40))
+        _rect(im, 40, 20, 47, 25, color=(232, 234, 240))  # single block: grouped, ncomp=1
+        return im
+
+    _, sk0 = analyze_golden(np.asarray(q1_subscale_zero_scope_fixture(), dtype=np.int16), 0.5, name="")
+    check(
+        "Q1 sub-scale posture: a scale-0.5 golden with no in-scope line still records its skip note (n=0)",
+        any(s.startswith("Q1:") and "n=0" in s for s in sk0),
     )
 
     print()
