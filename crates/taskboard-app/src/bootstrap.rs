@@ -678,6 +678,16 @@ pub struct App {
     /// the boot-pull settle predicate hand it back in verbatim — the
     /// app layer never re-derives config ownership (#1120).
     pub connector_owners: std::collections::BTreeSet<taskboard_domain::ConnectorId>,
+    /// The config watcher's seed (#2267): the boot's own merge-inputs
+    /// capture — the explicit roam map the boot decode saw, `None` on
+    /// read failure — taken at the settings-seed block so no `.await`
+    /// sits between the boot's read and the seed.
+    /// [`bootstrap::spawn_config_watcher`] hands it to the watcher
+    /// actor, whose first reload pass diffs against the file as the
+    /// boot decoded it; a foreign edit landing after the capture (the
+    /// whole boot tail included) still publishes.
+    config_watcher_seed:
+        Option<std::collections::BTreeMap<String, taskboard_domain::RoamingSettingValue>>,
 }
 
 impl std::fmt::Debug for App {
@@ -873,6 +883,9 @@ impl App {
             chime: _,
             // Bookkeeping only: no owner set is consulted at teardown.
             connector_owners: _,
+            // The watcher's seed map is inert bookkeeping: the actor
+            // holds its own clone; teardown consults nothing.
+            config_watcher_seed: _,
         } = self;
         let timeout = Duration::from_secs(config.app.shutdown_timeout_secs);
         tracing::info!("shutdown: flushing the engine");
@@ -1564,7 +1577,14 @@ async fn bootstrap_with_modules(
             BootstrapError::StorageRead(taskboard_domain::persistence::RepositoryError::Unavailable)
         })??
     };
-    let settings_seed = match crate::ui::roaming_merge_inputs(config.source_path.as_deref()) {
+    // The boot's own merge-inputs read, hoisted (#2267): the same
+    // capture feeds the settings seed below AND becomes the config
+    // watcher's foreign-edit seed (handed over by
+    // `spawn_config_watcher`), so the actor's first comparison starts
+    // from the file as the boot decoded it — no await can interleave
+    // between this read and the boot's view.
+    let boot_inputs = crate::ui::roaming_merge_inputs(config.source_path.as_deref());
+    let settings_seed = match &boot_inputs {
         Some(inputs) if !boot_home.0.is_empty() || !inputs.explicit.is_empty() => {
             taskboard_domain::merge_roaming_settings(
                 &config.settings_snapshot(),
@@ -1885,6 +1905,10 @@ async fn bootstrap_with_modules(
         audio_posture,
         chime,
         connector_owners,
+        // The boot's own capture — `None` preserved on read failure
+        // (the watcher's first pass then publishes nothing and
+        // advances its memory, `reload_once`'s typed posture).
+        config_watcher_seed: boot_inputs.map(|inputs| inputs.explicit),
     })
 }
 
@@ -2028,6 +2052,7 @@ pub fn spawn_session_config_actors(
             &app.system,
             &app.engine,
             resolved_config_path.clone(),
+            app.config_watcher_seed.clone(),
         ),
         remerge: crate::settings_merge::spawn(&app.system, &app.engine, resolved_config_path),
     }
