@@ -2,9 +2,13 @@
 # Disk-hygiene sweep for agent worktrees (2026-10-18 disk-usage report:
 # .artifacts/reports/2026-10-18-agent-worktree-disk-usage-report.md).
 #
-# Usage: scripts/worktree-doctor.sh   (from the main checkout, or set
-# WORKTREE_DOCTOR_ROOT). Run it before creating a new worktree and any
-# time disk headroom is in doubt.
+# Usage: run a CURRENT copy of scripts/worktree-doctor.sh — a worktree
+# at the fetched origin/main, or `git show
+# origin/main:scripts/worktree-doctor.sh` written to a temp path — with
+# WORKTREE_DOCTOR_ROOT anchored at the checkout to sweep (never the
+# main checkout's on-disk copy: it may be stale, and a stale copy fails
+# closed — see the stale-copy guard below). Run it before creating a
+# new worktree and any time disk headroom is in doubt.
 #
 # What it does:
 #   1. removes registered worktrees whose checked-out HEAD is fully
@@ -83,6 +87,21 @@
 # scratch worktree older than the grace window in that state is pruned
 # by hand (see the never-pushed stance above).
 #
+# Stale-copy guard (#2286): the sweep is only as good as the copy that
+# runs it. After the fetch the doctor byte-compares its own file with
+# origin/main:scripts/worktree-doctor.sh; a copy that differs — or an
+# unreadable blob (origin/main unresolvable, script renamed upstream) —
+# removes NOTHING: every entry that would otherwise reach the removal
+# is kept with a (stale doctor copy — report-only) row, and one WARN
+# names the running copy and the current-copy spelling (run a CURRENT
+# copy — a worktree at the fetched tip, or `git show
+# origin/main:scripts/worktree-doctor.sh` written to a temp path — with
+# WORKTREE_DOCTOR_ROOT anchored at the checkout to sweep). The floors,
+# the tmpfs ceiling, the coverage scrub and the target-dir eviction
+# stay live: their inputs come from the fetched origin/main, /proc and
+# df, not from this file's bytes. There is no env opt-out — a stale
+# copy must fail closed, not be talked past the guard.
+#
 # Env overrides:
 #   WORKTREE_DOCTOR_ROOT       anchor checkout (default: this repo root)
 #   WORKTREE_DOCTOR_MIN_FREE_G free-space floor in GiB on $ROOT (default: 25)
@@ -108,6 +127,8 @@
 #                               exact KiB overrides for the two target-dir
 #                               limits (default: *_G * 1024 * 1024; primarily
 #                               for MB-scale fixture tests)
+#   (no override disables the stale-copy guard — #2286: a stale copy
+#    fails closed, by design)
 set -euo pipefail
 
 MIN_FREE_G="${WORKTREE_DOCTOR_MIN_FREE_G:-25}"
@@ -149,6 +170,29 @@ origin_main=""
 if ! origin_main="$(git -C "$ROOT" rev-parse origin/main 2>/dev/null)"; then
   echo "WARN  origin/main unresolvable — sweep is report-only"
   origin_main=""
+fi
+
+# Stale-copy guard (#2286, ruled option C): the removal predicates are
+# only as good as the copy running them — the 2026-12-23 04:47 incident
+# ran a pre-#2136 checkout copy whose sweep predates the registration
+# grace and removed a live planner lane. The fetch above already ran,
+# so comparing the running file's bytes with origin/main's copy of this
+# script is a local object-store read (~20 KB). Any difference — or an
+# unreadable blob (origin/main unresolvable, script renamed upstream) —
+# trips the guard: the worktree-removal sweep below is report-only
+# (fail closed) and every entry that would otherwise reach the removal
+# is kept with a (stale doctor copy — report-only) row. NO env opt-out
+# exists by design: a disable switch would reopen the hole. Only the
+# sweep is gated — the floors, the tmpfs ceiling, the coverage scrub
+# and the target-dir eviction decide from the fetched origin/main,
+# /proc and df, never from this file's bytes, so they stay live.
+sweep_report_only=0
+doctor_self="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")" || doctor_self=""
+if [ -z "$doctor_self" ] \
+   || ! git -C "$ROOT" show 'origin/main:scripts/worktree-doctor.sh' 2>/dev/null \
+        | cmp -s - "$doctor_self"; then
+  sweep_report_only=1
+  echo "WARN  doctor copy $doctor_self is not origin/main's (or its blob is unreadable) — worktree removal disabled; run a current copy (a worktree at the fetched tip, or git show origin/main:scripts/worktree-doctor.sh written to a temp path) with WORKTREE_DOCTOR_ROOT anchored at the main checkout"
 fi
 
 for wt in "${WORKTREES[@]}"; do
@@ -240,6 +284,12 @@ for wt in "${WORKTREES[@]}"; do
   fi
   if [ -n "$status" ]; then
     echo "KEEP   (changed during sweep): $wt"
+    continue
+  fi
+  # The stale-copy guard's gate (#2286): while tripped, no entry reaches
+  # the removal call below — the sweep is report-only.
+  if [ "$sweep_report_only" -eq 1 ]; then
+    echo "KEEP   (stale doctor copy — report-only): $wt"
     continue
   fi
   if git -C "$ROOT" worktree remove "$wt" 2>/dev/null; then

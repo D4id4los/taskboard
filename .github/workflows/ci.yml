@@ -212,7 +212,10 @@ jobs:
         # eviction rules exercised against a throwaway fixture repo — the
         # script's removal predicates are shell, invisible to the cargo gates.
         # #2136 adds the registration-grace rows: registered recently →
-        # KEEP, aged registration + aged branch → REMOVE.
+        # KEEP, aged registration + aged branch → REMOVE. #2286 adds the
+        # stale-copy guard rows: a running copy that differs from
+        # origin/main's (or an unreadable blob) → report-only sweep, lane
+        # KEPT with the stale-copy marker, one WARN naming the current copy.
         run: bash tests/scripts/worktree-doctor-test.sh
 
       - name: Branch Target-Dir Helper & Gate Wrapper Fixture Test

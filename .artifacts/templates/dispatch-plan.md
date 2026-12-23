@@ -79,10 +79,13 @@ never on the landed branch — the doctor treats any worktree whose
 worktrees with `git worktree add -b <branch>
 ../taskboard-WT-<branch>` (never `git worktree add <path> main`).
 Disk hygiene (AGENTS §8 worktree lifecycle): any
-agent creating or recreating a worktree runs
-`scripts/worktree-doctor.sh` from the main checkout first — nonzero
-exit (free disk below the floor) stops the chunk; stage 3 removes
-the worktree as its final handoff task.
+agent creating or recreating a worktree first runs a **current** copy
+of `scripts/worktree-doctor.sh` (a worktree at the fetched
+`origin/main`, or `git show origin/main:scripts/worktree-doctor.sh`
+written to a temp path) with `WORKTREE_DOCTOR_ROOT` anchored at the
+main checkout — the main checkout's on-disk copy may be stale (#2286);
+a nonzero exit (free disk below the floor) stops the chunk; stage 3
+removes the worktree as its final handoff task.
 
 **Shared execution model** (binding for every chunk):
 

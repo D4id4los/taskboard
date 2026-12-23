@@ -38,6 +38,17 @@ stale_tip="$(git rev-parse HEAD)"
 # Fake fetched tip: origin/main strictly ahead of the local main ref —
 # the stale-local-main shape a mid-round of landed PRs produces.
 echo two > f && git add f && git commit -q -m two
+# T0 (#2286): the fetched tip carries a byte-identical copy of the
+# running doctor — the stale-copy guard's "current copy" default. The
+# fixture's fetched tip used to carry no doctor file at all, so an
+# always-on fail-closed guard would trip in every run and flip the
+# REMOVE/EVICT cases (2, 8–10, 14) to KEEP; carrying identical bytes
+# pins the guard's pass path instead (cases 15–16 drive the trip
+# through the dedicated mini repo below).
+mkdir -p scripts
+cp "$doctor" scripts/worktree-doctor.sh
+git add scripts/worktree-doctor.sh
+git commit -q -m "carry the running doctor verbatim"
 fetched_tip="$(git rev-parse HEAD)"
 git update-ref refs/remotes/origin/main "$fetched_tip"
 git update-ref refs/heads/main "$stale_tip"
@@ -428,3 +439,113 @@ grep -q '^REMOVE' <<<"$reg_row" || {
 }
 [ ! -d "$wt_reg" ] || { echo "FAIL 14: aged-registration worktree directory survived" >&2; exit 1; }
 echo "worktree-doctor fixture: 14/14 ok (aged registration + aged branch -> REMOVE)"
+
+# ---------------------------------------------------------------------------
+# 15–16. #2286 stale-copy guard: a running doctor copy that differs from
+#        origin/main's (case 15: a modified blob) or whose origin/main
+#        blob cannot be read at all (case 16: the file is absent from
+#        the fetched tip — the renamed/absent failure mode) must fail
+#        closed — the sweep is report-only, the lane is KEPT with the
+#        stale-copy marker, and one WARN names the running copy. A
+#        second mini repo (the $trepo precedent) controls the
+#        fetched-tip blob independently of the main fixture repo, whose
+#        fetched tip pins the byte-identical pass path (T0 above). The
+#        lanes are the case-13 recipe: commit-less, clean, off the aged
+#        seed, registration aged past the grace window — so only the
+#        stale-copy signal can keep them. Both cases record failures
+#        and exit once at the end, so a RED run shows both.
+# ---------------------------------------------------------------------------
+mrepo="$scratch/stale-repo"
+git -C "$scratch" init --quiet --initial-branch=main stale-repo
+git -C "$mrepo" config user.email test@example.invalid
+git -C "$mrepo" config user.name test
+# The case-13 seed trick: an author date 2 hours ago ages the lane
+# branches' reflog birth deterministically (no sleeps).
+GIT_AUTHOR_DATE="@$(( $(date +%s) - 7200 ))" git -C "$mrepo" commit -q --allow-empty -m seed
+mseed_sha="$(git -C "$mrepo" rev-parse HEAD)"
+
+# The doctor canonicalises its own path (pwd -P, #1425); the fixture's
+# $root is a plain `pwd`, so the WARN assertion must compare the same
+# canonical spelling.
+doctor_self_ref="$(cd "$(dirname "$doctor")" && pwd -P)/$(basename "$doctor")"
+
+register_aged_lane() { # register_aged_lane <branch> <dir>  (the case-13 recipe)
+  git -C "$mrepo" worktree add -q -b "$1" "$2" "$mseed_sha" 2>/dev/null
+  local admin
+  # Anchor on the gitdir record's content ("$2/.git"): the two lanes'
+  # paths here are substrings of one another, so matching the bare path
+  # could pick the sibling's admin file.
+  admin="$(grep -rlF "$2/.git" "$mrepo/.git/worktrees" 2>/dev/null \
+    | grep '/gitdir$' | head -n 1 || true)"
+  [ -n "$admin" ] || { echo "FAIL 15/16 setup: no admin gitdir record for $2" >&2; exit 1; }
+  touch -d '3 hours ago' "$admin"
+}
+
+run_stale_doctor() { # run_stale_doctor <out_file>  (mini repo; graces aged out)
+  (cd "$root" && WORKTREE_DOCTOR_ROOT="$mrepo" \
+     WORKTREE_DOCTOR_MIN_FREE_G=0 WORKTREE_DOCTOR_MIN_AVAIL_MIB=0 \
+     WORKTREE_DOCTOR_TARGET_ROOT="$scratch/targets-empty" \
+     WORKTREE_DOCTOR_TARGET_MIN_FREE_G=0 \
+     WORKTREE_DOCTOR_GRACE_HOURS=0 \
+     bash "$doctor") >"$1" 2>&1
+}
+
+stale_fails=0
+stale_fail() { # record a failure; both cases report before the exit
+  echo "$1" >&2
+  stale_fails=$(( stale_fails + 1 ))
+}
+
+# 15. Running copy differs from origin/main's → report-only KEEP.
+mkdir -p "$mrepo/scripts"
+cp "$doctor" "$mrepo/scripts/worktree-doctor.sh"
+printf '# stale-copy case 15: this line differs from the running copy\n' \
+  >> "$mrepo/scripts/worktree-doctor.sh"
+git -C "$mrepo" add scripts/worktree-doctor.sh
+git -C "$mrepo" commit -q -m "carry a modified doctor"
+git -C "$mrepo" update-ref refs/remotes/origin/main "$(git -C "$mrepo" rev-parse HEAD)"
+
+wt_stale="$scratch/stale-repo-WT-stale-lane"
+register_aged_lane stale-lane "$wt_stale"
+
+out15="$scratch/t15.out"
+run_stale_doctor "$out15" \
+  || stale_fail "FAIL 15: doctor exited nonzero on the stale-copy path (report-only must not fail the doctor)"
+stale_row="$(grep -F "$wt_stale" "$out15" || true)"
+if [ -z "$stale_row" ]; then
+  stale_fail "FAIL 15: no decision row for the stale-copy lane"
+elif ! grep -q '^KEEP' <<<"$stale_row"; then
+  stale_fail "FAIL 15: stale-copy lane was not kept (row: $stale_row)"
+elif ! grep -qF '(stale doctor copy' <<<"$stale_row"; then
+  stale_fail "FAIL 15: lane kept, but not by the stale-copy signal (row: $stale_row)"
+fi
+[ -d "$wt_stale" ] || stale_fail "FAIL 15: stale-copy lane directory was removed"
+grep -qF "$doctor_self_ref" < <(grep '^WARN' "$out15") \
+  || stale_fail "FAIL 15: no stale-copy WARN naming the running copy"
+
+# 16. The origin/main blob is unreadable (renamed/absent) → the same
+#     report-only KEEP.
+git -C "$mrepo" rm -q scripts/worktree-doctor.sh
+git -C "$mrepo" commit -q -m "drop the doctor from the fetched tip"
+git -C "$mrepo" update-ref refs/remotes/origin/main "$(git -C "$mrepo" rev-parse HEAD)"
+
+wt_stale16="$scratch/stale-repo-WT-stale-lane-absent"
+register_aged_lane stale-lane-absent "$wt_stale16"
+
+out16="$scratch/t16.out"
+run_stale_doctor "$out16" \
+  || stale_fail "FAIL 16: doctor exited nonzero on the unreadable-blob path (report-only must not fail the doctor)"
+stale_row16="$(grep -F "$wt_stale16" "$out16" || true)"
+if [ -z "$stale_row16" ]; then
+  stale_fail "FAIL 16: no decision row for the unreadable-blob lane"
+elif ! grep -q '^KEEP' <<<"$stale_row16"; then
+  stale_fail "FAIL 16: unreadable-blob lane was not kept (row: $stale_row16)"
+elif ! grep -qF '(stale doctor copy' <<<"$stale_row16"; then
+  stale_fail "FAIL 16: lane kept, but not by the stale-copy signal (row: $stale_row16)"
+fi
+[ -d "$wt_stale16" ] || stale_fail "FAIL 16: unreadable-blob lane directory was removed"
+grep -qF "$doctor_self_ref" < <(grep '^WARN' "$out16") \
+  || stale_fail "FAIL 16: no stale-copy WARN naming the running copy"
+
+[ "$stale_fails" -eq 0 ] || exit 1
+echo "worktree-doctor fixture: 16/16 ok (stale copy + unreadable blob -> report-only KEEP with marker + WARN)"
