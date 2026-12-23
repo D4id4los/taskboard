@@ -271,7 +271,10 @@ fn every_atlas_surface_cell_commits_a_reachable_sidecar_pair() {
 /// arithmetic, re-proven per cell from the same constants. Everything
 /// else under the shared law: PNG present, sidecar parses, name, axes,
 /// the design-logical window computed here, byte-identity, hook
-/// agreement.
+/// agreement. The Decision 26.5 task-rule cell (#1893's one-cell job,
+/// `alarm-window-task-rule-1.0-351`) is pair-checked under the same
+/// law, its 351×100 stem recording `reachable = false` honestly per
+/// the chunk-11 plan D5.
 #[test]
 fn every_atlas_remount_cell_commits_a_sidecar_pair() {
     every_cell_pair_table_commits_under(
@@ -307,6 +310,10 @@ fn every_atlas_remount_cell_commits_a_sidecar_pair() {
             (
                 "capture_alarm_window_cells",
                 crate::legacy_remount::ALARM_WINDOW_CELLS,
+            ),
+            (
+                "capture_alarm_window_task_rule_cells",
+                crate::legacy_remount::ALARM_TASK_RULE_CELLS,
             ),
         ],
         ReachableLaw::AsComputed,
