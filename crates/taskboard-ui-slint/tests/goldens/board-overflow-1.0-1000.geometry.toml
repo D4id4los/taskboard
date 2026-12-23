@@ -1,0 +1,1038 @@
+# harness-generated; do not edit (the regen pass owns this file)
+name = "board-overflow-1.0-1000"
+axes = { scale = 1.0, width = 1000, height = 900 }
+window = { logical-width = 1000.0, logical-height = 900.0 }
+reachable = true
+capture = "2026-12-23"
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "Badge"
+rect = { x = 103.000, y = 120.000, w = 13.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "RoleText"
+rect = { x = 107.000, y = 120.000, w = 5.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "Badge"
+rect = { x = 235.000, y = 120.000, w = 13.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "RoleText"
+rect = { x = 239.000, y = 120.000, w = 5.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "Badge"
+rect = { x = 367.000, y = 120.000, w = 13.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "RoleText"
+rect = { x = 371.000, y = 120.000, w = 5.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "Badge"
+rect = { x = 499.000, y = 120.000, w = 13.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "RoleText"
+rect = { x = 503.000, y = 120.000, w = 5.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "Badge"
+rect = { x = 631.000, y = 120.000, w = 13.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "RoleText"
+rect = { x = 635.000, y = 120.000, w = 5.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "Badge"
+rect = { x = 763.000, y = 120.000, w = 13.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "RoleText"
+rect = { x = 767.000, y = 120.000, w = 5.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "Badge"
+rect = { x = 895.000, y = 120.000, w = 13.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "1"
+role = "Text"
+type = "RoleText"
+rect = { x = 899.000, y = 120.000, w = 5.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Board"
+role = "Region"
+type = "BoardView"
+rect = { x = 0.000, y = 64.000, w = 1000.000, h = 813.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Idle"
+role = "Text"
+type = "RoleText"
+rect = { x = 39.000, y = 881.000, w = 21.000, h = 15.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "a"
+role = "Text"
+type = "RoleText"
+rect = { x = 28.000, y = 120.000, w = 75.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "b"
+role = "Text"
+type = "RoleText"
+rect = { x = 160.000, y = 120.000, w = 75.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "board"
+role = "Text"
+type = "RoleText"
+rect = { x = 20.000, y = 64.000, w = 132.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "c"
+role = "Text"
+type = "RoleText"
+rect = { x = 292.000, y = 120.000, w = 75.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "d"
+role = "Text"
+type = "RoleText"
+rect = { x = 424.000, y = 120.000, w = 75.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "e"
+role = "Text"
+type = "RoleText"
+rect = { x = 556.000, y = 120.000, w = 75.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "f"
+role = "Text"
+type = "RoleText"
+rect = { x = 688.000, y = 120.000, w = 75.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "g"
+role = "Text"
+type = "RoleText"
+rect = { x = 820.000, y = 120.000, w = 75.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "h"
+role = "Text"
+type = "RoleText"
+rect = { x = 952.000, y = 120.000, w = 75.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch"
+label = ""
+role = "None"
+type = "VerticalLayout"
+rect = { x = 565.000, y = 8.000, w = 12.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::swatch-square"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 565.000, y = 9.000, w = 12.000, h = 12.000 }
+opacity = 1.000
+
+[[element]]
+id = "ActionChip::text-host"
+label = "0"
+role = "Text"
+type = "RoleText"
+rect = { x = 581.000, y = 8.000, w = 355.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::key-root"
+label = ""
+role = "None"
+type = "FocusScope"
+rect = { x = 0.000, y = 0.000, w = 1000.000, h = 900.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::status"
+label = ""
+role = "None"
+type = "StatusBar"
+rect = { x = 0.000, y = 877.000, w = 1000.000, h = 23.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::toolbar"
+label = ""
+role = "None"
+type = "Toolbar"
+rect = { x = 0.000, y = 0.000, w = 1000.000, h = 64.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardBar::baseline"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 0.000, y = 103.000, w = 1000.000, h = 1.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardBar::tab"
+label = "board"
+role = "Tab"
+type = "TabStop"
+rect = { x = 0.000, y = 64.000, w = 160.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::add-task"
+label = ""
+role = "None"
+type = "GhostOpener"
+rect = { x = 20.000, y = 817.000, w = 104.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::add-task"
+label = ""
+role = "None"
+type = "GhostOpener"
+rect = { x = 152.000, y = 817.000, w = 104.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::add-task"
+label = ""
+role = "None"
+type = "GhostOpener"
+rect = { x = 284.000, y = 817.000, w = 104.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::add-task"
+label = ""
+role = "None"
+type = "GhostOpener"
+rect = { x = 416.000, y = 817.000, w = 104.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::add-task"
+label = ""
+role = "None"
+type = "GhostOpener"
+rect = { x = 548.000, y = 817.000, w = 104.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::add-task"
+label = ""
+role = "None"
+type = "GhostOpener"
+rect = { x = 680.000, y = 817.000, w = 104.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::add-task"
+label = ""
+role = "None"
+type = "GhostOpener"
+rect = { x = 812.000, y = 817.000, w = 104.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::add-task"
+label = ""
+role = "None"
+type = "GhostOpener"
+rect = { x = 944.000, y = 817.000, w = 104.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::columns-row"
+label = ""
+role = "None"
+type = "Flickable"
+rect = { x = 12.000, y = 112.000, w = 976.000, h = 765.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::columns-scroll"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 0.000, y = 112.000, w = 1000.000, h = 765.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::columns-scrollbar"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 8.000, y = 865.000, w = 984.000, h = 4.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::dead-zone-click-out-viewport"
+label = ""
+role = "None"
+type = "TouchArea"
+rect = { x = 72.000, y = 112.000, w = 976.000, h = 765.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::divider"
+label = ""
+role = "None"
+type = "TouchArea"
+rect = { x = 127.000, y = 112.000, w = 10.000, h = 753.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::divider"
+label = ""
+role = "None"
+type = "TouchArea"
+rect = { x = 259.000, y = 112.000, w = 10.000, h = 753.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::divider"
+label = ""
+role = "None"
+type = "TouchArea"
+rect = { x = 391.000, y = 112.000, w = 10.000, h = 753.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::divider"
+label = ""
+role = "None"
+type = "TouchArea"
+rect = { x = 523.000, y = 112.000, w = 10.000, h = 753.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::divider"
+label = ""
+role = "None"
+type = "TouchArea"
+rect = { x = 655.000, y = 112.000, w = 10.000, h = 753.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::divider"
+label = ""
+role = "None"
+type = "TouchArea"
+rect = { x = 787.000, y = 112.000, w = 10.000, h = 753.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::divider"
+label = ""
+role = "None"
+type = "TouchArea"
+rect = { x = 919.000, y = 112.000, w = 10.000, h = 753.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drag-zone"
+label = ""
+role = "None"
+type = "DragArea"
+rect = { x = 20.000, y = 164.000, w = 104.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drag-zone"
+label = ""
+role = "None"
+type = "DragArea"
+rect = { x = 152.000, y = 164.000, w = 104.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drag-zone"
+label = ""
+role = "None"
+type = "DragArea"
+rect = { x = 284.000, y = 164.000, w = 104.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drag-zone"
+label = ""
+role = "None"
+type = "DragArea"
+rect = { x = 416.000, y = 164.000, w = 104.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drag-zone"
+label = ""
+role = "None"
+type = "DragArea"
+rect = { x = 548.000, y = 164.000, w = 104.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drag-zone"
+label = ""
+role = "None"
+type = "DragArea"
+rect = { x = 680.000, y = 164.000, w = 104.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drag-zone"
+label = ""
+role = "None"
+type = "DragArea"
+rect = { x = 812.000, y = 164.000, w = 104.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drag-zone"
+label = ""
+role = "None"
+type = "DragArea"
+rect = { x = 944.000, y = 164.000, w = 104.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drop-zone"
+label = ""
+role = "None"
+type = "DropArea"
+rect = { x = 12.000, y = 112.000, w = 120.000, h = 753.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drop-zone"
+label = ""
+role = "None"
+type = "DropArea"
+rect = { x = 144.000, y = 112.000, w = 120.000, h = 753.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drop-zone"
+label = ""
+role = "None"
+type = "DropArea"
+rect = { x = 276.000, y = 112.000, w = 120.000, h = 753.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drop-zone"
+label = ""
+role = "None"
+type = "DropArea"
+rect = { x = 408.000, y = 112.000, w = 120.000, h = 753.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drop-zone"
+label = ""
+role = "None"
+type = "DropArea"
+rect = { x = 540.000, y = 112.000, w = 120.000, h = 753.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drop-zone"
+label = ""
+role = "None"
+type = "DropArea"
+rect = { x = 672.000, y = 112.000, w = 120.000, h = 753.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drop-zone"
+label = ""
+role = "None"
+type = "DropArea"
+rect = { x = 804.000, y = 112.000, w = 120.000, h = 753.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::drop-zone"
+label = ""
+role = "None"
+type = "DropArea"
+rect = { x = 936.000, y = 112.000, w = 120.000, h = 753.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::header"
+label = "a"
+role = "Button"
+type = "Rectangle"
+rect = { x = 20.000, y = 120.000, w = 104.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::header"
+label = "b"
+role = "Button"
+type = "Rectangle"
+rect = { x = 152.000, y = 120.000, w = 104.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::header"
+label = "c"
+role = "Button"
+type = "Rectangle"
+rect = { x = 284.000, y = 120.000, w = 104.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::header"
+label = "d"
+role = "Button"
+type = "Rectangle"
+rect = { x = 416.000, y = 120.000, w = 104.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::header"
+label = "e"
+role = "Button"
+type = "Rectangle"
+rect = { x = 548.000, y = 120.000, w = 104.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::header"
+label = "f"
+role = "Button"
+type = "Rectangle"
+rect = { x = 680.000, y = 120.000, w = 104.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::header"
+label = "g"
+role = "Button"
+type = "Rectangle"
+rect = { x = 812.000, y = 120.000, w = 104.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::header"
+label = "h"
+role = "Button"
+type = "Rectangle"
+rect = { x = 944.000, y = 120.000, w = 104.000, h = 40.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::lv"
+label = ""
+role = "None"
+type = "ListView"
+rect = { x = 20.000, y = 164.000, w = 104.000, h = 649.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::lv"
+label = ""
+role = "None"
+type = "ListView"
+rect = { x = 152.000, y = 164.000, w = 104.000, h = 649.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::lv"
+label = ""
+role = "None"
+type = "ListView"
+rect = { x = 284.000, y = 164.000, w = 104.000, h = 649.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::lv"
+label = ""
+role = "None"
+type = "ListView"
+rect = { x = 416.000, y = 164.000, w = 104.000, h = 649.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::lv"
+label = ""
+role = "None"
+type = "ListView"
+rect = { x = 548.000, y = 164.000, w = 104.000, h = 649.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::lv"
+label = ""
+role = "None"
+type = "ListView"
+rect = { x = 680.000, y = 164.000, w = 104.000, h = 649.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::lv"
+label = ""
+role = "None"
+type = "ListView"
+rect = { x = 812.000, y = 164.000, w = 104.000, h = 649.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::lv"
+label = ""
+role = "None"
+type = "ListView"
+rect = { x = 944.000, y = 164.000, w = 104.000, h = 649.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 36.000, y = 172.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 168.000, y = 172.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 300.000, y = 172.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 432.000, y = 172.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 564.000, y = 172.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 696.000, y = 172.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 828.000, y = 172.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 960.000, y = 172.000, w = 16.000, h = 16.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-inset"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 434.000, y = 10.000, w = 113.000, h = 44.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Board"
+role = "Text"
+type = "RoleText"
+rect = { x = 442.000, y = 18.000, w = 40.000, h = 28.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Today"
+role = "Text"
+type = "RoleText"
+rect = { x = 498.000, y = 18.000, w = 41.000, h = 28.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::deco-row"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 108.000, y = 192.000, w = 84.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::deco-row"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 240.000, y = 192.000, w = 84.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::deco-row"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 372.000, y = 192.000, w = 84.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::deco-row"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 504.000, y = 192.000, w = 84.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::deco-row"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 636.000, y = 192.000, w = 84.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::deco-row"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 768.000, y = 192.000, w = 84.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::deco-row"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 900.000, y = 192.000, w = 84.000, h = 0.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::done-box"
+label = ""
+role = "None"
+type = "CheckBox"
+rect = { x = 28.000, y = 164.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::done-box"
+label = ""
+role = "None"
+type = "CheckBox"
+rect = { x = 160.000, y = 164.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::done-box"
+label = ""
+role = "None"
+type = "CheckBox"
+rect = { x = 292.000, y = 164.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::done-box"
+label = ""
+role = "None"
+type = "CheckBox"
+rect = { x = 424.000, y = 164.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::done-box"
+label = ""
+role = "None"
+type = "CheckBox"
+rect = { x = 556.000, y = 164.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::done-box"
+label = ""
+role = "None"
+type = "CheckBox"
+rect = { x = 688.000, y = 164.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::done-box"
+label = ""
+role = "None"
+type = "CheckBox"
+rect = { x = 820.000, y = 164.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::done-box"
+label = ""
+role = "None"
+type = "CheckBox"
+rect = { x = 952.000, y = 164.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::title-text"
+label = "task-0"
+role = "Text"
+type = "RoleText"
+rect = { x = 108.000, y = 168.000, w = 84.000, h = 20.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::title-text"
+label = "task-0"
+role = "Text"
+type = "RoleText"
+rect = { x = 240.000, y = 168.000, w = 84.000, h = 20.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::title-text"
+label = "task-0"
+role = "Text"
+type = "RoleText"
+rect = { x = 372.000, y = 168.000, w = 84.000, h = 20.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::title-text"
+label = "task-0"
+role = "Text"
+type = "RoleText"
+rect = { x = 504.000, y = 168.000, w = 84.000, h = 20.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::title-text"
+label = "task-0"
+role = "Text"
+type = "RoleText"
+rect = { x = 636.000, y = 168.000, w = 84.000, h = 20.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::title-text"
+label = "task-0"
+role = "Text"
+type = "RoleText"
+rect = { x = 768.000, y = 168.000, w = 84.000, h = 20.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::title-text"
+label = "task-0"
+role = "Text"
+type = "RoleText"
+rect = { x = 900.000, y = 168.000, w = 84.000, h = 20.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::track-control"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 64.000, y = 164.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::track-control"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 196.000, y = 164.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::track-control"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 328.000, y = 164.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::track-control"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 460.000, y = 164.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::track-control"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 592.000, y = 164.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::track-control"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 724.000, y = 164.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::track-control"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 856.000, y = 164.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::track-control"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 988.000, y = 164.000, w = 32.000, h = 32.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::inbox-chip"
+label = ""
+role = "None"
+type = "ActionChip"
+rect = { x = 561.000, y = 8.000, w = 379.000, h = 14.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::menu-button"
+label = ""
+role = "None"
+type = "IconButton"
+rect = { x = 952.000, y = 8.000, w = 32.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::title-text"
+label = "board"
+role = "Text"
+type = "RoleText"
+rect = { x = 16.000, y = 8.000, w = 404.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::view-switcher"
+label = "View"
+role = "RadioGroup"
+type = "SegmentedControl"
+rect = { x = 432.000, y = 8.000, w = 117.000, h = 48.000 }
+opacity = 1.000

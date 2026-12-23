@@ -1,0 +1,6 @@
+# harness-generated; do not edit (the regen pass owns this file)
+name = "icon-probe-0.5-392"
+axes = { scale = 0.5, width = 392, height = 468 }
+window = { logical-width = 784.0, logical-height = 936.0 }
+reachable = true
+capture = "2026-12-23"

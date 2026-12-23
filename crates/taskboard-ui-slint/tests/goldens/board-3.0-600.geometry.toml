@@ -1,0 +1,246 @@
+# harness-generated; do not edit (the regen pass owns this file)
+name = "board-3.0-600"
+axes = { scale = 3.0, width = 600, height = 900 }
+window = { logical-width = 200.0, logical-height = 300.0 }
+reachable = false
+capture = "2026-12-23"
+
+[[element]]
+id = ""
+label = "Board"
+role = "Region"
+type = "BoardView"
+rect = { x = 0.000, y = 192.000, w = 600.000, h = 588.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "Idle"
+role = "Text"
+type = "RoleText"
+rect = { x = 168.000, y = 792.000, w = 62.000, h = 96.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "c"
+role = "List"
+type = "VerticalLayout"
+rect = { x = 36.000, y = 432.000, w = 528.000, h = 348.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "c"
+role = "Text"
+type = "RoleText"
+rect = { x = 60.000, y = 324.000, w = 372.000, h = 96.000 }
+opacity = 1.000
+
+[[element]]
+id = ""
+label = "task-1 · 12m"
+role = "Text"
+type = "RoleText"
+rect = { x = 278.000, y = 792.000, w = 187.000, h = 96.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::key-root"
+label = ""
+role = "None"
+type = "FocusScope"
+rect = { x = 0.000, y = 0.000, w = 600.000, h = 900.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::status"
+label = ""
+role = "None"
+type = "StatusBar"
+rect = { x = 0.000, y = 780.000, w = 600.000, h = 120.000 }
+opacity = 1.000
+
+[[element]]
+id = "AppWindow::toolbar"
+label = ""
+role = "None"
+type = "Toolbar"
+rect = { x = 0.000, y = 0.000, w = 600.000, h = 192.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardBar::bar-dd"
+label = ""
+role = "None"
+type = "Dropdown"
+rect = { x = 48.000, y = 204.000, w = 504.000, h = 96.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardBar::baseline"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 36.000, y = 309.000, w = 528.000, h = 3.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::add-task-compact"
+label = ""
+role = "None"
+type = "GhostOpener"
+rect = { x = 36.000, y = 660.000, w = 528.000, h = 120.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::compact-drag"
+label = ""
+role = "None"
+type = "DragArea"
+rect = { x = 36.000, y = 432.000, w = 528.000, h = 96.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::segment-drop"
+label = ""
+role = "None"
+type = "DropArea"
+rect = { x = 36.000, y = 324.000, w = 420.000, h = 96.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::switcher"
+label = "Stacks"
+role = "TabList"
+type = "HorizontalLayout"
+rect = { x = 36.000, y = 324.000, w = 528.000, h = 96.000 }
+opacity = 1.000
+
+[[element]]
+id = "BoardLayout::task-viewport"
+label = ""
+role = "None"
+type = "ListView"
+rect = { x = 36.000, y = 432.000, w = 528.000, h = 216.000 }
+opacity = 1.000
+
+[[element]]
+id = "CheckBox::box"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 84.000, y = 456.000, w = 48.000, h = 48.000 }
+opacity = 1.000
+
+[[element]]
+id = "Dropdown::field-scope"
+label = "Boards"
+role = "Button"
+type = "FocusScope"
+rect = { x = 48.000, y = 214.500, w = 504.000, h = 75.000 }
+opacity = 1.000
+
+[[element]]
+id = "Dropdown::field-text"
+label = "dev"
+role = "Text"
+type = "RoleText"
+rect = { x = 84.000, y = 214.500, w = 408.000, h = 75.000 }
+opacity = 1.000
+
+[[element]]
+id = "Dropdown::flyout-anchor"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 48.000, y = 204.000, w = 504.000, h = 75.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-inset"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 151.000, y = 30.000, w = 336.000, h = 132.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Board"
+role = "Text"
+type = "RoleText"
+rect = { x = 175.000, y = 54.000, w = 118.000, h = 84.000 }
+opacity = 1.000
+
+[[element]]
+id = "SegmentedControl::seg-label"
+label = "Today"
+role = "Text"
+type = "RoleText"
+rect = { x = 341.000, y = 54.000, w = 122.000, h = 84.000 }
+opacity = 1.000
+
+[[element]]
+id = "StatusBar::stop-touch"
+label = "Stop tracking"
+role = "Button"
+type = "TouchArea"
+rect = { x = 513.000, y = 792.000, w = 96.000, h = 96.000 }
+opacity = 1.000
+
+[[element]]
+id = "StatusBar::tracking-chip-badge"
+label = "task-1 · 12m"
+role = "Text"
+type = "Badge"
+rect = { x = 266.000, y = 792.000, w = 211.000, h = 96.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::done-box"
+label = ""
+role = "None"
+type = "CheckBox"
+rect = { x = 60.000, y = 432.000, w = 96.000, h = 96.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::title-text"
+label = "a very long ascii task title that overflows the card column width"
+role = "Text"
+type = "RoleText"
+rect = { x = 300.000, y = 444.000, w = 252.000, h = 72.000 }
+opacity = 1.000
+
+[[element]]
+id = "TaskCard::track-control"
+label = ""
+role = "None"
+type = "Rectangle"
+rect = { x = 168.000, y = 432.000, w = 96.000, h = 96.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::menu-button"
+label = ""
+role = "None"
+type = "IconButton"
+rect = { x = 529.000, y = 24.000, w = 96.000, h = 144.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::title-text"
+label = "dev"
+role = "Text"
+type = "RoleText"
+rect = { x = 48.000, y = 24.000, w = 61.000, h = 144.000 }
+opacity = 1.000
+
+[[element]]
+id = "Toolbar::view-switcher"
+label = "View"
+role = "RadioGroup"
+type = "SegmentedControl"
+rect = { x = 145.000, y = 24.000, w = 348.000, h = 144.000 }
+opacity = 1.000
