@@ -5,8 +5,9 @@
 //! set — four test roots walked recursively plus three named `src`
 //! files — counts, per file, occurrences of the two sleep-needle
 //! families (the async runtime's timer sleep and the std thread's
-//! blocking sleep) over comment-stripped text, and asserts the
-//! registered row table exactly.
+//! blocking sleep) and of brace-grouped sleep imports (the grouped
+//! family, a tokenising scan) over comment-stripped text, and asserts
+//! the registered row table exactly.
 //!
 //! Two-sided honesty: an unregistered site fails (a file absent from
 //! the rows defaults to required-count 0, so a brand-new test file
@@ -27,6 +28,19 @@
 //! are out of scope — the ban governs tests; the actors' timers and
 //! backoff curves are production behaviour.
 //!
+//! The grouped family (#2261) closes the brace-grouped hole: no
+//! contiguous substring can match a braced import (`use
+//! tokio::time::{sleep};` and every sibling spelling — group attached
+//! at `tokio::`, aliased, nested — evades every bounded needle set),
+//! so the scan tokenises use-items (each standalone `use` keyword up
+//! to its `;`) and counts standalone `sleep` words per item,
+//! excluding items a substring needle already counted. Its documented
+//! leniencies, all in the safe direction (a counted site lands as a
+//! row, never a silent pass; measured zero of all today): a string
+//! literal carrying a full use-item spelling phantom-extracts and
+//! counts; a path segment named `sleep` counts (the scanner does not
+//! resolve paths); a raw identifier `r#use` starts a span.
+//!
 //! The needles are `concat!`-built and the rows key the needle
 //! families by name because this file sits inside its own walked set:
 //! the guard's source must never carry a matchable literal. Its
@@ -46,6 +60,27 @@ const THREAD_SLEEP: &str = concat!("thread", "::sleep");
 
 /// The counted needle families: row key → needle text.
 const NEEDLES: &[(&str, &str)] = &[("tokio", TOKIO_SLEEP), ("thread", THREAD_SLEEP)];
+
+/// The standalone sleep identifier the grouped family counts —
+/// `concat!`-split so this file's own source never carries the ident
+/// (the guard scans a set containing itself).
+const SLEEP_IDENT: &str = concat!("sl", "eep");
+
+/// The grouped family's row key. Plain on purpose: it matches no
+/// needle and starts no use-item span.
+const GROUPED_FAMILY: &str = "grouped";
+
+/// The grouped family's message label for the pinned messages — the
+/// noun phrase the inventory's "… site(s) in …" format completes, so
+/// it must not itself end in "site". `concat!`-split so the source
+/// never carries a standalone `sleep` or a standalone `use` (which
+/// would start a phantom span).
+const GROUPED_LABEL: &str = concat!("braced-import sl", "eep");
+
+/// The use-item keyword, `concat!`-split for the same discipline: a
+/// spelled-out keyword literal would phantom-extract in this file's
+/// own source.
+const USE_KEYWORD: &str = concat!("u", "se");
 
 /// A row: `(scan-key, needle-family key, required count)`. Single-line
 /// tuples on purpose — the Sonar duplication gate normalizes string
@@ -251,6 +286,78 @@ fn literal_len(chars: &[char]) -> Option<usize> {
     }
 }
 
+/// Whether `b` continues an identifier: the ASCII word characters.
+/// UTF-8 continuation bytes are never ASCII, so a byte-level check
+/// cannot split a multi-byte character; a sleep word adjacent to a
+/// non-ASCII letter would count — a leniency in the safe direction
+/// (measured zero today).
+fn is_word_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// The per-item grouped rule: an item whose text contains a substring
+/// needle is excluded — its own family already counted the site, and
+/// counting it again would double-book one import across two rows;
+/// otherwise the item contributes its count of standalone sleep words
+/// (word-boundary both sides: `sleep_until`, `sleepy`, `_sleep` are
+/// not the ident). A path segment named sleep counts too — the scanner
+/// does not resolve paths (a leniency in the safe direction).
+fn grouped_sleep_words(item: &str) -> usize {
+    if NEEDLES.iter().any(|(_, needle)| item.contains(needle)) {
+        return 0;
+    }
+    let ident = SLEEP_IDENT.as_bytes();
+    let bytes = item.as_bytes();
+    let mut count = 0;
+    let mut at = 0;
+    while at + ident.len() <= bytes.len() {
+        if &bytes[at..at + ident.len()] == ident
+            && (at == 0 || !is_word_byte(bytes[at - 1]))
+            && (at + ident.len() == bytes.len() || !is_word_byte(bytes[at + ident.len()]))
+        {
+            count += 1;
+            at += ident.len();
+        } else {
+            at += 1;
+        }
+    }
+    count
+}
+
+/// Extracts every use-item span from `source`: each standalone keyword
+/// occurrence (word-boundary both sides — `reuse`, `per_use`,
+/// `use_cases` never start a span) up to the next `;`. A use-item can
+/// contain no string literal and no `;` (Rust's `UseTree` grammar), so
+/// the span is exact for real items; brace-depth tracking is
+/// unnecessary. Two designed leniencies, both in the safe direction (a
+/// counted site lands as a row, never a silent pass): a string literal
+/// carrying a full use-item spelling phantom-extracts and counts, and
+/// a raw identifier `r#use` starts a span.
+fn use_items(source: &str) -> Vec<&str> {
+    let keyword = USE_KEYWORD.as_bytes();
+    let bytes = source.as_bytes();
+    let mut items = Vec::new();
+    let mut at = 0;
+    while at + keyword.len() <= bytes.len() {
+        if &bytes[at..at + keyword.len()] == keyword
+            && (at == 0 || !is_word_byte(bytes[at - 1]))
+            && (at + keyword.len() == bytes.len() || !is_word_byte(bytes[at + keyword.len()]))
+        {
+            match bytes[at..].iter().position(|&b| b == b';') {
+                Some(offset) => {
+                    let end = at + offset + 1;
+                    items.push(&source[at..end]);
+                    at = end;
+                }
+                None => break,
+            }
+        } else {
+            at += 1;
+        }
+    }
+    items
+}
+
 /// The live `(scan-key, needle-family key) → site count` map; a file
 /// with zero occurrences is absent.
 fn live_counts() -> BTreeMap<(String, &'static str), usize> {
@@ -265,6 +372,10 @@ fn live_counts() -> BTreeMap<(String, &'static str), usize> {
             if count > 0 {
                 counts.insert((key.clone(), *family), count);
             }
+        }
+        let grouped: usize = use_items(&text).into_iter().map(grouped_sleep_words).sum();
+        if grouped > 0 {
+            counts.insert((key.clone(), GROUPED_FAMILY), grouped);
         }
     }
     counts
@@ -287,7 +398,12 @@ fn scan_key(path: &Path, root: &Path) -> String {
 }
 
 /// The full needle text behind a row key, for the pinned messages.
+/// The grouped family's key returns its label — a grouped site is
+/// found by tokenising, not by matching a needle.
 fn needle_text(key: &str) -> &'static str {
+    if key == GROUPED_FAMILY {
+        return GROUPED_LABEL;
+    }
     NEEDLES
         .iter()
         .find(|(row_key, _)| *row_key == key)
@@ -345,5 +461,116 @@ fn the_sleep_source_inventory_is_total_and_stale_free() {
         "the sleep-source inventory disagrees with the tree — {} violation(s):\n{}",
         violations.len(),
         violations.join("\n"),
+    );
+}
+
+/// The spelling matrix (#2261): every brace-grouped sleep import
+/// spelling — sole position, non-first position, group attached at
+/// `tokio::`, aliased, nested — carries no contiguous needle text and
+/// must count under the grouped family. The double alias pins
+/// word-level counting: two standalone sleep words in one item count
+/// 2. The per-item fixtures carry item text only — no keyword — so
+/// they need no keyword splitting.
+#[test]
+fn grouped_sleep_words_counts_every_brace_grouped_sleep_import() {
+    let cases: &[(&str, usize)] = &[
+        ("tokio::time::{sleep}", 1),
+        ("tokio::{time::sleep}", 1),
+        ("tokio::time::{Duration, sleep}", 1),
+        ("tokio::{x, time::sleep}", 1),
+        ("tokio::time::{sleep as s}", 1),
+        ("std::thread::{sleep}", 1),
+        ("tokio::{time::{sleep}}", 1),
+        ("tokio::time::{sleep as a, sleep as b}", 2),
+    ];
+    for (item, expected) in cases {
+        assert_eq!(grouped_sleep_words(item), *expected, "item: {item}");
+    }
+}
+
+/// A plain full-path import is excluded from the grouped family: its
+/// substring needle already counted the site under its own family,
+/// and counting it again would double-book one import across two
+/// rows. The fixtures reuse the needle consts — their values are the
+/// plain spellings, and plain literals would match the needles in
+/// this file's own source.
+#[test]
+fn grouped_sleep_words_ignores_plain_imports_counted_by_the_substring_needles() {
+    assert_eq!(grouped_sleep_words(TOKIO_SLEEP), 0);
+    assert_eq!(grouped_sleep_words(THREAD_SLEEP), 0);
+}
+
+/// No false positives (premise P7): the scanned set's legitimate time
+/// imports (`std::time::{Duration, Instant}` shapes) carry no
+/// standalone sleep ident, and a sleep-prefixed ident is not the
+/// ident.
+#[test]
+fn grouped_sleep_words_ignores_non_sleep_paths_and_non_sleep_idents() {
+    let cases: &[&str] = &[
+        "tokio::time::Instant",
+        "std::time::{Duration, Instant}",
+        "tokio::time::{sleep_until}",
+        "tokio::time::{sleepy_module}",
+        "tokio::time::interval",
+    ];
+    for item in cases {
+        assert_eq!(grouped_sleep_words(item), 0, "item: {item}");
+    }
+}
+
+/// Extraction over full-file fixtures: single and multi-line items,
+/// `pub use`, an item inside a fn body (the three named `src` files'
+/// cfg(test) modules must count — the raw-counting posture), the
+/// keyword's word boundary, and the phantom-string leniency (a string
+/// carrying a full grouped spelling extracts and counts 1 — designed
+/// semantics). Every fixture and expected span carrying a full
+/// use-item spelling is `concat!`-built with the keyword split across
+/// pieces: the runtime value is the real shape, the source never
+/// carries a standalone keyword, so this file can never
+/// phantom-extract itself.
+#[test]
+fn use_items_extracts_each_use_keyword_to_its_terminator() {
+    // A single-line item: the span runs keyword → terminator.
+    let single = concat!("u", "se tokio::time::{sleep};");
+    let single_expected = concat!("u", "se tokio::time::{sleep};");
+    assert_eq!(use_items(single), vec![single_expected]);
+
+    // A multi-line item: the span crosses the newlines to its `;`.
+    let multi = concat!("u", "se tokio::{\n    time::sleep,\n};");
+    let multi_expected = concat!("u", "se tokio::{\n    time::sleep,\n};");
+    assert_eq!(use_items(multi), vec![multi_expected]);
+
+    // `pub use` starts a span; an item inside a fn body too.
+    let decorated = concat!(
+        "pub u",
+        "se tokio::time::{sleep};\n",
+        "fn f() {\n    u",
+        "se std::thread::{sleep};\n",
+        "}\n",
+    );
+    assert_eq!(use_items(decorated).len(), 2);
+
+    // The keyword's word boundary: `reuse`, `per_use` and `use_cases`
+    // never start a span.
+    let boundary = concat!(
+        "fn reuse() {}\n",
+        "let per_use = 1;\n",
+        "let use_cases = 2;\n",
+        "u",
+        "se tokio::time::Instant;",
+    );
+    assert_eq!(use_items(boundary).len(), 1);
+
+    // The phantom-string leniency: a string carrying a full grouped
+    // spelling extracts and counts 1.
+    let phantom = concat!("const S: &str = \"u", "se tokio::time::{sleep}\";");
+    let phantom_items = use_items(phantom);
+    assert_eq!(phantom_items.len(), 1);
+    assert_eq!(
+        phantom_items
+            .iter()
+            .map(|item| grouped_sleep_words(item))
+            .sum::<usize>(),
+        1,
     );
 }
