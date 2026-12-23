@@ -42,7 +42,22 @@
 #   9  preflight_never_mints *                 filesystem contract
 #  10  bash_n_parses                           precondition, fail fast
 #  11  status_contract_unchanged *             the documented
-#      "lock is FREE/HELD" machine line (memory-gate.sh --status)
+#      "lock is FREE/HELD" machine line + the empty-case queue summary
+#      "queue: 0 waiting, 0 stale" (#2257; ticket dir absent → the
+#      report reads 0/0, never creates)
+#  12  status_reports_queue *                 the #2257 read-only queue
+#      view: TEST-created dir, two honestly-live tickets (the test
+#      shell's own pid) + one dead-pid ticket → summary "queue:
+#      2 waiting, 1 stale", entries in arrival order each carrying the
+#      planted pid, the stale ticket counted but never named, and all
+#      three planted files still on disk after --status (the no-GC
+#      discriminator)
+#  13  status_survives_ticket_missing_minted   D3's "best effort,
+#      never fatal": a ticket the gate's own classifier calls LIVE
+#      (pid+startticks+boot of the test shell) but that lacks a
+#      `minted=` field must not kill the status query — exit 0, the
+#      summary still reads 1 waiting / 0 stale, the entry renders the
+#      absent field verbatim as empty
 #
 # Bite-proof (measured 2026-12-22, 18+3 rounds against the pre-#2210
 # gate): reverting the chunk commit does NOT redden row 1 — under this
@@ -569,6 +584,85 @@ if [[ "$(<"$scratch/out/statusc.status")" -ne 0 ]]; then
 fi
 grep -q 'lock is FREE' "$scratch/out/statusc.out" \
   || fail "$name: no 'lock is FREE' contract line in --status output"
+grep -q 'queue: 0 waiting, 0 stale' "$scratch/out/statusc.out" \
+  || fail "$name: no 'queue: 0 waiting, 0 stale' empty-case summary in --status output"
 echo "ok 11 - $name"
 
-echo "memory-gate fixture: 11/11 ok"
+# ---------------------------------------------------------------------------
+# 12. * The #2257 waiting-queue report is a read-only view: the TEST
+#     creates the ticket dir and plants (a) two honestly-live tickets
+#     carrying the test shell's own pid (alive for the whole run; the
+#     gate's own classifier needs no sleeps and no wall-clock assertions
+#     — `minted` is echoed verbatim, never compared) and (b) one
+#     dead-pid ticket (row-2 idiom). --status must: exit 0, keep the
+#     "lock is FREE" contract line, print "queue: 2 waiting, 1 stale",
+#     list t0000000007 then t0000000009 (arrival order = numeric order,
+#     zero-padded) each carrying the planted pid, never name the stale
+#     ticket (count only), and leave all three planted files on disk —
+#     a status path that GCs re-reddens there.
+# ---------------------------------------------------------------------------
+name=status_reports_queue
+repo="$(new_fixture_repo statusq)"
+tickets="$(tickets_of "$repo")"
+plant_ticket "$tickets" t0000000007 $$ "$(startticks_of $$)" "$(current_boot)"
+plant_ticket "$tickets" t0000000008 999999999 1 "$(current_boot)"
+plant_ticket "$tickets" t0000000009 $$ "$(startticks_of $$)" "$(current_boot)"
+run_gate_sync "$repo" statusq --status
+if [[ "$(<"$scratch/out/statusq.status")" -ne 0 ]]; then
+  dump_logs statusq
+  fail "$name: --status exit $(<"$scratch/out/statusq.status"), want 0"
+fi
+grep -q 'lock is FREE' "$scratch/out/statusq.out" \
+  || fail "$name: no 'lock is FREE' contract line in --status output"
+grep -q 'queue: 2 waiting, 1 stale' "$scratch/out/statusq.out" \
+  || { dump_logs statusq; fail "$name: no 'queue: 2 waiting, 1 stale' summary in --status output"; }
+seven_line="$(grep -nF "t0000000007 pid=$$ " "$scratch/out/statusq.out" || true)"
+nine_line="$(grep -nF "t0000000009 pid=$$ " "$scratch/out/statusq.out" || true)"
+[[ -n $seven_line ]] \
+  || { dump_logs statusq; fail "$name: no entry line for t0000000007 carrying the planted pid"; }
+[[ -n $nine_line ]] \
+  || { dump_logs statusq; fail "$name: no entry line for t0000000009 carrying the planted pid"; }
+if (( ${seven_line%%:*} >= ${nine_line%%:*} )); then
+  dump_logs statusq
+  fail "$name: t0000000009 listed before t0000000007, want arrival order (t7 first)"
+fi
+if grep -qF 't0000000008' "$scratch/out/statusq.out"; then
+  dump_logs statusq
+  fail "$name: the stale ticket t0000000008 was named in the report (want count-only)"
+fi
+for planted in t0000000007 t0000000008 t0000000009; do
+  [[ -e "$tickets/$planted" ]] \
+    || fail "$name: planted ticket $planted vanished (the status path GC'd)"
+done
+echo "ok 12 - $name"
+
+# ---------------------------------------------------------------------------
+# 13. * D3's never-fatal contract for the queue view: classification is
+#     ticket_is_live's job and it accepts a pid+startticks+boot ticket
+#     with no `minted=` field (the field set the gate itself mints is
+#     wider than the classifier's minimum). The report echoes ticket
+#     fields verbatim (D3), so the absent field renders as empty — but
+#     a ticket_field pipeline failure (grep no-match under pipefail)
+#     must never turn into a set -e death of the status query. A
+#     report that refuses re-reddens here.
+# ---------------------------------------------------------------------------
+name=status_survives_ticket_missing_minted
+repo="$(new_fixture_repo statusmint)"
+tickets="$(tickets_of "$repo")"
+mkdir -p -- "$tickets"
+printf 'pid=%s startticks=%s boot=%s\n' "$$" "$(startticks_of $$)" "$(current_boot)" \
+  >"$tickets/t0000000011"
+run_gate_sync "$repo" statusmint --status
+if [[ "$(<"$scratch/out/statusmint.status")" -ne 0 ]]; then
+  dump_logs statusmint
+  fail "$name: --status exit $(<"$scratch/out/statusmint.status"), want 0 (a status query never refuses)"
+fi
+grep -q 'lock is FREE' "$scratch/out/statusmint.out" \
+  || fail "$name: no 'lock is FREE' contract line in --status output"
+grep -q 'queue: 1 waiting, 0 stale' "$scratch/out/statusmint.out" \
+  || { dump_logs statusmint; fail "$name: no 'queue: 1 waiting, 0 stale' summary in --status output"; }
+grep -qF "t0000000011 pid=$$ minted=" "$scratch/out/statusmint.out" \
+  || { dump_logs statusmint; fail "$name: no entry line rendering the absent minted field verbatim (empty)"; }
+echo "ok 13 - $name"
+
+echo "memory-gate fixture: 13/13 ok"

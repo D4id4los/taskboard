@@ -510,7 +510,8 @@ It also takes arbitrary commands (`scripts/run-quality-gates.sh cargo
 nextest run --workspace`) for one-off heavy runs, exports the scheme-D
 branch-keyed `CARGO_TARGET_DIR` via `scripts/target-dir-for-branch.sh
 --auto` when unset in an agent worktree (#1654), and `--status` shows
-who holds the lock. A holder that dies (OOM kill included) releases the
+who holds the lock and the waiting queue (report-only). A holder that
+dies (OOM kill included) releases the
 lock automatically — there are no stale locks. CI never needs the
 wrapper (one suite per runner; `CARGO_TARGET_DIR` stays unset there).
 
