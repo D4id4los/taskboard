@@ -360,6 +360,103 @@ fn us1_s7_per_row_arm_disarms_the_bulk_strip() {
     });
 }
 
+/// US-1/S8 (#2256, the settle-continuity face on the labels side):
+/// the settled restore drains the fake's published roster projection
+/// — the engine derives the roster at every publish, so the restored
+/// row leaves the tombstoned list. The rendered face is
+/// filter-defended and already pinned by `us1_s3`; the honest pin here
+/// is the projection.
+#[test]
+fn us1_s8_settled_restore_drains_the_roster_projection() {
+    let (_fx, mut state) = fixture::golden_state();
+    let label = seed_tombstoned_label(&mut state);
+    support::harness::run_journey(state, move |harness| {
+        open_detail_first_card(harness);
+        let window = harness.handle.window();
+        window.invoke_labels_manage_asked();
+        harness.driver.advance_time(0);
+        assert!(
+            window.get_label_overlay_has_deleted(),
+            "the seeded row renders (the precondition)"
+        );
+        window.invoke_label_restore_requested(0);
+        harness.driver.advance_time(0);
+        window.invoke_label_restore_requested(0);
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[StateCommand::RestoreLabel { id: label }]);
+        harness.engine.settle(&harness.handle);
+        harness.driver.advance_time(0);
+        assert!(
+            harness
+                .engine
+                .snapshot()
+                .roster
+                .tombstoned_labels
+                .is_empty(),
+            "the settled restore drains the roster projection"
+        );
+    });
+}
+
+/// US-1/S9 (#2256, the round-trip face on the labels side): the
+/// settled restore drains the projection (S8), the undo
+/// re-tombstones, and the re-derived roster re-offers the label in
+/// the overlay's section — the undo face folds the labels half (the
+/// engine's derive-at-publish continuity across the cycle).
+#[test]
+fn us1_s9_restored_then_undone_label_reenters_the_overlay_section() {
+    let (_fx, mut state) = fixture::golden_state();
+    let label = seed_tombstoned_label(&mut state);
+    support::harness::run_journey(state, move |harness| {
+        open_detail_first_card(harness);
+        let window = harness.handle.window();
+        window.invoke_labels_manage_asked();
+        harness.driver.advance_time(0);
+        assert!(
+            window.get_label_overlay_has_deleted(),
+            "the seeded row renders (the precondition)"
+        );
+        window.invoke_label_restore_requested(0);
+        harness.driver.advance_time(0);
+        window.invoke_label_restore_requested(0);
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[StateCommand::RestoreLabel { id: label }]);
+        harness.engine.settle(&harness.handle);
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        assert!(
+            !window.get_label_overlay_has_deleted(),
+            "the section drained before the undo (the midpoint)"
+        );
+        assert!(
+            harness
+                .engine
+                .snapshot()
+                .roster
+                .tombstoned_labels
+                .is_empty(),
+            "the roster projection drained before the undo (the midpoint)"
+        );
+        window.invoke_labels_overlay_dismiss_requested();
+        harness.driver.advance_time(0);
+        harness.press(ActionId::AppUndo);
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[StateCommand::Undo]);
+        harness.engine.settle(&harness.handle);
+        harness.driver.advance_time(0);
+        let snapshot = harness.engine.snapshot();
+        assert!(
+            snapshot.labels[&label].deleted,
+            "the undo re-tombstoned the restored label"
+        );
+        let window = harness.handle.window();
+        assert!(
+            window.get_label_overlay_has_deleted(),
+            "the re-tombstoned label re-enters the overlay section"
+        );
+    });
+}
+
 // ---- US-2: restore a deleted habit from the deleted-habits section
 // (#1290's enumeration amendment: the roster enumerates in the
 // labels-overlay section shape; the newest-only context-menu arm
@@ -543,6 +640,88 @@ fn us2_s5_restore_all_cancel_disarms_without_dispatch() {
         assert!(
             !window.get_habits_restore_all_armed(),
             "the cancel disarmed the bulk strip"
+        );
+    });
+}
+
+/// US-2/S6 (#2256, the settle-continuity face): the settled restore
+/// drains the deleted-habits section — the fake's settle folds the
+/// habits half of the roster (the engine's derive-at-publish
+/// continuity), so the restored row leaves the section and the
+/// section unmounts.
+#[test]
+fn us2_s6_settled_restore_drains_the_deleted_section() {
+    let (_fx, mut state) = fixture::golden_state();
+    let (_live, gone) = seed_habits(&mut state);
+    support::harness::run_journey(state, move |harness| {
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        assert_eq!(
+            window.get_habits_deleted_rows().row_count(),
+            1,
+            "the seeded row renders (the precondition)"
+        );
+        window.invoke_habits_habit_restore_requested(0);
+        harness.driver.advance_time(0);
+        window.invoke_habits_habit_restore_requested(0);
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[StateCommand::RestoreHabit { id: gone }]);
+        harness.engine.settle(&harness.handle);
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        assert_eq!(
+            window.get_habits_deleted_rows().row_count(),
+            0,
+            "the settled restore drains the deleted-habits section"
+        );
+        assert!(!window.get_habits_has_deleted(), "the section unmounts");
+    });
+}
+
+/// US-2/S7 (#2256, the round-trip face): the settled restore drains
+/// the section (S6), the undo re-tombstones, and the re-derived
+/// roster re-offers the habit — the undo face folds the habits half
+/// (the engine's derive-at-publish continuity across the cycle).
+#[test]
+fn us2_s7_restored_then_undone_habit_reenters_the_deleted_section() {
+    let (_fx, mut state) = fixture::golden_state();
+    let (_live, gone) = seed_habits(&mut state);
+    support::harness::run_journey(state, move |harness| {
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        window.invoke_habits_habit_restore_requested(0);
+        harness.driver.advance_time(0);
+        window.invoke_habits_habit_restore_requested(0);
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[StateCommand::RestoreHabit { id: gone }]);
+        harness.engine.settle(&harness.handle);
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        assert_eq!(
+            window.get_habits_deleted_rows().row_count(),
+            0,
+            "the section drained before the undo (the midpoint)"
+        );
+        harness.press(ActionId::AppUndo);
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[StateCommand::Undo]);
+        harness.engine.settle(&harness.handle);
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        let snapshot = harness.engine.snapshot();
+        assert!(
+            snapshot
+                .habits
+                .habits
+                .get(&gone)
+                .expect("the habit row")
+                .deleted,
+            "the undo re-tombstoned the restored habit"
+        );
+        assert_eq!(
+            window.get_habits_deleted_rows().row_count(),
+            1,
+            "the re-tombstoned habit re-enters the deleted section"
         );
     });
 }
