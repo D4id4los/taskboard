@@ -1823,9 +1823,51 @@ fn capture_has_no_pointer_only_controls() {
 }
 
 #[test]
-#[ignore = "#668: no modal focus trap — Tab leaves the capture field into the key root and the board"]
 fn capture_walk_stays_inside() {
     run(|| assert_modal_walk_stays_inside(&mut capture_fixture(), "CaptureOverlay"));
+}
+
+/// The capture walk's consumption maps the clamped stops (#2282): one
+/// raw Tab hop from the mount-seated field lands the capture-target
+/// picker's field scope (the second stop, `walk-stops: 2` since #813),
+/// and Shift+Tab walks back to the field — the mapped consumption's
+/// own pin (the full-cycle contract is `capture_walk_stays_inside`).
+/// The identity ids are `ids_of`'s widget-qualified element ids (the
+/// field's inner `TextField::input`, the picker's `Dropdown::field-scope`).
+#[test]
+fn capture_walk_lands_the_target_picker_field() {
+    run(|| {
+        let mut mounted = capture_fixture();
+        let seated = focused(&mounted.handle).expect("the field seats at mount");
+        assert!(
+            ids_of(&seated)
+                .iter()
+                .any(|id| id.contains("TextField::input")),
+            "mount focus parity: the capture field seats at open (holder: {:?})",
+            ids_of(&seated)
+        );
+        mounted.driver.press_stroke(parse("Tab").expect("tab"));
+        mounted.driver.advance_time(0);
+        let hop = focused(&mounted.handle).expect("a tab lands on a stop");
+        assert!(
+            ids_of(&hop).iter().any(|id| id.contains("field-scope")),
+            "the walked Tab lands the capture-target picker's field (the \
+             mapped consumption), got {:?}",
+            ids_of(&hop)
+        );
+        mounted
+            .driver
+            .press_stroke(parse("Shift+Tab").expect("shift-tab"));
+        mounted.driver.advance_time(0);
+        let back = focused(&mounted.handle).expect("a shift-tab lands on a stop");
+        assert!(
+            ids_of(&back)
+                .iter()
+                .any(|id| id.contains("TextField::input")),
+            "Shift+Tab walks back to the capture field, got {:?}",
+            ids_of(&back)
+        );
+    });
 }
 
 #[test]

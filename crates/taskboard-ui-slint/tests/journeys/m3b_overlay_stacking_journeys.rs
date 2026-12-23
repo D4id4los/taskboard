@@ -2122,10 +2122,12 @@ fn us4_s2_bare_space_after_a_raw_tab_over_the_armed_capture_never_completes_the_
 /// walk-seated habit row — however many bare hops, focus stays inside
 /// the dialog's own stops, and the beneath-facing Return never opens
 /// the beneath habit editor: no engine command drains, the view never
-/// flips. The Return reaches the dialog's OWN focused stop (the mask
-/// walk's field landing) — the field's accept grammar takes it, and
-/// the empty draft never reaches the commit (the pause twin's shape:
-/// the editor's own control consumes the beneath-facing stroke).
+/// flips. The mapped walk's fifth hop seats the capture-target
+/// picker's field, so the Return reaches the dialog's OWN picker —
+/// its accept grammar opens the flyout over the armed dialog and the
+/// dialog stays armed (the #2154 rule's own-keys face; the pre-#2282
+/// text pinned the defect-era field landing, where the field's accept
+/// grammar closed the dialog).
 #[test]
 fn us4_s2_bare_return_after_a_raw_tab_over_the_armed_capture_never_opens_the_beneath_editor() {
     let (_fx, mut state) = fixture::journey_state();
@@ -2154,9 +2156,13 @@ fn us4_s2_bare_return_after_a_raw_tab_over_the_armed_capture_never_opens_the_ben
             );
         }
 
-        // The beneath-facing stroke: the mask walk's containment puts
-        // it on the dialog's own field — the beneath editor never
-        // opens (the view never flips) and no command drains.
+        // The beneath-facing stroke: the mapped walk's fifth hop seats
+        // the capture-target picker's field, so the Return reaches the
+        // DIALOG's OWN picker — its accept grammar opens the flyout
+        // over the armed dialog (the #2154 rule: only the popover's
+        // own keys work; the nested-child face us3_s1 pins) — and the
+        // beneath editor never opens (the view never flips), no
+        // command drains.
         harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Return").expect("Return parses"));
         harness.driver.advance_time(0);
         harness.assert_commands(&[]);
@@ -2166,11 +2172,21 @@ fn us4_s2_bare_return_after_a_raw_tab_over_the_armed_capture_never_opens_the_ben
             "the bare Return never opens the walk-seated habit's \
              editor beneath the open capture dialog"
         );
+        let facts = harness
+            .handle
+            .window()
+            .global::<taskboard_ui_slint::DropdownFacts>();
         assert!(
-            !harness.handle.window().get_capture_open(),
-            "the dialog's own accept took the Return (the empty draft \
-             never reaches the commit) — the walk stayed inside; the \
-             beneath editor never opened"
+            facts.get_open()
+                && facts.get_consumer() == taskboard_ui_slint::DropdownConsumer::CaptureTarget,
+            "the dialog's own picker took the Return (the capture-target \
+             flyout is open over the armed dialog) — the walk stayed \
+             inside; the beneath editor never opened"
+        );
+        assert!(
+            harness.handle.window().get_capture_open(),
+            "the dialog stays armed under its own picker's flyout (the \
+             setter twin's shape) — the beneath editor never opened"
         );
     });
 }

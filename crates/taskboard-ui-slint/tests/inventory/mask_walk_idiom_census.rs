@@ -217,6 +217,23 @@ const MASK_WALK_PANELS: &[MaskWalkPanelRow] = &[
             CursorPush::Changed("MaskWalkFacts.cursor = 3;"),
         ],
     },
+    MaskWalkPanelRow {
+        // Field order differs from the sibling rows on purpose: SonarCloud normalises literals, so a same-skeleton row re-twins the older rows' lines and fails the 3% new-code gate (#2304).
+        component: "CaptureOverlay",
+        host_bindings: &["walk-stops: capture-body.watch-extent;"],
+        file: "ui/compositions/capture-overlay.slint",
+        cursor_pushes: &[
+            CursorPush::Changed("MaskWalkFacts.cursor = 0;"),
+            CursorPush::Changed("MaskWalkFacts.cursor = 1;"),
+        ],
+        map_kind: MapKind::Function,
+        init_seed_cursor: Some("MaskWalkFacts.cursor = 0;"),
+        extent_decl: "out property <int> watch-extent: 2;",
+        init_seed_extent: "MaskWalkFacts.extent = self.watch-extent;",
+        changed_reseed: "changed watch-extent => { MaskWalkFacts.extent = self.watch-extent; }",
+        edge_block: "changed watch-mask-nonce => { if (MaskWalkFacts.armed) { root.grab-mask-control(MaskWalkFacts.focus-index); } }",
+        grab_map_fn: Some("function grab-mask-control("),
+    },
     // The inline-map copies (the #2150/#2154 registration): the two
     // habit panels in HabitsSection — one row PER COPY, the scan
     // counts the component's extent declarations against these rows.

@@ -2399,7 +2399,9 @@ export component AppWindow inherits Window {
                 title: "Capture";
                 kind: DialogKind.edit;
                 body-preferred-width: Theme.dialog-max-width;
-                walk-stops: 2;
+                // The panel owns the extent law (#854, #2282): `walk-stops`
+                // binds the panel's own `watch-extent` (field + picker).
+                walk-stops: capture-body.watch-extent;
                 viewport-floor: status.y;
                 dismissed => {
                     if (capture-unit.target-open) {
@@ -2428,7 +2430,7 @@ export component AppWindow inherits Window {
                 child-dismissed => {
                     DropdownFacts.open = false;
                 }
-                CaptureOverlay {
+                capture-body := CaptureOverlay {
                     initial-text: root.capture-initial-text;
                     target-rows: root.capture-target-rows;
                     target-index: root.capture-target-index;

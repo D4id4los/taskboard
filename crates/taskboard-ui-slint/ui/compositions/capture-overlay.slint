@@ -3,7 +3,10 @@
 // one text field, an inline target-board picker (defaulting to Inbox
 // with zero extra keystrokes), and a dynamic hint line. Return commits
 // via `accepted`; Escape rides the action layer (ModeNormal). Typing is
-// `ViInsert`, exactly the create row's discipline.
+// `ViInsert`, exactly the create row's discipline. The composition now
+// carries the panel-owned walk idiom's consumption half (the
+// degenerate single-stop clamp retired — #2282; the census row
+// registers the copy).
 
 import { Theme, Typography, RoleText } from "../theme.slint";
 import { TextField } from "../widgets/text-field.slint";
@@ -29,12 +32,48 @@ export component CaptureOverlay inherits Rectangle {
     // The panel anatomy (background, scrim, border radius) is the
     // ModalDialogHost's since round-9 W1 — the composition renders
     // only its body (the field, target picker, and the hint line).
-    // The walk clamp's consumption half (the extent/cursor seeding
-    // moved to the host): the field grab stays this panel's own.
+    // The walk's extent and consumption are this panel's own (the
+    // panel-owned walk idiom): the host's `walk-stops` binds this
+    // extent, and the armed nonce edge dispatches the clamped stop
+    // through the grab map — never a blanket panel-scope re-grab (the
+    // degenerate single-stop clamp pinned every walked Tab onto the
+    // field and left the picker unreachable, #2282).
+    out property <int> watch-extent: 2;
+    init => {
+        MaskWalkFacts.extent = self.watch-extent;
+        MaskWalkFacts.cursor = 0;
+    }
+    changed watch-extent => {
+        MaskWalkFacts.extent = self.watch-extent;
+    }
     property <int> watch-mask-nonce: MaskWalkFacts.nonce;
     changed watch-mask-nonce => {
         if (MaskWalkFacts.armed) {
+            root.grab-mask-control(MaskWalkFacts.focus-index);
+        }
+    }
+    function grab-mask-control(index: int) {
+        if (index == 0) {
             capture-field.grab-focus();
+        } else if (index == 1) {
+            target-picker.grab-field();
+        }
+    }
+
+    // The cursor pushes (the idiom's law 3): every stop publishes the
+    // cursor its own focus gain means, so the walk arithmetic reads
+    // the control currently holding focus whatever moved it (a walk
+    // grab, a pointer, the mount grab).
+    property <bool> watch-field-focused: capture-field.field-focused;
+    changed watch-field-focused => {
+        if (root.watch-field-focused) {
+            MaskWalkFacts.cursor = 0;
+        }
+    }
+    property <bool> watch-picker-focused: target-picker.field-focused;
+    changed watch-picker-focused => {
+        if (root.watch-picker-focused) {
+            MaskWalkFacts.cursor = 1;
         }
     }
 
@@ -60,7 +99,7 @@ export component CaptureOverlay inherits Rectangle {
                 vertical-alignment: center;
             }
 
-            Dropdown {
+            target-picker := Dropdown {
                 horizontal-stretch: 1;
                 rows: root.target-rows;
                 selected-index: root.target-index;
