@@ -1103,10 +1103,16 @@ PANEL_MIN_BBOX_FILL = 0.5
 
 # A dropped component re-thresholds against its interior fill only when the
 # fill is genuinely SOLID: the modal colour of the component's own masked
-# pixels must cover at least this fraction (the same >50% law
-# _peel_container_fill uses). A mixed component (e.g. a wide text band) has
-# no single interior background to extract.
-PANEL_SOLID_FRACTION = 0.5
+# pixels must cover at least this fraction. #2208 lowered 0.5 → 0.45 on a
+# measured corpus basis (2026-12-23, 117-golden corpus): among bboxfill-
+# passing panel-scale frames, admitted solids measure 0.559-1.00 and the
+# ONLY frame below 0.5 is habit-history's calendar dialog (976x311, solid
+# 0.490 — the panel fill 49% + the day-cell chip fills 51%), whose mixed
+# contents are precisely a container whose fill carries labelled chips. The
+# only frame below 0.45 (the scrimmed main-view union 1000x737, solid
+# 0.428) fails PANEL_MIN_BBOX_FILL (0.276) independently and stays out.
+# Calibration note, never widened per finding.
+PANEL_SOLID_FRACTION = 0.45
 
 
 def panel_glyphs(
@@ -1134,7 +1140,19 @@ def panel_glyphs(
     discovery blindness). Glyph boxes already discovered at the top level
     (text on sub-floor inner surfaces is visible to both passes) or
     duplicated within the pass are dropped — re-adding them would inflate
-    existing lines' member counts and flip Q1's multi-component gate."""
+    existing lines' member counts and flip Q1's multi-component gate.
+
+    Chip-scale second pass (#2208): inside every re-thresholded frame,
+    components the frame's local mask yields that classify_glyphs drops
+    for size while sitting BELOW the panel floor (PANEL_MIN_SIDE_LOGICAL)
+    — chip-scale solids whose fill carries a label — re-threshold ONCE
+    against their own dominant fill, restricted to their OWN masked
+    pixels (a full-bbox re-threshold would invert the fill wherever the
+    bbox contains parent-background gaps — a measured junk-T1
+    false-positive class on a constructed sparse row) — and publish only
+    when they discovered candidates. Chip frames never recurse into panel
+    frames (a chip is below the panel floor, so nothing inside it can be
+    panel-scale)."""
     gbg_t = tuple(int(v) for v in corner_background(rgb))
     dark_scrim_canvas, light_scrim_canvas = canvas_scrim_flags(gbg_t)
     if not (dark_scrim_canvas or light_scrim_canvas):
@@ -1157,39 +1175,67 @@ def panel_glyphs(
     seen: set[tuple[int, int, int, int]] = set(classify_glyphs(components, scale))
     published = mask.copy()
     # Each frame slices its own arrays: (mask, rgb, box-in-mask-coords,
-    # origin-of-mask-in-global, nesting level).
-    stack = [(mask, rgb, box, 0, 0, 0) for box in dropped]
+    # origin-of-mask-in-global, nesting level, is_chip). is_chip frames are
+    # the #2208 chip-scale tier.
+    stack = [(mask, rgb, box, 0, 0, 0, False) for box in dropped]
     while stack:
-        m, im, (x0, y0, x1, y1), ox, oy, lvl = stack.pop()
+        m, im, (x0, y0, x1, y1), ox, oy, lvl, is_chip = stack.pop()
         sub_m = m[y0 : y1 + 1, x0 : x1 + 1]
         sub = im[y0 : y1 + 1, x0 : x1 + 1]
         if sub_m.mean() < PANEL_MIN_BBOX_FILL:
-            continue  # not a panel-scale sheet (nested frames re-check)
+            continue  # not a solid sheet (nested frames re-check)
         px = sub[sub_m]
         if px.size == 0:
             continue
         vals, cnts = np.unique(px, axis=0, return_counts=True)
         top = int(np.argmax(cnts))
         if int(cnts[top]) < PANEL_SOLID_FRACTION * px.shape[0]:
-            continue  # not a solid fill: no local background to extract
+            continue  # no dominant interior fill to extract
         fill = vals[top].astype(np.int16)
-        local = np.abs(sub - fill).max(axis=2) > CONTENT_FLOOR
-        published[y0 + oy : y1 + oy + 1, x0 + ox : x1 + ox + 1] = local
+        if is_chip:
+            # Own pixels only (#2208): the re-threshold judges the
+            # component's own masked pixels against the component's own
+            # fill — never the parent background showing through the bbox
+            # gaps (a full-bbox re-threshold inverts the fill there and
+            # manufactures junk glyph candidates, measured).
+            local = (np.abs(sub - fill).max(axis=2) > CONTENT_FLOOR) & sub_m
+        else:
+            local = np.abs(sub - fill).max(axis=2) > CONTENT_FLOOR
         comps2 = connected_components(local)
+        frame_cands: list[tuple[int, int, int, int]] = []
         for gx0, gy0, gx1, gy1 in classify_glyphs(comps2, scale):
             if is_chip_solid(local, (gx0, gy0, gx1, gy1), scale):
                 continue  # chip-solid exemption (#2281): a swatch fill is not glyph ink
             g = (gx0 + x0 + ox, gy0 + y0 + oy, gx1 + x0 + ox, gy1 + y0 + oy)
             if g not in seen:
                 seen.add(g)
-                out.append(g)
+                frame_cands.append(g)
+        out.extend(frame_cands)
+        if frame_cands or not is_chip:
+            # Publish iff the frame discovered something (#2208): a chip
+            # whose fill IS the content (zero candidates) must not be
+            # erased from the Q1 sampling mask. Panel frames keep the
+            # landed unconditional publication (byte-identical identity).
+            published[y0 + oy : y1 + oy + 1, x0 + ox : x1 + ox + 1] = local
         if lvl + 1 < PANEL_PASS_DEPTH:
             for bx0, by0, bx1, by1 in comps2:
-                if (
-                    (bx1 - bx0 + 1) > GLYPH_MAX_WIDTH_LOGICAL * scale
-                    or (by1 - by0 + 1) > GLYPH_MAX_HEIGHT_LOGICAL * scale
-                ) and panel_scale(bx0, by0, bx1, by1):
-                    stack.append((local, sub, (bx0, by0, bx1, by1), ox + x0, oy + y0, lvl + 1))
+                big = (bx1 - bx0 + 1) > GLYPH_MAX_WIDTH_LOGICAL * scale or (
+                    by1 - by0 + 1
+                ) > GLYPH_MAX_HEIGHT_LOGICAL * scale
+                if not big:
+                    continue
+                if panel_scale(bx0, by0, bx1, by1) and not is_chip:
+                    stack.append(
+                        (local, sub, (bx0, by0, bx1, by1), ox + x0, oy + y0, lvl + 1, False)
+                    )
+                elif local[by0 : by1 + 1, bx0 : bx1 + 1].mean() >= PANEL_MIN_BBOX_FILL:
+                    # The chip tier (#2208): chip-scale solids below the
+                    # panel floor, admitted only when they fill their bbox
+                    # in the parent's local mask (the same gate the panel
+                    # tier applies), re-threshold once as leaf frames.
+                    stack.append(
+                        (local, sub, (bx0, by0, bx1, by1), ox + x0, oy + y0, lvl + 1, True)
+                    )
     return out, published
 
 
@@ -2990,6 +3036,70 @@ def self_test() -> bool:
         len(fs) == 1 and fs[0]["em"] > 20,
     )
     # --- end Modal-panel discovery (#1912) ----------------------------------
+    # --- Chip-scale second pass (#2208) -------------------------------------
+    # The habit-history calendar shape, constructed: a scrimmed canvas whose
+    # dialog is a MIXED container — its modal fill covers only 0.473 of the
+    # dialog's masked pixels (the 5x5 chip grid carries the rest), below the
+    # landed PANEL_SOLID_FRACTION 0.5 and above the calibrated 0.45 — so the
+    # dialog is rejected today and its chip cells (74x40, dropped for size at
+    # every level the landed pass can reach) never emerge; the two-glyph
+    # label on the last chip stays swallowed. Measured provenance: the
+    # corpus's ONLY bboxfill-passing panel-scale frame below 0.5 solid is
+    # habit-history's calendar dialog (976x311, solid 0.490, bboxfill 0.585;
+    # 2026-12-23 census at the stack tip).
+    def calendar_dialog_fixture() -> Image.Image:
+        im = _canvas(560, 280, bg=(19, 21, 28))
+        _rect(im, 10, 10, 549, 269, color=(38, 42, 53))
+        cycle = ((77, 59, 67), (63, 103, 82), (76, 79, 90), (52, 76, 69))
+        for r in range(5):
+            for c in range(5):
+                x0 = 20 + c * 78
+                y0 = 20 + r * 44
+                _rect(im, x0, y0, x0 + 73, y0 + 39, color=cycle[(r * 5 + c) % 4])
+        # The last chip's two-glyph label: 12x14 glyphs with a 4-px gap
+        # (<= LINE_X_GAP_LOGICAL) so the line is multi-component and Q1
+        # judges it; ink (135,135,145) measures 2.9:1 on the chip fill.
+        _rect(im, 348, 210, 359, 223, color=(135, 135, 145))
+        _rect(im, 364, 210, 375, 223, color=(135, 135, 145))
+        return im
+
+    fs = [f for f in findings_of(calendar_dialog_fixture()) if f["invariant"] == "Q1"]
+    check(
+        "Q1 chip-scale label inside a mixed calendar dialog → exactly one fix-now finding",
+        len(fs) == 1
+        and fs[0]["grade"] == "fix-now"
+        and fs[0]["region"] == (346, 208, 32, 18),
+    )
+    # Anti-pin: the measured FP mechanism (#1912's view-switcher chip row)
+    # must stay silent inside an admitted panel. The sparse row is one
+    # chip-scale component (five 12x12 dots bridged by 2-px mid connectors,
+    # bboxfill 0.82 in the panel's local mask) whose own pixels ARE its
+    # fill: the own-pixels re-threshold yields zero candidates, publishes
+    # nothing, and produces no lines; the solid neighbour chip is the
+    # fill-vs-fill sampler bait (a single-component line Q1's gate skips).
+    # Replacing the own-pixels conjunction with a full-bbox re-threshold
+    # flips the dialog-fill gaps into "ink" and manufactures junk glyph
+    # candidates — that revert is this pin's RED state.
+    def sparse_chip_row_fixture() -> Image.Image:
+        im = _canvas(560, 280, bg=(19, 21, 28))
+        _rect(im, 10, 10, 549, 269, color=(38, 42, 53))
+        for k in range(5):
+            x0 = 30 + k * 16
+            _rect(im, x0, 60, x0 + 11, 71, color=(122, 162, 247))
+            if k < 4:  # 2-px connector at mid-height bridges to the next dot
+                _rect(im, x0 + 12, 65, x0 + 15, 66, color=(122, 162, 247))
+        _rect(im, 150, 56, 189, 75, color=(200, 80, 80))
+        return im
+
+    fs = [
+        f
+        for f in findings_of(sparse_chip_row_fixture())
+        if f["invariant"] in ("T1", "Q1")
+    ]
+    check(
+        "Q1 sparse chip row inside a panel (view-switcher shape) → no finding",
+        not fs,
+    )
     # U-2 local-noise floor pin (#1674): 1/255 rounding fringe (19,21,27) on
     # secondary Theme.background (20,22,28) over global_bg Theme.surface
     # (29,32,40) crosses global CONTENT_FLOOR (|27-40|=13) but deviates by 1
