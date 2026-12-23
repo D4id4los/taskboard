@@ -1033,3 +1033,76 @@ fn the_regen_job_contract_refuses_every_spelling_but_the_named_single_job() {
         Err(RegenRefusal::RunningMismatch { .. })
     ));
 }
+
+include!(concat!(env!("OUT_DIR"), "/atlas_winner_fixture.rs"));
+
+/// The id-minting rule's rule-3 winner choice on a mounted fixture
+/// (`docs/testing_strategy.org` §7, "The layout atlas sidecars and the
+/// id-minting rule"): of two coincident named elements the geometry
+/// collapse hands the rect to the FIRST walked element, and the second
+/// rows nowhere. No committed artefact can show this — the rule-3
+/// census above pins survivor uniqueness, and a collapsed loser
+/// leaves no row anywhere — so the pin mounts a compiled probe
+/// (`probes/atlas_winner_fixture.slint`: two named sibling Rectangles
+/// declared first-winner/second-loser at one exact rect) through the
+/// catalogue cell's head shape. The compiled-probe route is forced:
+/// only build.rs's probe codegen emits the element debug info the
+/// qualified-id reads require (the T2 fact above) — the inline
+/// `slint::slint!` route mints no ids and the winner question would
+/// be unanswerable. Walk order for flat siblings is declaration order
+/// (the backend traversal's `BackToFront` pass), so "first walked"
+/// means "first declared" on this fixture. This test is the bite
+/// target: flipping `dedupe_instances` to last-wins re-reddens it
+/// and nothing else in the workspace.
+#[test]
+fn the_geometry_collapse_hands_a_coincident_rect_to_the_first_walked_element() {
+    use slint::ComponentHandle as _;
+
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: crate::HEADLESS_RENDERER,
+        },
+        |_driver: &mut SlintDriver| {
+            let fixture = AtlasWinnerFixture::new().expect("the winner fixture instantiates");
+            fixture.show().expect("show on the testing platform");
+            // The trivial settle, two passes: the resize handler and
+            // the tree instantiation land on their own clock ticks
+            // (the catalogue cell's head shape).
+            support::driver::advance_probe_clock(0);
+            support::driver::advance_probe_clock(0);
+
+            let rows = support::atlas_dump::dump_sorted(&fixture);
+            let fixture_rect = [
+                30.0f32.to_bits(),
+                40.0f32.to_bits(),
+                80.0f32.to_bits(),
+                60.0f32.to_bits(),
+            ];
+            let winners: Vec<_> = rows
+                .iter()
+                .filter(|row| {
+                    [
+                        row.rect.x.to_bits(),
+                        row.rect.y.to_bits(),
+                        row.rect.w.to_bits(),
+                        row.rect.h.to_bits(),
+                    ] == fixture_rect
+                })
+                .collect();
+            assert_eq!(
+                winners.len(),
+                1,
+                "the collapse leaves exactly one row at the fixture rect"
+            );
+            assert_eq!(
+                winners[0].id, "AtlasWinnerFixture::first-winner",
+                "the first walked element wins the collapsed rect"
+            );
+            assert!(
+                rows.iter()
+                    .all(|row| row.id != "AtlasWinnerFixture::second-loser"),
+                "the second walked element rows nowhere after the collapse"
+            );
+        },
+    );
+}
