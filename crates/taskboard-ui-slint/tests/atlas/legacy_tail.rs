@@ -1156,7 +1156,7 @@ fn run_staged_cells(driver: &mut SlintDriver, capture_date: &str, regen: bool) {
         let handle = support::legacy_walks::mount_golden(
             driver,
             state,
-            support::legacy_walks::kiosk_rotation_settings(),
+            support::legacy_walks::kiosk_rotation_settings(support::legacy_walks::KIOSK_SCALE),
         );
         driver.advance_time(0);
         common::finish_app_window_cell(
@@ -1244,7 +1244,7 @@ fn capture_today_populated_cells(driver: &mut SlintDriver, capture_date: &str, r
         let handle = support::legacy_walks::mount_golden(
             driver,
             state,
-            support::legacy_walks::kiosk_rotation_settings(),
+            support::legacy_walks::kiosk_rotation_settings(support::legacy_walks::KIOSK_SCALE),
         );
         support::legacy_walks::stage_habits_kiosk_posture(driver, &handle);
         common::finish_app_window_cell(driver, &handle, cell, HABITS_FIXTURE, capture_date, regen);
@@ -1260,7 +1260,7 @@ fn capture_today_populated_cells(driver: &mut SlintDriver, capture_date: &str, r
         let handle = support::legacy_walks::mount_golden(
             driver,
             state,
-            support::legacy_walks::kiosk_rotation_settings(),
+            support::legacy_walks::kiosk_rotation_settings(support::legacy_walks::KIOSK_SCALE),
         );
         driver.advance_time(1_000);
         driver.advance_time(0);
