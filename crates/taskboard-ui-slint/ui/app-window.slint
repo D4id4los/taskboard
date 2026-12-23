@@ -1666,7 +1666,6 @@ export component AppWindow inherits Window {
             form-date-hint: root.track-form-date-hint;
             form-grid-open: root.track-form-grid-open;
             form-grid: root.track-form-grid;
-            form-grid-focus: root.track-form-grid-focus;
             form-start-text: root.track-form-start-text;
             form-start-validity: root.track-form-start-validity;
             form-start-hint: root.track-form-start-hint;
@@ -1740,7 +1739,6 @@ export component AppWindow inherits Window {
                 show-time: false;
                 caption: "";
                 grid: root.track-form-grid;
-                focus-on-mount: root.track-form-grid-focus;
                 picker-key(k) => root.track-form-grid-key(k);
                 day-clicked(c) => root.track-form-day-clicked(c);
                 // Date-only mount (show-time: false): the TimeField
@@ -1827,7 +1825,6 @@ export component AppWindow inherits Window {
                 form-date-hint: root.track-form-date-hint;
                 form-grid-open: root.track-form-grid-open;
                 form-grid: root.track-form-grid;
-                form-grid-focus: root.track-form-grid-focus;
                 form-start-text: root.track-form-start-text;
                 form-start-validity: root.track-form-start-validity;
                 form-start-hint: root.track-form-start-hint;
@@ -1891,7 +1888,6 @@ export component AppWindow inherits Window {
                 show-time: false;
                 caption: "";
                 grid: root.track-form-grid;
-                focus-on-mount: root.track-form-grid-focus;
                 picker-key(k) => root.track-form-grid-key(k);
                 day-clicked(c) => root.track-form-day-clicked(c);
                 time-field-armed() => { }
@@ -3303,7 +3299,6 @@ export component AppWindow inherits Window {
     in-out property <string> track-form-date-hint: "";
     in-out property <bool> track-form-grid-open: false;
     in-out property <[[DueDayModel]]> track-form-grid;
-    in-out property <bool> track-form-grid-focus: false;
     in-out property <string> track-form-start-text: "--:--";
     in-out property <FieldValidity> track-form-start-validity: FieldValidity.neutral;
     in-out property <string> track-form-start-hint: "";
