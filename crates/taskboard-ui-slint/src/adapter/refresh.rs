@@ -1262,6 +1262,15 @@ impl Adapter {
         self.push_capture_target(window, &state);
         self.push_habit_create_board(window, &state);
         self.push_habit_edit_board(window, &state);
+        // The recur editor's pushed mirror re-seeds from the draft every
+        // pass (round-7 D-7.1's "the widget never holds state"): the draft
+        // seams run THIS pass without a shell sync (#2272 — the eleven
+        // draft seams' refresh_forced never reached sync()'s push), so the
+        // model re-mints here; equal-value while nothing moved (the
+        // capture mirror's law, sync.rs:105-115).
+        if matches!(self.view_state.flow(), Flow::EditRecur { .. }) {
+            window.set_recur_editor_model(self.recur_editor_model());
+        }
         // The pass materialized: close the cache only now — a
         // re-entrant pass before this line would see the stale cache
         // and derive again, never skip a needed pass.
