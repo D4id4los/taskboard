@@ -135,11 +135,22 @@ at-merge closure of #2280.
    ScalarNode and flags. A ` #` inside a *flow* mapping
    (`- {name: Foo # c}`) breaks the YAML parse itself — already caught
    by `yaml-error`; unreachable by the walk.
-5. **No current workflow trips** (STOP-clause check): the §5 scan run
-   over the whole lane tree — 8 workflows + 3 composite actions, 126
-   step-level names, 0 job-level names, 0 multi-line plain names —
-   **0 violations**. The #2279 renames are the only ` #` carriers and
-   they are gone.
+5. **No current workflow trips** (STOP-clause check) — **corrected at
+   stage 2 (2026-12-23, #2280)**: the §5 scan (8 workflows + 3
+   composite actions, 126 step-level names, 0 job-level names, 0
+   multi-line plain names) walked workflow step names only and missed
+   composite-action step names, so "zero trips" was wrong. The rule's
+   first live catch: `.github/actions/install-apt-packages/action.yml:36`
+   (line 34 at the plan's branch point; #2297/#2227 moved it) — step
+   name `Install apt packages (with #1671 retry discipline)`, a plain
+   scalar whose ` #` truncates the parsed name to
+   `Install apt packages (with` (#2245's class; the line predates the
+   plan: introduced by #1677, carried through #2207). Ruling (a)
+   grows the chunk's allowed diff by the one-line fix: the value
+   quoted single-style like the file's top-level `name:`. Loader note
+   on premise 4's aliased-name negative: PyYAML 6.0.3 `compose`
+   resolves an alias to the anchored node itself rather than building
+   an `AliasNode` — the negative holds by outcome.
 6. **Where the lint's tests live and run.** The self-test is
    `_self_test` in the same file (lines 573-842): 9 `run_case` fixture
    suites writing synthetic trees under `/var/tmp` (line 574, 582) and
@@ -211,7 +222,11 @@ New public behavior, one violation code: **`name-space-hash`**.
    Composite-Action Lint" step comment (lines 182-184) gains the new
    class, e.g. "a ` #` truncating a step/job name (#2280)". The step's
    `run:` block is unchanged.
-3. This plan file (already landed by stage 1).
+3. This plan file (already landed by stage 1; corrected by stage 2 —
+   see the corrected premise 5).
+4. `.github/actions/install-apt-packages/action.yml`: one line — the
+   step name value quoted single-style (dispatcher ruling (a),
+   2026-12-23: the live catch under the corrected premise 5).
 
 **Non-goals**: no production-code or Rust changes; no CI job wiring
 changes (the step already runs both commands); no other lint rule
