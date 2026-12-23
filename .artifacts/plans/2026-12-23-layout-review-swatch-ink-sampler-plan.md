@@ -120,14 +120,27 @@ the tree stage 2 starts from. All others refer to today's `origin/main`
   880 px, ONE unique colour, forming a 30x30 block at bbox fill 0.98.
   Same shape at (334,510) and (334,546).
 - P8 — Corpus-wide calibration set (measured over ALL 2312 Q1 lines
-  `_eval_q1_line` evaluates at `75b43f405`, --geometry): among flat
-  tails (top-colour share >= 0.9, <= 2 unique tail colours), the
-  top-colour block's bbox fill is <= 0.32 for every text line
-  (n=1145); the only blocks with fill >= 0.85 corpus-wide are the six
-  swatch-chip records (30x30 logical, fill 0.98, tail share 1.00 —
-  three rows on each of the two labels-form goldens; the dark golden's
-  rows measure compliant and emit no finding either way). The largest
-  flat-tail text block at min-side >= 24 logical fills 0.28.
+  `_eval_q1_line` evaluates at `75b43f405`, --geometry; re-measured
+  unchanged on the landed base `534ef4988` at stage-3 review,
+  2026-12-23): among flat tails (top-colour share >= 0.9, <= 2 unique
+  tail colours), n=1145. At the guard's relevant scale the separation
+  is unambiguous: among flat-tail blocks at min-side >= 24 logical,
+  every text line's top-colour block fills <= 0.28 and the six
+  swatch-chip rows fill 0.98 (30x30 logical, tail share 1.00 — three
+  rows on each of the two labels-form goldens; the dark golden's rows
+  measure compliant and emit no finding either way); the six chips are
+  the only blocks passing all three guard conditions.
+  **Stage-3 correction (2026-12-23):** the original prose claimed the
+  bbox fill is "<= 0.32 for every text line" and that "the only blocks
+  with fill >= 0.85 corpus-wide are the six swatch-chip records"; both
+  are false at fill-only scope — the census instrumented over the
+  exact `_eval_q1_line` seam finds 94 flat-tail blocks with fill
+  >= 0.85, 88 of them stroke-scale 1-px stems at min-side 1.0 logical
+  filling up to 1.00 (the population D2's condition (b) exists to
+  exclude) and one non-chip block at min-side 11 filling 0.45. The
+  boundary claim the constants rely on (text 0.28 vs chips 0.98 at
+  min-side >= 24; exactly six full-boundary passers) holds as
+  measured.
 - P9 — The streak-cell signature (the row that must survive):
   `habit-history-1.0-1000` (881,200) 37x37 — box content 369/1369 px
   (27%), ring fill (66,70,84) 216 px (59% of content, peeled into the
@@ -243,10 +256,12 @@ exactly these hunks):
 # FILL carried inside the line box (the labels-form swatch rows), not
 # text ink, and the measured pair is fill-vs-surface — a structural
 # false positive this sampler must not report. Calibration (2026-12-23,
-# 117-golden corpus at 75b43f405, 2312 Q1 lines evaluated): every
-# flat-tail text line's top-colour block fills <= 0.32 of its bbox; the
-# only >= 0.85-fill blocks corpus-wide are the swatch chips (30x30
-# logical, fill 0.98, tail share 1.00).
+# 117-golden corpus at 534ef4988, 2312 Q1 lines evaluated): among
+# flat-tail blocks at min-side >= 24 logical, text tops out at bbox
+# fill 0.28 while the six swatch rows fill 0.98 — the only blocks that
+# pass all three conditions below. Fill >= 0.85 alone is not
+# swatch-shaped: 88 stroke-scale 1-px stems fill up to 1.00, which the
+# min-side condition excludes.
 SWATCH_TAIL_SHARE = 0.90
 SWATCH_MIN_SIDE_LOGICAL = 24.0
 SWATCH_BLOCK_FILL = 0.85
@@ -276,6 +291,11 @@ if extreme.size:
 Naming/style may be adjusted by stage 2; the predicate semantics may
 not, without re-running the §5 calibration step and recording the new
 evidence.
+
+Stage-3 correction (2026-12-23): the constants comment above was
+corrected at review to the measured census split (P8's correction
+note below) — the landed script `bb109f4d1` carries exactly this
+corrected text; the predicate and constants are unchanged.
 
 ## 5. Proof protocol (TDD: RED first, GREEN after, bite-proofs)
 
