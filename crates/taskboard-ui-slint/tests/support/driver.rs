@@ -48,6 +48,19 @@
 //! the test reads that — never element queries or changed-mirrors
 //! from a conditional mount; the invalidation fix is #954's chunk-17
 //! / W6 home.
+//!
+//! Third known quirk (#1938, pinned in the modal-dialog reach
+//! journeys): a pushed **struct model** whose Rust writer is a
+//! draft-mutating seam may not re-push on the mutation at all — the
+//! recur editor's `recur-editor-model` refreshes only through the
+//! adapter's `sync()` callers (install, `apply_outcomes`' mode
+//! change, the menu opens, `finish_mutation` after an engine reply),
+//! and a draft toggle emits no `StateCommand`, so no reply arrives
+//! and a fresh `get_recur_editor_model()` read stays at its open-time
+//! snapshot for the session. A draft mutation is therefore observed
+//! through its **ground truth** — the commit funnel's minted
+//! `UpdateTask` (the `modal_dialog_reach_journeys.rs` spelling) —
+//! never through the session-stale mirror bits.
 
 #![allow(clippy::missing_panics_doc)] // harness-internal invariants
 

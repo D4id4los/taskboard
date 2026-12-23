@@ -361,12 +361,12 @@ fn us92_s3_light_palette_pair_and_live_switch() {
 /// own change the same way. The
 /// surface is the habit editor's anchor-day strip (the UX plan's US-93
 /// second entry point, `task-view.slint`'s weekday strip —
-/// single-select-over-multi is the same mask mechanism): the recur
-/// weekly arm's modal content is unreachable through the driver's
-/// pointer/a11y/key channels (the modal-driver gap, #1938; the same
-/// channels no-op on the modal's own `SegmentedControl` radio — a
-/// pre-existing surface fact this round does not change). The paint
-/// half of S2 lives at the probe tier
+/// single-select-over-multi is the same mask mechanism; the recur
+/// weekly arm's chip channels themselves ARE reachable — #1938's
+/// resolution pins all three on the weekly arm in
+/// `modal_dialog_reach_journeys.rs`, with the draft read through the
+/// commit mint, never the session-stale `recur-editor-model` mirror).
+/// The paint half of S2 lives at the probe tier
 /// (`widget_framework_probe_tests.rs::us93_s1`'s checked arm and
 /// glyph tone — the decided Q3-check); this journey owns the dispatch
 /// half.

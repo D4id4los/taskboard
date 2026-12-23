@@ -101,6 +101,8 @@ mod m3b_overlay_stacking_journeys;
 mod m3b_vi_editor_ladder_journeys;
 #[path = "journeys/misc_gated_journeys.rs"]
 mod misc_gated_journeys;
+#[path = "journeys/modal_dialog_reach_journeys.rs"]
+mod modal_dialog_reach_journeys;
 #[path = "inventory/modal_dismiss_reachability.rs"]
 mod modal_dismiss_reachability_inventory;
 #[path = "journeys/notifications_clicks_and_review_journeys.rs"]
