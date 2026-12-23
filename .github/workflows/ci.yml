@@ -178,7 +178,8 @@ jobs:
       - name: Workflow & Composite-Action Lint
         # Guards every .github/workflows/*.yml and .github/actions/*/action.yml
         # against the #1682 dangling-step class, unknown top-level/job keys,
-        # malformed `on:` triggers, and dangling local `uses: ./…` paths (#1735).
+        # malformed `on:` triggers, dangling local `uses: ./…` paths (#1735),
+        # and a ` #` truncating a step/job name (#2280).
         # Uses only PyYAML (ubuntu-latest ships it; falls back to
         # python3-yaml via the probe-install step above when absent).
         run: |

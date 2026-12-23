@@ -27,6 +27,10 @@ Checks enforced:
   or composite-action step) resolves inside the repository root to either a
   file or a directory containing ``action.yml``, ``action.yaml``, or
   ``Dockerfile``.
+- Step and job ``name:`` values carry no plain `` #`` (``#2280``): a
+  space-hash starts a YAML comment, so the name is silently truncated; the
+  evidence is the raw source line at the scalar's start mark, which still
+  holds the text the parsed value has already lost.
 
 Usage:
   python3 scripts/check-workflows.py              # lint this repository
@@ -43,7 +47,7 @@ import tempfile
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 import yaml
 
@@ -175,8 +179,11 @@ class Violation:
     path: str
     code: str
     detail: str
+    line: int | None = None
 
     def format(self) -> str:
+        if self.line is not None:
+            return f"{self.path}:{self.line} [{self.code}]: {self.detail}"
         return f"{self.path} [{self.code}]: {self.detail}"
 
 
@@ -444,12 +451,120 @@ def _check_steps(
                 )
 
 
+def _mapping_value_node(node: yaml.Node, key: str) -> yaml.Node | None:
+    """Return the value node of a compose MappingNode for a scalar *key*."""
+    if not isinstance(node, yaml.MappingNode):
+        return None
+    for key_node, value_node in node.value:
+        if isinstance(key_node, yaml.ScalarNode) and key_node.value == key:
+            return value_node
+    return None
+
+
+def _iter_step_name_nodes(steps_node: yaml.Node) -> Iterator[tuple[str, yaml.Node]]:
+    if not isinstance(steps_node, yaml.SequenceNode):
+        return
+    for idx, step_node in enumerate(steps_node.value):
+        name_node = _mapping_value_node(step_node, "name")
+        if name_node is not None:
+            yield f"steps[{idx}]", name_node
+
+
+def _name_candidates(root: yaml.Node, *, composite: bool) -> Iterator[tuple[str, yaml.Node]]:
+    """Yield (house location, name node) for every job and step ``name:`` key.
+
+    The walk runs over the compose node tree because the parsed document has
+    already lost the tail of any name truncated by a plain `` #``. Only
+    step-level and job-level names are candidates: ``with:``/``env:`` keys and
+    workflow/action top-level name-like keys are out of scope (#2324).
+    """
+    if composite:
+        steps_node = _mapping_value_node(_mapping_value_node(root, "runs"), "steps")
+        for loc, node in _iter_step_name_nodes(steps_node):
+            yield f"runs.{loc}", node
+        return
+    jobs_node = _mapping_value_node(root, "jobs")
+    if not isinstance(jobs_node, yaml.MappingNode):
+        return
+    for job_id_node, job_node in jobs_node.value:
+        if not isinstance(job_id_node, yaml.ScalarNode):
+            continue  # a compose-only exotic key cannot be a real job id
+        owner = f"jobs.{job_id_node.value}"
+        name_node = _mapping_value_node(job_node, "name")
+        if name_node is not None:
+            yield owner, name_node
+        steps_node = _mapping_value_node(job_node, "steps")
+        for loc, node in _iter_step_name_nodes(steps_node):
+            yield f"{owner}.{loc}", node
+
+
+def _scan_name_scalar(node: yaml.Node, lines: list[str]) -> tuple[int, str] | None:
+    """Find the first raw `` #`` that truncates a plain name scalar.
+
+    The parsed value has already lost everything from the space-hash on, so
+    the evidence is the raw text: the first line from the scalar's start
+    column, continuation lines from column 0 (a leading `` #`` there is a
+    full-line comment swallowing the scalar's tail). Returns
+    ``(1-based line, raw slice from the name's first character)`` or None.
+    """
+    if not isinstance(node, yaml.ScalarNode):
+        return None  # compose resolves aliases to the anchored node; sequences/mappings are not names
+    if node.style in ("|", ">"):
+        return None  # block scalar: content is literal text
+    if node.style in ("'", '"'):
+        return None  # quoted scalar: no comment can truncate it
+    if not node.value:
+        return None  # empty value: nothing is being truncated (`name: #hashtag`)
+    for offset, zero_based in enumerate(
+        range(node.start_mark.line, node.end_mark.line + 1)
+    ):
+        column = node.start_mark.column if offset == 0 else 0
+        segment = lines[zero_based][column:]
+        if segment.find(" #") != -1 or (offset > 0 and segment.startswith("#")):
+            return zero_based + 1, segment
+    return None
+
+
+def _check_name_space_hash(
+    rel: str, file_path: Path, *, composite: bool, violations: list[Violation]
+) -> None:
+    """Reject a plain `` #`` inside a step or job ``name:`` (#2280).
+
+    A space-hash starts a YAML comment in a plain scalar, so the parsed name
+    has silently lost its tail before any rule reads it; the raw line at the
+    scalar's start mark still holds the full intended name. Files whose parse
+    already failed are reported by yaml-error/duplicate-key, so compose
+    failures return silently.
+    """
+    try:
+        text = file_path.read_text(encoding="utf-8")
+        root = yaml.compose(text, Loader=yaml.SafeLoader)
+    except yaml.YAMLError:
+        return
+    if root is None:
+        return
+    lines = text.splitlines()
+    for location, node in _name_candidates(root, composite=composite):
+        hit = _scan_name_scalar(node, lines)
+        if hit is not None:
+            line, raw = hit
+            violations.append(
+                Violation(
+                    rel,
+                    "name-space-hash",
+                    f"{location}: ' #' truncates name {node.value!r} (raw: {raw!r})",
+                    line=line,
+                )
+            )
+
+
 def lint_workflow(repo_root: Path, file_path: Path) -> list[Violation]:
     rel = file_path.relative_to(repo_root).as_posix()
     violations: list[Violation] = []
     doc = _load_yaml_mapping(file_path, rel, violations)
     if doc is None:
         return violations
+    _check_name_space_hash(rel, file_path, composite=False, violations=violations)
 
     for key in doc:
         is_valid_bool_on = type(key) is bool and key is True
@@ -522,6 +637,7 @@ def lint_action(repo_root: Path, file_path: Path) -> list[Violation]:
     doc = _load_yaml_mapping(file_path, rel, violations)
     if doc is None:
         return violations
+    _check_name_space_hash(rel, file_path, composite=True, violations=violations)
 
     for key in doc:
         if not isinstance(key, str) or key not in ACTION_TOP_LEVEL_KEYS:
@@ -834,11 +950,81 @@ jobs:
         ],
     )
 
+    # 10. A plain ` #` inside a step or job name: YAML starts a comment there,
+    # so the parsed name has silently lost its tail (#2245 defect class, #2280).
+    # Quoted, block, glued, trailing-comment and empty-value forms stay legal.
+    run_case(
+        "10-name-space-hash",
+        {
+            ".github/workflows/space-hash-wf.yml": """\
+name: SpaceHash
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install python3-numpy + python3-pil (probe + #1671 retry)
+        run: echo hi
+      - name: ${{ format('v{0} #1', matrix.os) }}
+        run: echo hi
+""",
+            ".github/workflows/space-hash-job.yml": """\
+name: SpaceHashJob
+on: push
+jobs:
+  j:
+    name: Build (probe + #1671 retry)
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+""",
+            ".github/actions/space-hash-bad/action.yml": """\
+name: Bad
+description: Composite step name carries a space-hash
+runs:
+  using: composite
+  steps:
+    - name: Install python3-numpy + python3-pil (probe + #1671 retry)
+      shell: bash
+      run: echo hi
+""",
+            ".github/workflows/space-hash-negatives.yml": """\
+name: Negatives
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - name: "Install (probe + #1671 retry)"
+        run: echo hi
+      - name: "#foo"
+        run: echo hi
+      - name: "Deploy ${{ format('v{0} #1', github.ref) }}"
+        run: echo hi
+      - name: a#b
+        run: echo hi
+      - name: |
+          literal #1 keeps its hash
+        run: echo hi
+      - name: "Build" # trailing comment after a complete quoted value
+        run: echo hi
+      - name: #hashtag
+        run: echo hi
+""",
+        },
+        [
+            (".github/workflows/space-hash-wf.yml", "name-space-hash"),
+            (".github/workflows/space-hash-wf.yml", "name-space-hash"),
+            (".github/workflows/space-hash-job.yml", "name-space-hash"),
+            (".github/actions/space-hash-bad/action.yml", "name-space-hash"),
+        ],
+    )
+
     if failures:
         for failure in failures:
             print(f"check-workflows self-test FAIL: {failure}", file=sys.stderr)
         return 1
-    print("check-workflows self-test: ALL PASS (9 fixture suites)")
+    print("check-workflows self-test: ALL PASS (10 fixture suites)")
     return 0
 
 

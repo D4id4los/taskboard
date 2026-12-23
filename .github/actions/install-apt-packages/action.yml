@@ -33,7 +33,7 @@ inputs:
 runs:
   using: 'composite'
   steps:
-    - name: Install apt packages (with #1671 retry discipline)
+    - name: 'Install apt packages (with #1671 retry discipline)'
       shell: bash
       env:
         PACKAGES: ${{ inputs.packages }}
