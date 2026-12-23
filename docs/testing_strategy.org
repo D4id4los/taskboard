@@ -1076,8 +1076,15 @@ Every =scripts/*.sh=, =tests/scripts/*.sh=, and =.githooks/*= file is
 shellcheck-clean by policy (#907): deliberate idioms carry inline
 =shellcheck disable= waivers with recorded rationale. CI's =Shellcheck
 (scripts + git hooks)= step is the authoritative run (#1676); the
-dev-side pre-commit run is best-effort (skipped when no =shellcheck=
-binary is on PATH). Since #2240 the step pins ONE ShellCheck version on
+dev-side pre-commit hook runs the SAME pinned spelling through uvx:
+cache first — a warm cache resolves offline and a normal commit never
+touches the network — and, when the pinned wheel is not cached yet, the
+hook fetches it ONCE with a bounded online probe and a printed notice,
+cached from then on (decision 22, #2243); only when uvx is absent or
+the network is unreachable does the hook skip with a notice naming
+which, and findings abort the commit exactly as CI fails the job. A
+PATH shellcheck binary is never consulted — a version the repo does
+not pin must not gate commits. Since #2240 the step pins ONE ShellCheck version on
 both sides (decision 18): CI installs =shellcheck-py==0.11.0.1= through
 pipx (preinstalled on the runner image; uv is not), and the documented
 local stand-in pins the same wheel through uvx:

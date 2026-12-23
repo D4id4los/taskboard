@@ -233,6 +233,18 @@ jobs:
         # test that only fails on dev boxes sat unnoticed on main.
         run: bash tests/scripts/commit-clippy-mode-test.sh
 
+      - name: Pre-Commit Pinned Shellcheck Fixture Test
+        # Pins the hook's pinned-shellcheck portion (#2243, decision
+        # 22): the offline probe-then-lint order, the one-time bounded
+        # online bootstrap when the cache is cold (and that a bootstrap
+        # never fetches twice), the pinned wheel spec with --offline
+        # and -x in every lint invocation, findings-abort, and
+        # skip-only-when-unavailable — exercised against a stub uvx in
+        # a throwaway fixture repo (the commit-clippy-mode-test.sh
+        # pattern). The runner has no uvx, which is row 6's PATH; the
+        # stub makes rows 1-5 hermetic.
+        run: bash tests/scripts/pre-commit-shellcheck-test.sh
+
       - name: Lane-Watch Self-Test
         # Pins scripts/lane-watch.sh (#1413/#1737) classification rules
         # and the --record-verdict non-circular exit contract.

@@ -37,26 +37,55 @@ if [ -d .artifacts/templates/stage-digests ]; then
   scripts/stage-digest-check.sh
 fi
 
-# Shellcheck over scripts/*.sh (#907): every gate/harness script is
-# lint-clean by policy; deliberate idioms carry inline `# shellcheck
-# disable=` waivers with recorded rationale. Runs only when the
-# linter is installed (the dev image may not have one; CI's dedicated
-# lint step over scripts/ is the authoritative run — #1676).
+# The dev-side run of CI's pinned ShellCheck oracle (#907 policy,
+# #1676 authority): the hook runs the SAME pinned version CI installs
+# (#2240, decision 18) through the documented uvx spelling
+# (docs/testing_strategy.org §15), cache first (#2243, decision 22):
+# on a warm uv cache the whole run resolves OFFLINE and a normal
+# commit never touches the network. When the pinned wheel is not
+# cached yet, the hook bootstraps ONCE: a single bounded online uvx
+# probe (PRE_COMMIT_UVX_ONLINE_TIMEOUT_SECS, default 15 s) fetches it
+# from PyPI with a printed notice, and every later commit resolves
+# from the cache again. The run is skipped with a notice only when it
+# cannot run at all — uvx is absent, or both the offline and the
+# online probe failed (no network) — and the notice names which; a
+# failed or timed-out attempt never blocks the commit. Findings abort
+# the commit exactly as CI fails the job. A PATH shellcheck binary is
+# never consulted: a version the repo does not pin must not gate
+# commits.
 # NOTE for future edits: no comment line may START with the word
 # "shellcheck" — the linter parses such a line as a directive and
 # fails the whole file (SC1072). Always phrase the leading word
 # differently ("the shellcheck step", "a shellcheck run", ...).
-if command -v shellcheck >/dev/null 2>&1; then
-  echo "[pre-commit] shellcheck scripts/*.sh"
-  shellcheck -x scripts/*.sh
+pin_spec='shellcheck-py==0.11.0.1'
+run_pinned_lint() {
+  echo "[pre-commit] pinned shellcheck lint (uvx, resolved offline)"
+  uvx --offline --from "$pin_spec" shellcheck -x scripts/*.sh
   # Guarded like the template/digest blocks above: the trimmed
   # fixture repos carry no tests/ dir (#2145).
   if [ -d tests/scripts ]; then
-    echo "[pre-commit] shellcheck tests/scripts/*.sh"
-    shellcheck -x tests/scripts/*.sh
+    echo "[pre-commit] pinned shellcheck lint: tests/scripts/*.sh"
+    uvx --offline --from "$pin_spec" shellcheck -x tests/scripts/*.sh
+  fi
+  # The hook itself is in CI's lint set (#2243): self-lint on the
+  # same oracle (guarded like the tests/ block for trimmed fixtures).
+  if [ -d .githooks ]; then
+    echo "[pre-commit] pinned shellcheck lint: .githooks/*"
+    uvx --offline --from "$pin_spec" shellcheck -x .githooks/*
+  fi
+}
+if command -v uvx >/dev/null 2>&1; then
+  if uvx --offline --from "$pin_spec" shellcheck --version >/dev/null 2>&1; then
+    run_pinned_lint
+  elif timeout "${PRE_COMMIT_UVX_ONLINE_TIMEOUT_SECS:-15}" \
+      uvx --from "$pin_spec" shellcheck --version >/dev/null 2>&1; then
+    echo "[pre-commit] pinned shellcheck: fetched the pinned wheel once (one PyPI fetch); cached for every later commit"
+    run_pinned_lint
+  else
+    echo "[pre-commit] pinned shellcheck unavailable (no network for the one-time fetch) — skipped (CI runs it)"
   fi
 else
-  echo "[pre-commit] shellcheck not installed — skipped (CI runs it)"
+  echo "[pre-commit] uvx not installed — pinned lint skipped (CI runs it)"
 fi
 
 # Clippy is a real build (memory-heavy on a cold/incremental tree), so it
