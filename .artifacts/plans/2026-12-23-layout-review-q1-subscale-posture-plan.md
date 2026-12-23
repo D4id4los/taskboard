@@ -435,6 +435,20 @@ pin's recorded shape, P5):
     )
 ```
 
+**Stage-3 correction (measured on the landed tree at `3f7d33b1c`,
+base `988bf33b1`):** the review adds a FOURTH pin to this block —
+the per-golden honesty law's zero-count case, which the three pins
+above do not cover (their only note fixture has n=1, so the B3b
+regression below left all three green). The added pin, folded into
+the chunk commit (+18 lines, `self_test` only): a scale-0.5 canvas
+whose single glyph-sized block groups into a line with ncomp=1 —
+below `Q1_MIN_LINE_COMPONENTS` — must still record its skip note
+with count 0 (the recorded structural shape: `startswith("Q1:")`
+and `"n=0" in s`); the counter runs over a NON-EMPTY line list, so
+a count-all-lines regression cannot hide either. GREEN at
+`3f7d33b1c`: **111 PASS, 0 FAIL**; the corpus outputs are
+byte-identical to the pre-review tip's (the pin is self_test-only).
+
 **RED — planner-measured on this box** (Python 3.13's `python3 -B`, the
 pins added to the unpatched `534ef4988` script in a scratch copy under
 `/var/tmp`; stage 2 must reproduce this run and quote it — expected
@@ -487,6 +501,19 @@ planner-measured):
   in-scope-count floor (e.g. minting the note only when in_scope > 0 —
   the corpus's n=0 goldens must still record the note: the skip is
   per-golden honesty, not per-line).
+
+**Stage-3 correction (bites re-taken at `3f7d33b1c`, with the fourth
+pin above):** the B3b spelling in this bullet left ALL THREE stage-2
+pins green when measured at the pre-review tip — only the corpus's
+five n=0 goldens caught it (19 → 14 notes). With the fourth pin the
+self-test is the catcher: B3b re-reddens EXACTLY the zero-scope pin
+(exit 1, 110 PASS, 1 FAIL); B1 (posture + append reverted) re-reddens
+the posture, honest-note and zero-scope pins together (exit 1,
+108 PASS, 3 FAIL); B3a (note minted without its count) re-reddens
+both note pins (exit 1, 109 PASS, 2 FAIL); B2 (boundary widened to
+1.1) leaves the zero-scope pin green while re-reddening the anti-pin
+plus the 11 landed scale-1.0 Q1 pins (exit 1, 99 PASS, 12 FAIL) —
+asymmetry unchanged.
 
 **Calibration re-verification (stage 2, on the landed main, before
 finalising)**: re-run the sub-scale census (the instrumented wrapper
