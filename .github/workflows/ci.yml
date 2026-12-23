@@ -196,6 +196,16 @@ jobs:
         # apt runs.
         run: bash tests/scripts/install-apt-packages-test.sh
 
+      - name: Apt-Retry-Install Script Fixture Test
+        # Pins scripts/apt-retry-install.sh (#2227): the #1671 discipline
+        # (update + --fix-missing + strict install, the three Acquire opts,
+        # one bounded sleep-15 retry, loud terminal failure, zero-arg usage
+        # guard) plus the drift guards — both composites call the one script
+        # and no copy of the discipline block survives anywhere else. Fake
+        # sudo/apt-get/sleep shims; no real apt runs. Every
+        # tests/scripts/*-test.sh must run here (#1675).
+        run: bash tests/scripts/apt-retry-install-test.sh
+
       - name: Worktree Doctor Fixture Test
         # The #1185 grace window's decision rows (fresh → KEEP, aged →
         # REMOVE, unique-commit branch → KEEP) and #1654 per-branch target-dir
