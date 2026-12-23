@@ -65,6 +65,7 @@ use support::golden_compare::{self, Rgba8Image};
 use support::health::detached_audio;
 use support::health::detached_health;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -261,6 +262,46 @@ fn the_manifest_bijects_with_the_golden_corpus() {
     support::golden_manifest::verify_corpus(&entries, &pngs)
         .expect("the manifest bijects with the corpus");
     assert_eq!(entries.len(), pngs.len(), "bijective on both sides");
+}
+
+/// The kiosk families' scale census (#2307): every kiosk golden family
+/// carries at least one cell at scale >= 1.0 — the one manifest axis
+/// the bijection cannot verify (`scale` is capture metadata, never
+/// PNG-derivable) and the boundary the #2288 ruling pins for the
+/// layout analyzer's Q1 judgment: below manifest scale 1.0 the check
+/// records a skip note instead of judging, so a family without such a
+/// cell holds no analyzer-judged text-token pixels at all. A floor,
+/// not a ceiling: extra cells at any scale (the kiosk posture's 0.5
+/// record among them) only add witness.
+#[test]
+fn every_kiosk_golden_family_carries_a_scale_one_or_above_cell() {
+    let entries = support::golden_manifest::read_entries().expect("the manifest parses");
+    let mut families: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
+    for entry in &entries {
+        // The name convention is `{stem}-{scale:.1}-{width}`; the
+        // suffix is rebuilt from the typed axes, and an entry that
+        // does not strip cleanly stays its own stem (fail-closed).
+        let suffix = format!("-{:.1}-{}", entry.scale, entry.width);
+        let stem = entry
+            .name
+            .strip_suffix(&suffix)
+            .unwrap_or(entry.name.as_str());
+        if stem.contains("kiosk") {
+            families.entry(stem).or_default().push(entry.scale);
+        }
+    }
+    assert!(
+        !families.is_empty(),
+        "the census saw no kiosk family — its derivation must not pass vacuously"
+    );
+    let below_scale_one: Vec<_> = families
+        .iter()
+        .filter(|(_, scales)| !scales.iter().any(|scale| *scale >= 1.0))
+        .collect();
+    assert!(
+        below_scale_one.is_empty(),
+        "kiosk families without a scale >= 1.0 cell: {below_scale_one:?}"
+    );
 }
 
 // -- #1462: the base-scale sweep ------------------------------------------
@@ -619,20 +660,23 @@ fn the_today_extent_channel_covers_its_live_rows_at_half_scale() {
 // same posture).
 
 /// The pin for the #1392 fix: the kiosk capture settings carry the
-/// `KIOSK_SCALE` cell (the goldens' names and manifest rows claim it;
-/// the pixels must be rendered at it).
+/// scale cell their goldens claim (the goldens' names and manifest
+/// rows claim it; the pixels must be rendered at it) — pinned for
+/// both the 0.5 posture cells and the 1.0 cells (#2307).
 #[test]
 fn the_kiosk_capture_settings_carry_the_kiosk_scale_cell() {
-    let settings = support::legacy_walks::kiosk_rotation_settings();
-    assert_eq!(
-        f64::from(settings.scale.get_f32()),
-        support::legacy_walks::KIOSK_SCALE,
-        "the kiosk capture renders at the claimed scale cell"
-    );
-    assert!(
-        settings.kiosk,
-        "the kiosk capture stays in the kiosk posture"
-    );
+    for scale in [KIOSK_SCALE, 1.0] {
+        let settings = support::legacy_walks::kiosk_rotation_settings(scale);
+        assert_eq!(
+            f64::from(settings.scale.get_f32()),
+            scale,
+            "the kiosk capture renders at the claimed scale cell"
+        );
+        assert!(
+            settings.kiosk,
+            "the kiosk capture stays in the kiosk posture"
+        );
+    }
 }
 
 // -- #1436: the today two-column wide arm's golden variant ---------------
@@ -695,7 +739,7 @@ fn kiosk_golden_path(mode: &str, scale: f64, width: u32) -> PathBuf {
     ))
 }
 
-fn capture_kiosk(driver: &mut SlintDriver, mode: &str, regen: bool) {
+fn capture_kiosk(driver: &mut SlintDriver, mode: &str, scale: f64, regen: bool) {
     // The per-mode fixture mint is the shared legacy staging's
     // definition (the #2008 tail's atlas cells stage the same modes):
     // the board mode captures the clean board fixture; the today mode
@@ -708,19 +752,19 @@ fn capture_kiosk(driver: &mut SlintDriver, mode: &str, regen: bool) {
         GoldenMeta {
             fixture: "today_overdue_enriched_at(PINNED_NOW)",
             state: "kiosk rotation; today mode after one forced flip (enriched base)",
-            scale: KIOSK_SCALE,
+            scale,
         }
     } else {
         GoldenMeta {
             fixture: "golden_state_enriched_at(PINNED_NOW)",
             state: "kiosk rotation; board mode (modes[0]), enriched base",
-            scale: KIOSK_SCALE,
+            scale,
         }
     };
     capture_golden(
         driver,
         state,
-        support::legacy_walks::kiosk_rotation_settings(),
+        support::legacy_walks::kiosk_rotation_settings(scale),
         |driver, _| {
             if mode == "today" {
                 // One dwell step: the timer's flip is the only way a mode
@@ -731,7 +775,7 @@ fn capture_kiosk(driver: &mut SlintDriver, mode: &str, regen: bool) {
         },
         &meta,
         KIOSK_WIDTH,
-        &kiosk_golden_path(mode, support::legacy_walks::KIOSK_SCALE, KIOSK_WIDTH),
+        &kiosk_golden_path(mode, scale, KIOSK_WIDTH),
         regen,
     );
 }
@@ -747,13 +791,32 @@ fn the_kiosk_board_golden_holds() {
             headless_renderer: true,
         },
         move |driver| {
-            capture_kiosk(driver, "board", regen);
+            capture_kiosk(driver, "board", KIOSK_SCALE, regen);
         },
     );
     assert!(
         !regen,
         "goldens regenerated — review the PNG diff before landing"
     );
+}
+
+/// The kiosk board-mode golden at the analyzer-judged scale (#2307):
+/// the same modes[0] witness at scale 1.0 — the #2288 R2 boundary
+/// where the layout analyzer's Q1 check judges text-token pixels
+/// instead of recording a skip note.
+#[test]
+fn the_kiosk_board_golden_holds_at_scale_one() {
+    pin_utc_zone();
+    let regen = regen_requested();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: true,
+        },
+        move |driver| {
+            capture_kiosk(driver, "board", 1.0, regen);
+        },
+    );
+    assert_regen_marker();
 }
 
 /// The kiosk today-mode golden (K13): captured after one forced
@@ -767,13 +830,30 @@ fn the_kiosk_today_golden_holds() {
             headless_renderer: true,
         },
         move |driver| {
-            capture_kiosk(driver, "today", regen);
+            capture_kiosk(driver, "today", KIOSK_SCALE, regen);
         },
     );
     assert!(
         !regen,
         "goldens regenerated — review the PNG diff before landing"
     );
+}
+
+/// The kiosk today-mode golden at the analyzer-judged scale (#2307):
+/// the same post-flip witness at scale 1.0 (the #2288 R2 boundary).
+#[test]
+fn the_kiosk_today_golden_holds_at_scale_one() {
+    pin_utc_zone();
+    let regen = regen_requested();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: true,
+        },
+        move |driver| {
+            capture_kiosk(driver, "today", 1.0, regen);
+        },
+    );
+    assert_regen_marker();
 }
 
 // -- r4 chunk 3: the notification-surface golden (D11) ------------------
@@ -2654,6 +2734,34 @@ fn the_today_habits_golden_holds() {
     );
 }
 
+/// The kiosk habits capture (R1b): the habit fixture (the shared
+/// legacy staging's definition) through the kiosk rotation at the
+/// given scale cell — one dwell step past the flip (the K13 idiom),
+/// the three typed preconditions, the parent row's fixture/state
+/// strings (the settings-family law: only the axes differ).
+fn capture_today_habits_kiosk(driver: &mut SlintDriver, scale: f64, regen: bool) {
+    let state = Arc::new(ArcSwap::from_pointee(
+        support::legacy_walks::habits_golden_state(),
+    ));
+    capture_golden(
+        driver,
+        state,
+        support::legacy_walks::kiosk_rotation_settings(scale),
+        // The dwell + posture gate is the shared legacy staging's
+        // definition (the #2008 tail's atlas cell drives the same
+        // staging).
+        support::legacy_walks::stage_habits_kiosk_posture,
+        &GoldenMeta {
+            fixture: "golden_state_enriched_at + two daily habits (one at quota)",
+            state: "kiosk rotation today mode; habit rows with the gated (disabled) affordances",
+            scale,
+        },
+        1000,
+        &wave2_golden_path("today-habits-kiosk", scale, 1000),
+        regen,
+    );
+}
+
 /// R1b — the kiosk rotation's today mode with habit rows: the gated
 /// posture renders the affordances disabled, not hidden (the
 /// presentation law's kiosk half), at the 0.5 scale cell.
@@ -2666,32 +2774,27 @@ fn the_today_habits_kiosk_golden_holds() {
             headless_renderer: true,
         },
         move |driver| {
-            let state = Arc::new(ArcSwap::from_pointee(
-                support::legacy_walks::habits_golden_state(),
-            ));
-            capture_golden(
-                driver,
-                state,
-                support::legacy_walks::kiosk_rotation_settings(),
-                // The dwell + posture gate is the shared legacy
-                // staging's definition (the #2008 tail's atlas cell
-                // drives the same staging).
-                support::legacy_walks::stage_habits_kiosk_posture,
-                &GoldenMeta {
-                    fixture: "golden_state_enriched_at + two daily habits (one at quota)",
-                    state: "kiosk rotation today mode; habit rows with the gated (disabled) affordances",
-                    scale: 0.5,
-                },
-                1000,
-                &wave2_golden_path("today-habits-kiosk", 0.5, 1000),
-                regen,
-            );
+            capture_today_habits_kiosk(driver, KIOSK_SCALE, regen);
         },
     );
-    assert!(
-        !regen,
-        "goldens regenerated — review the PNG diff before landing"
+    assert_regen_marker();
+}
+
+/// R1b at the analyzer-judged scale (#2307): the same gated kiosk
+/// posture witness at scale 1.0 (the #2288 R2 boundary).
+#[test]
+fn the_today_habits_kiosk_golden_holds_at_scale_one() {
+    pin_utc_zone();
+    let regen = regen_requested();
+    support::driver::run(
+        DriverOptions {
+            headless_renderer: true,
+        },
+        move |driver| {
+            capture_today_habits_kiosk(driver, 1.0, regen);
+        },
     );
+    assert_regen_marker();
 }
 
 /// R2a — the recur editor modal over the enriched fixture's recurring

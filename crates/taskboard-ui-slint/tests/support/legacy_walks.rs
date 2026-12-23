@@ -489,11 +489,12 @@ pub const KIOSK_SCALE: f64 = 0.5;
 /// The kiosk rotation hand-over settings for the goldens: the kiosk
 /// posture with a 1 s dwell so the today capture needs one clock step
 /// past the flip. The kiosk cells are matrix cells on the scale axis
-/// (#1392): the goldens claim the [`KIOSK_SCALE`] cell, so the
-/// capture renders at that scale — the kiosk fields layer on the same
+/// (#1392): the goldens claim their cell, so the capture renders at
+/// the caller's `scale` (the `KIOSK_SCALE` posture cell and the 1.0
+/// cells both mint here — #2307) — the kiosk fields layer on the same
 /// base the desktop matrix legs use (the frozen render clock, §6.2).
 #[must_use]
-pub fn kiosk_rotation_settings() -> UiSettings {
+pub fn kiosk_rotation_settings(scale: f64) -> UiSettings {
     UiSettings {
         kiosk: true,
         kiosk_rotation: Some(
@@ -503,7 +504,7 @@ pub fn kiosk_rotation_settings() -> UiSettings {
             )
             .expect("two distinct modes mint"),
         ),
-        ..pinned_clock_settings(KIOSK_SCALE)
+        ..pinned_clock_settings(scale)
     }
 }
 
