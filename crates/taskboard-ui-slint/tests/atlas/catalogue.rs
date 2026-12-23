@@ -70,7 +70,10 @@ fn capture_catalogue_cells(_driver: &mut SlintDriver, capture_date: &str, regen:
 /// the assertion below states the law).
 #[test]
 fn the_widget_catalogue_cells_hold_across_the_three_scales() {
-    common::run_capture_job(capture_catalogue_cells);
+    common::run_capture_job(
+        "the_widget_catalogue_cells_hold_across_the_three_scales",
+        capture_catalogue_cells,
+    );
 }
 
 /// One catalogue cell's probe-specific job: instantiate the probe

@@ -228,19 +228,28 @@ const REVIEW_WALK_META: SurfaceMeta = SurfaceMeta {
 /// the trivial settle).
 #[test]
 fn the_capture_overlay_remount_cells_hold() {
-    common::run_capture_job(capture_capture_overlay_cells);
+    common::run_capture_job(
+        "the_capture_overlay_remount_cells_hold",
+        capture_capture_overlay_cells,
+    );
 }
 
 /// The plan-next-day remount cells hold.
 #[test]
 fn the_plan_next_day_remount_cells_hold() {
-    common::run_capture_job(capture_plan_next_day_cells);
+    common::run_capture_job(
+        "the_plan_next_day_remount_cells_hold",
+        capture_plan_next_day_cells,
+    );
 }
 
 /// The review-walk remount cells hold.
 #[test]
 fn the_review_walk_remount_cells_hold() {
-    common::run_capture_job(capture_review_walk_cells);
+    common::run_capture_job(
+        "the_review_walk_remount_cells_hold",
+        capture_review_walk_cells,
+    );
 }
 
 /// The capture-overlay surface's capture job.
@@ -276,32 +285,44 @@ fn capture_review_walk_cells(driver: &mut SlintDriver, capture_date: &str, regen
 /// trivial settle).
 #[test]
 fn the_action_menu_remount_cells_hold() {
-    common::run_capture_job(capture_action_menu_cells);
+    common::run_capture_job(
+        "the_action_menu_remount_cells_hold",
+        capture_action_menu_cells,
+    );
 }
 
 /// The search-palette remount cells hold.
 #[test]
 fn the_search_palette_remount_cells_hold() {
-    common::run_capture_job(capture_search_palette_cells);
+    common::run_capture_job(
+        "the_search_palette_remount_cells_hold",
+        capture_search_palette_cells,
+    );
 }
 
 /// The settings remount cells hold.
 #[test]
 fn the_settings_remount_cells_hold() {
-    common::run_capture_job(capture_settings_cells);
+    common::run_capture_job("the_settings_remount_cells_hold", capture_settings_cells);
 }
 
 /// The settings rest posture's cell holds (Decision 53, #2032: the
 /// enabled normal `TextButton`s — the enabled-buttons golden).
 #[test]
 fn the_settings_enabled_atlas_cell_holds() {
-    common::run_capture_job(capture_settings_enabled_cell);
+    common::run_capture_job(
+        "the_settings_enabled_atlas_cell_holds",
+        capture_settings_enabled_cell,
+    );
 }
 
 /// The alarm-window remount cells hold.
 #[test]
 fn the_alarm_window_remount_cells_hold() {
-    common::run_capture_job(capture_alarm_window_cells);
+    common::run_capture_job(
+        "the_alarm_window_remount_cells_hold",
+        capture_alarm_window_cells,
+    );
 }
 
 /// The two settings jobs' shared mount (the chunk-3 D-2 law — ONE
@@ -482,7 +503,10 @@ fn capture_alarm_window_task_rule_cells(driver: &mut SlintDriver, capture_date: 
 /// #1893: the new row kind's content-sized cell — the #1390 law).
 #[test]
 fn the_alarm_window_task_rule_remount_cell_holds() {
-    common::run_capture_job(capture_alarm_window_task_rule_cells);
+    common::run_capture_job(
+        "the_alarm_window_task_rule_remount_cell_holds",
+        capture_alarm_window_task_rule_cells,
+    );
 }
 
 /// One alarm cell's job (deliberately not a `capture_*` fn — the

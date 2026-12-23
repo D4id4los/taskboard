@@ -465,43 +465,58 @@ fn capture_track_entries_form_cell(driver: &mut SlintDriver, capture_date: &str,
 /// regenerate), and verify the sidecar against the settled frame.
 #[test]
 fn the_status_panel_atlas_cell_holds() {
-    common::run_capture_job(capture_status_panel_cell);
+    common::run_capture_job(
+        "the_status_panel_atlas_cell_holds",
+        capture_status_panel_cell,
+    );
 }
 
 /// The export dialog atlas cell holds.
 #[test]
 fn the_export_dialog_atlas_cell_holds() {
-    common::run_capture_job(capture_export_dialog_cell);
+    common::run_capture_job(
+        "the_export_dialog_atlas_cell_holds",
+        capture_export_dialog_cell,
+    );
 }
 
 /// The habit-history atlas cell holds.
 #[test]
 fn the_habit_history_atlas_cell_holds() {
-    common::run_capture_job(capture_habit_history_cell);
+    common::run_capture_job(
+        "the_habit_history_atlas_cell_holds",
+        capture_habit_history_cell,
+    );
 }
 
 /// The stack-view atlas cell holds.
 #[test]
 fn the_stack_view_atlas_cell_holds() {
-    common::run_capture_job(capture_stack_view_cell);
+    common::run_capture_job("the_stack_view_atlas_cell_holds", capture_stack_view_cell);
 }
 
 /// The habit-edit atlas cell holds (#1961, the multi-board posture).
 #[test]
 fn the_habit_edit_atlas_cell_holds() {
-    common::run_capture_job(capture_habit_edit_cells);
+    common::run_capture_job("the_habit_edit_atlas_cell_holds", capture_habit_edit_cells);
 }
 
 /// The habit-edit read-only atlas cell holds (#1961).
 #[test]
 fn the_habit_edit_readonly_atlas_cell_holds() {
-    common::run_capture_job(capture_habit_edit_readonly_cell);
+    common::run_capture_job(
+        "the_habit_edit_readonly_atlas_cell_holds",
+        capture_habit_edit_readonly_cell,
+    );
 }
 
 /// The track-entries form-face atlas cell holds (#2083).
 #[test]
 fn the_track_entries_form_atlas_cell_holds() {
-    common::run_capture_job(capture_track_entries_form_cell);
+    common::run_capture_job(
+        "the_track_entries_form_atlas_cell_holds",
+        capture_track_entries_form_cell,
+    );
 }
 
 /// The stack-detail title's geometry law (#1909, operator ruling

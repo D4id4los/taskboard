@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use arc_swap::ArcSwap;
 
-use crate::common::Cell;
+use crate::common::{Cell, RegenRefusal, regen_job_contract};
 use crate::settle_hooks::{SETTLE_HOOKS, SettleHook};
 use crate::support;
 use crate::support::atlas_dump::Axes;
@@ -712,4 +712,60 @@ fn the_today_settle_loop_has_one_home() {
              fn {law_fn} is defined in {homes:?}"
         );
     }
+}
+
+/// T8 — the #2171 regen guard's pure fixture pin: the single-job
+/// contract refuses every spelling but the named single job. The env
+/// values are parameters, so this test writes no env, no corpus, and
+/// boots no Slint runtime (the settle-guard's pure-half/live-half
+/// split: the wiring in `run_capture_job` is the small live half any
+/// review sees).
+#[test]
+fn the_regen_job_contract_refuses_every_spelling_but_the_named_single_job() {
+    const JOB: &str = "the_named_single_capture_job";
+    let other = "the_other_capture_job";
+
+    // Unnamed: a regen run must name its one capture job.
+    assert!(matches!(
+        regen_job_contract(JOB, None, None),
+        Err(RegenRefusal::Unnamed)
+    ));
+
+    // Mismatch: the request names another job than this one.
+    assert!(matches!(
+        regen_job_contract(JOB, Some(other), None),
+        Err(RegenRefusal::Mismatch { ref requested, .. }) if requested == other
+    ));
+
+    // The green path: the named single job with no cross-check input
+    // (plain `cargo test` carries no running-test name).
+    assert!(
+        regen_job_contract(JOB, Some(JOB), None).is_ok(),
+        "the named single job is the one green spelling"
+    );
+
+    // The cross-check's green paths: the running name agrees — bare,
+    // and module-qualified (nextest's per-process NEXTEST_TEST_NAME
+    // carries the module path, measured on 0.9.148; the leaf segment
+    // is the registered job).
+    assert!(regen_job_contract(JOB, Some(JOB), Some(JOB)).is_ok());
+    assert!(
+        regen_job_contract(
+            JOB,
+            Some(JOB),
+            Some("primary::the_named_single_capture_job")
+        )
+        .is_ok()
+    );
+
+    // RunningMismatch: nextest runs another test — the copy-pasted
+    // call-site literal under nextest is caught, bare or qualified.
+    assert!(matches!(
+        regen_job_contract(JOB, Some(JOB), Some("primary::the_other_capture_job")),
+        Err(RegenRefusal::RunningMismatch { ref running, .. }) if running == "primary::the_other_capture_job"
+    ));
+    assert!(matches!(
+        regen_job_contract(JOB, Some(JOB), Some(other)),
+        Err(RegenRefusal::RunningMismatch { .. })
+    ));
 }
