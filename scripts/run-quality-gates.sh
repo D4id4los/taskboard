@@ -21,7 +21,8 @@
 #   scripts/run-quality-gates.sh                full §10 gate sequence
 #   scripts/run-quality-gates.sh <cmd> [args…]  run <cmd> under the same lock
 #                                               (e.g. a lone cargo nextest run)
-#   scripts/run-quality-gates.sh --status       report the current holder
+#   scripts/run-quality-gates.sh --status       report the current holder,
+#                                               the waiting queue (report-only)
 #
 # Two-mode cross-reference (2026-11-17): this script serializes but does
 # not floor-check-with-wait — the floor check here is a one-shot
@@ -86,7 +87,7 @@ usage() {
   cat >&2 <<'EOF'
 usage: scripts/run-quality-gates.sh                # full AGENTS.md §10 gate sequence
        scripts/run-quality-gates.sh <cmd> [args…]  # run <cmd> under the same lock
-       scripts/run-quality-gates.sh --status       # who holds the lock right now
+       scripts/run-quality-gates.sh --status       # who holds the lock + the waiting queue
 env:   GATES_LOCK_TIMEOUT  max wait for the lock in seconds (default 14400, 0 = forever)
        GATES_LOCK_POLL     max seconds between waiting messages (default 30)
 EOF
@@ -119,40 +120,6 @@ avail_mib() {
   awk '/^MemAvailable:/ { print int($2 / 1024); found=1; exit }
        END { exit found ? 0 : 1 }' /proc/meminfo 2>/dev/null
 }
-
-if [[ "${1:-}" == "--status" ]]; then
-  if flock -n "$lock_file" true 2>/dev/null; then
-    echo "run-quality-gates: lock is FREE: $lock_file"
-  else
-    echo "run-quality-gates: lock is HELD: $lock_file"
-    echo "  holder info (best effort — the lock itself lives in the kernel):"
-    sed 's/^/    /' "$lock_file" 2>/dev/null || true
-    # #1110: one short liveness probe — prev CPU sample now, the
-    # helper's internal cur sample ~1s later. The "lock is FREE/HELD"
-    # lines above are the machine-readable contract and are unchanged;
-    # this is an addition, report-only.
-    status_pid=$(gate_holder_pid "$lock_file" 2>/dev/null) || status_pid=""
-    status_cpu_prev=""
-    if [[ -n $status_pid ]]; then
-      status_cpu_prev=$(gate_holder_tree_cpu "$status_pid" 2>/dev/null) || status_cpu_prev=""
-    fi
-    sleep 1
-    case $(gate_holder_liveness "$lock_file" "$status_cpu_prev" 2>/dev/null || echo unknown) in
-      likely-hung)
-        echo "  holder liveness: likely-hung (no CPU time in the ~1s probe — triage that lane)" ;;
-      gone)
-        echo "  holder liveness: gone (the pid no longer exists; flock releases on death)" ;;
-    esac
-  fi
-  # Parity with scripts/memory-gate.sh --status: a status query never
-  # refuses, whatever the reading.
-  if avail="$(avail_mib)"; then
-    echo "run-quality-gates: MemAvailable ${avail} MiB (floor: ${floor} MiB)"
-  else
-    echo "run-quality-gates: MemAvailable unreadable (floor: ${floor} MiB)"
-  fi
-  exit 0
-fi
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
   usage
@@ -320,6 +287,104 @@ first_live_ticket() { # prints lowest live-or-unknown ticket | rc 1 none; GCs st
   [[ -n $found ]] || return 1
   printf '%s\n' "$found"
 }
+
+# ---- #2257 waiting-queue report (report-only) -------------------------
+# The status view classifies every t* ticket with the gate's own
+# ticket_is_live — no new heuristic. Live and unknown tickets are
+# queue entries in numeric (= lexical, zero-padded) ticket order;
+# unknown carries an explicit class=unknown marker and stays listed
+# (order-conservative, the scan's own semantics); stale tickets are a
+# COUNT only (garbage pending collection, not waiters). Strictly
+# read-only: no mkdir, no mint, no GC — GC stays the live waiters'
+# scan's job (first_live_ticket). The #1654 "no stale locks" law
+# covers the flock (kernel-owned), not tickets; this report makes
+# leftovers visible instead of assuming them away. Best effort, never
+# fatal: a vanished-mid-scan file is skipped; a status query never
+# refuses. Duplicated for the memory gate: scripts/memory-gate.sh
+# (#2210 block) — duplicated with a cross-reference there; shell, no
+# shared config.
+report_waiting_queue() { # report_waiting_queue <prefix> <tickets_dir>
+  local prefix=$1 tickets=$2
+  local waiting=0 stale=0 cls pid minted path name suffix entry
+  local -a entries=()
+  if [[ -d $tickets ]]; then
+    for path in "$tickets"/t*; do
+      [[ -e $path ]] || continue # vanished mid-scan: skip, never fatal
+      name=${path##*/}
+      if ticket_is_live "$path"; then
+        cls=0
+      elif (( $? == 1 )); then
+        stale=$((stale + 1))
+        continue
+      else
+        cls=2 # boot_id unreadable: possibly-live, order-conservative
+      fi
+      [[ -e $path ]] || continue # vanished between classify and read
+      # A field-less or vanished-mid-read ticket renders the field
+      # empty — best effort, never fatal (a status query never
+      # refuses); a bare assignment would let grep's no-match/vanish
+      # exit kill the report through pipefail + set -e.
+      pid=$(ticket_field pid "$path") || pid=""
+      minted=$(ticket_field minted "$path") || minted=""
+      suffix=""
+      if (( cls == 2 )); then
+        suffix=" class=unknown"
+      fi
+      entries+=("$(printf '  %d. %s pid=%s minted=%s%s' \
+        "$((${#entries[@]} + 1))" "$name" "$pid" "$minted" "$suffix")")
+      waiting=$((waiting + 1))
+    done
+  fi
+  printf '%s\n' \
+    "$prefix: queue: $waiting waiting, $stale stale (arrival order; report-only)"
+  for entry in "${entries[@]}"; do
+    printf '%s\n' "$entry"
+  done
+}
+
+# The --status branch sits BELOW the ticket helper block: the queue
+# report calls ticket_is_live/ticket_field, and bash resolves function
+# definitions in textual order (#2257 D5). The branch is self-contained
+# and still exits before any preflight/minting code, so behavior is
+# unchanged — a pure relocation plus the appended queue lines.
+if [[ "${1:-}" == "--status" ]]; then
+  if flock -n "$lock_file" true 2>/dev/null; then
+    echo "run-quality-gates: lock is FREE: $lock_file"
+  else
+    echo "run-quality-gates: lock is HELD: $lock_file"
+    echo "  holder info (best effort — the lock itself lives in the kernel):"
+    sed 's/^/    /' "$lock_file" 2>/dev/null || true
+    # #1110: one short liveness probe — prev CPU sample now, the
+    # helper's internal cur sample ~1s later. The "lock is FREE/HELD"
+    # lines above are the machine-readable contract and are unchanged;
+    # this is an addition, report-only.
+    status_pid=$(gate_holder_pid "$lock_file" 2>/dev/null) || status_pid=""
+    status_cpu_prev=""
+    if [[ -n $status_pid ]]; then
+      status_cpu_prev=$(gate_holder_tree_cpu "$status_pid" 2>/dev/null) || status_cpu_prev=""
+    fi
+    sleep 1
+    case $(gate_holder_liveness "$lock_file" "$status_cpu_prev" 2>/dev/null || echo unknown) in
+      likely-hung)
+        echo "  holder liveness: likely-hung (no CPU time in the ~1s probe — triage that lane)" ;;
+      gone)
+        echo "  holder liveness: gone (the pid no longer exists; flock releases on death)" ;;
+    esac
+  fi
+  # Parity with scripts/memory-gate.sh --status: a status query never
+  # refuses, whatever the reading.
+  if avail="$(avail_mib)"; then
+    echo "run-quality-gates: MemAvailable ${avail} MiB (floor: ${floor} MiB)"
+  else
+    echo "run-quality-gates: MemAvailable unreadable (floor: ${floor} MiB)"
+  fi
+  # #2257: the waiting queue, appended after the contract lines —
+  # every pre-existing line keeps its position (D4, pure append). The
+  # queue view never creates the dir, never mints, never GCs (D2).
+  report_waiting_queue "run-quality-gates" \
+    "${lock_file%/quality-gates.lock}/quality-gates-tickets"
+  exit 0
+fi
 
 # Liveness tick (#1110): sample the holder record, keep the previous
 # CPU sample across calls, count consecutive zero-delta polls. Sets
