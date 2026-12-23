@@ -217,6 +217,15 @@ async fn wait_shutdown(rx: &mut broadcast::Receiver<SystemEvent>) {
 /// The debounce is a trailing-edge quiet window: every matching event
 /// pushes the deadline out; when the window closes untouched, exactly
 /// one reload runs (US-1 AC-2 — a rename storm is one reload).
+///
+/// The foreign-edit detection's memory is the `seed` the caller hands
+/// in (#2267): the boot's own merge-inputs capture, taken at the boot
+/// decode (the settings-seed block) and carried here by the spawn
+/// glue. The first reload pass diffs against the file as the boot
+/// decoded it, so a foreign edit landing after the boot's capture —
+/// the whole boot tail included — still publishes on the first pass.
+/// `None` (the boot's read failed) seeds nothing: the first pass
+/// publishes nothing and advances the memory.
 pub(crate) async fn run(
     watched: PathBuf,
     mut events: mpsc::UnboundedReceiver<notify::Event>,
@@ -224,12 +233,13 @@ pub(crate) async fn run(
     system: broadcast::Sender<SystemEvent>,
     mut shutdown: broadcast::Receiver<SystemEvent>,
     clock: std::sync::Arc<dyn taskboard_domain::Clock>,
+    seed: Option<std::collections::BTreeMap<String, taskboard_domain::RoamingSettingValue>>,
 ) {
-    // The foreign-edit detection's memory, seeded from the boot decode:
-    // the first reload pass diffs against the file as the boot read it,
-    // so a foreign edit that predates the first event still publishes.
-    let mut last_explicit =
-        crate::ui::roaming_merge_inputs(Some(&watched)).map(|inputs| inputs.explicit);
+    // The foreign-edit detection's memory: the boot decode's map,
+    // handed in by the spawn glue (#2267) — never a fresh read here,
+    // which would swallow a foreign edit landing between the boot
+    // decode and this actor's first poll.
+    let mut last_explicit = seed;
     loop {
         // Arm: the first matching event starts the quiet window.
         let mut deadline = tokio::time::Instant::now() + QUIET_WINDOW;
@@ -281,10 +291,16 @@ pub(crate) async fn run(
 /// Returns the spawned actor's join handle (`None` — no task spawned
 /// — on the setup-failure fallback; `None` as well when the resolved
 /// path has no parent directory to watch, the same fallback class).
+///
+/// The `seed` contract (#2267): the caller hands the boot's own
+/// merge-inputs capture, which becomes the actor's foreign-edit memory
+/// — the first reload pass diffs against the file as the boot decoded
+/// it, never a fresh read at the actor's first poll.
 pub(crate) fn spawn(
     system: &broadcast::Sender<SystemEvent>,
     engine: &taskboard_state::EngineHandle,
     resolved_path: PathBuf,
+    seed: Option<std::collections::BTreeMap<String, taskboard_domain::RoamingSettingValue>>,
 ) -> Option<tokio::task::JoinHandle<()>> {
     let Some(parent) = resolved_path.parent().filter(|p| !p.as_os_str().is_empty()) else {
         tracing::warn!(path = %resolved_path.display(), "config watcher: no parent directory to watch");
@@ -343,6 +359,8 @@ pub(crate) fn spawn(
             // (the sync_actor_config convention). Tests drive `run`
             // directly with their own seam.
             std::sync::Arc::new(taskboard_domain::SystemClock),
+            // The boot's own capture, handed through verbatim (#2267).
+            seed,
         )
         .await;
     }))
@@ -451,6 +469,9 @@ mod tests {
         tokio::time::pause();
         let mut outcomes = app.system.subscribe();
         let (event_tx, event_rx) = mpsc::unbounded_channel();
+        // The pre-storm capture: the seed `run` would have read at its
+        // first poll (behaviour-identical — the file is never edited
+        // mid-storm, so the capture equals that read).
         let handle = tokio::spawn(run(
             watched.clone(),
             event_rx,
@@ -458,6 +479,7 @@ mod tests {
             app.system.clone(),
             app.system.subscribe(),
             std::sync::Arc::new(taskboard_domain::SystemClock),
+            crate::ui::roaming_merge_inputs(Some(&watched)).map(|inputs| inputs.explicit),
         ));
 
         // The storm: six raw events within the window.
@@ -809,6 +831,119 @@ mod tests {
             clock.instant(),
             "the publish stamped the pass's fresh clock"
         );
+        app.shutdown().await;
+    }
+
+    /// `foreign_edit_landing_between_boot_decode_and_first_poll_still_publishes`
+    /// (#2267): the window between the boot's merge-inputs read (the
+    /// settings-seed block) and the actor's first poll. A foreign
+    /// roam-set edit landing inside it is part of what the boot
+    /// served — the first reload pass must still publish it (US-7/S1's
+    /// config-file leg). Deterministic staging: on the current-thread
+    /// test runtime the spawned actor body is first polled at the
+    /// test's first `.await`, so the edit written after the spawn but
+    /// before the first await is provably inside the seed window —
+    /// the production bug's exact ordering, never a sleep, never
+    /// wall-clock timing.
+    #[tokio::test]
+    async fn foreign_edit_landing_between_boot_decode_and_first_poll_still_publishes() {
+        // Dated pin: the ambient gate, `clean_ambient`'s doc (#1113).
+        if !clean_ambient() {
+            return;
+        }
+        // The boot decodes the roam-less file on the live clock (the
+        // storm test's ordering precedent: the paused clock
+        // auto-advances on idle, which would fire the storage pool's
+        // connect timeout mid-boot).
+        let fixture = crate::test_support::standalone_boot_fixture("seed-window").await;
+        let app = fixture.app;
+        // The boot's own capture, taken where the boot takes it (the
+        // settings-seed block's shape) and BEFORE the edit below — the
+        // seed the boot hands the actor in production (#2267).
+        let boot_seed = crate::ui::roaming_merge_inputs(Some(&fixture.config_path))
+            .map(|inputs| inputs.explicit);
+        tokio::time::pause();
+        let mut outcomes = app.system.subscribe();
+        let (event_tx, event_rx) = mpsc::unbounded_channel();
+        let handle = tokio::spawn(run(
+            fixture.config_path.clone(),
+            event_rx,
+            app.engine.clone(),
+            app.system.clone(),
+            app.system.subscribe(),
+            std::sync::Arc::new(taskboard_domain::test_support::FrozenClock::from_secs(
+                6_000,
+            )),
+            boot_seed,
+        ));
+        // The foreign edit lands INSIDE the window: after the boot's
+        // decode, before the actor's first poll — no `.await` sits
+        // between the spawn and this write (`std::fs`, not
+        // `tokio::fs`).
+        std::fs::write(&fixture.config_path, "[ui]\ndue_soon_days = 7\n")
+            .expect("the foreign edit");
+        event_tx
+            .send(raw_event(
+                EventKind::Modify(ModifyKind::Data(notify::event::DataChange::Any)),
+                &fixture.config_path,
+            ))
+            .expect("the actor lives");
+        // The actor's first poll happens inside this first, 1 ms arm
+        // advance: the seed read executes here — after the edit, the
+        // bug's exact window — and the matching event (already queued)
+        // arms the quiet window's deadline at poll time. One combined
+        // advance cannot both arm and fire: a deadline armed at first
+        // poll sits QUIET_WINDOW past the already-advanced clock.
+        tokio::time::advance(Duration::from_millis(1)).await;
+        // Strictly past the deadline armed above: a timer fires when
+        // the clock reaches its deadline, and advancing exactly the
+        // window would land the clock ON it.
+        tokio::time::advance(QUIET_WINDOW + Duration::from_millis(1)).await;
+        // The broadcast is sent after the engine's writes land (`run`'s
+        // reload arm), so receipt here is terminal state; the
+        // early-break spin polls it with a bounded budget (yield_now
+        // only, never a sleep).
+        let mut published = false;
+        for _ in 0..2_000 {
+            tokio::task::yield_now().await;
+            while let Ok(event) = outcomes.try_recv() {
+                published |= matches!(event, SystemEvent::ConfigReload(_));
+            }
+            if published {
+                break;
+            }
+        }
+        assert!(published, "the reload pass ran for the boot-window edit");
+        // The load-bearing assert: the foreign edit published — the
+        // home row exists with the edited value. A seed swallowed by
+        // the edit (a fresh read at the actor's first poll — the
+        // reverted shape) makes the first pass diff against the
+        // post-edit file and publish nothing.
+        let state = app.engine.shared_state().load();
+        let row = state
+            .roaming
+            .0
+            .get("due_soon_days")
+            .expect("the boot-window foreign edit published the home row");
+        assert_eq!(
+            row.value,
+            taskboard_domain::RoamingSettingValue::DueSoonDays(
+                taskboard_domain::DueSoonDays::new(7).expect("in range")
+            )
+        );
+        assert_eq!(
+            state.settings.due_soon_days.get(),
+            7,
+            "the merged effective snapshot applied"
+        );
+        // Shutdown ordering (the storm test's shape).
+        app.system
+            .send(SystemEvent::Shutdown)
+            .expect("the actor subscribes");
+        tokio::time::timeout(Duration::from_secs(5), handle)
+            .await
+            .expect("the actor ended on Shutdown")
+            .expect("the actor task joined cleanly");
         app.shutdown().await;
     }
 }
