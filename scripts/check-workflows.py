@@ -27,13 +27,14 @@ Checks enforced:
   or composite-action step) resolves inside the repository root to either a
   file or a directory containing ``action.yml``, ``action.yaml``, or
   ``Dockerfile``.
-- Name-like values carry no plain `` #`` (``#2280``, ``#2324``, ``#2342``):
-  a space-hash starts a YAML comment, so the value is silently truncated —
-  step/job ``name:`` values, workflow ``name:``/``run-name:`` and
+- Name-like values carry no plain `` #`` (``#2280``, ``#2324``, ``#2342``,
+  ``#2345``): a space-hash starts a YAML comment, so the value is silently
+  truncated — step/job ``name:`` values, workflow ``name:``/``run-name:`` and
   composite-action ``name:``/``description:`` and composite-action input/
-  output ``description:`` values; the evidence is the raw source line at the
-  scalar's start mark, which still holds the text the parsed value has
-  already lost.
+  output ``description:`` values, and workflow-trigger input ``description:``
+  values (under ``on.workflow_dispatch``/``on.workflow_call``); the evidence
+  is the raw source line at the scalar's start mark, which still holds the
+  text the parsed value has already lost.
 
 Usage:
   python3 scripts/check-workflows.py              # lint this repository
@@ -480,10 +481,10 @@ def _name_candidates(root: yaml.Node, *, composite: bool) -> Iterator[tuple[str,
     already lost the tail of any name truncated by a plain `` #``. Candidates
     are the workflow top-level ``name:``/``run-name:`` keys, the composite
     top-level ``name:``/``description:`` keys, the step/job ``name:`` keys,
-    and the composite ``inputs.<id>.description``/``outputs.<id>.description``
-    keys (#2342); ``with:``/``env:`` values and the workflow-trigger input
-    descriptions (``on.workflow_dispatch``/``on.workflow_call``) stay out of
-    scope (#2345).
+    the composite ``inputs.<id>.description``/``outputs.<id>.description``
+    keys (#2342), and the workflow-trigger input ``description:`` keys under
+    ``on.workflow_dispatch``/``on.workflow_call`` (#2345); ``with:``/``env:``
+    values stay out of scope.
     """
     for key in ("name", "description") if composite else ("name", "run-name"):
         node = _mapping_value_node(root, key)
@@ -507,6 +508,24 @@ def _name_candidates(root: yaml.Node, *, composite: bool) -> Iterator[tuple[str,
         for loc, node in _iter_step_name_nodes(steps_node):
             yield f"runs.{loc}", node
         return
+    on_node = _mapping_value_node(root, "on")
+    if isinstance(on_node, yaml.MappingNode):
+        for event in ("workflow_dispatch", "workflow_call"):
+            event_node = _mapping_value_node(on_node, event)
+            if not isinstance(event_node, yaml.MappingNode):
+                continue  # absent, null, or a non-mapping trigger: nothing to descend
+            inputs_node = _mapping_value_node(event_node, "inputs")
+            if not isinstance(inputs_node, yaml.MappingNode):
+                continue  # trigger without inputs: nothing to descend
+            for id_node, entry_node in inputs_node.value:
+                if not (
+                    isinstance(id_node, yaml.ScalarNode)
+                    and isinstance(entry_node, yaml.MappingNode)
+                ):
+                    continue  # exotic key / non-mapping entry cannot carry a description
+                description_node = _mapping_value_node(entry_node, "description")
+                if description_node is not None:
+                    yield f"on.{event}.inputs.{id_node.value}.description", description_node
     jobs_node = _mapping_value_node(root, "jobs")
     if not isinstance(jobs_node, yaml.MappingNode):
         return
@@ -552,15 +571,18 @@ def _scan_name_scalar(node: yaml.Node, lines: list[str]) -> tuple[int, str] | No
 def _check_name_space_hash(
     rel: str, file_path: Path, *, composite: bool, violations: list[Violation]
 ) -> None:
-    """Reject a plain `` #`` inside a name-like scalar (#2280, #2324, #2342).
+    """Reject a plain `` #`` inside a name-like scalar (#2280, #2324, #2342,
+    #2345).
 
     A space-hash starts a YAML comment in a plain scalar, so the parsed name
     has silently lost its tail before any rule reads it; the raw line at the
     scalar's start mark still holds the full intended name. Candidates are
     the step/job ``name:`` keys, the workflow top-level
     ``name:``/``run-name:`` keys, the composite top-level
-    ``name:``/``description:`` keys, and the composite
-    ``inputs.<id>.description``/``outputs.<id>.description`` keys (#2342).
+    ``name:``/``description:`` keys, the composite
+    ``inputs.<id>.description``/``outputs.<id>.description`` keys (#2342),
+    and the workflow-trigger input ``description:`` keys under
+    ``on.workflow_dispatch``/``on.workflow_call`` (#2345).
     Files whose parse already failed are reported by yaml-error/duplicate-key,
     so compose failures return silently.
     """
@@ -1361,6 +1383,105 @@ runs:
         [
             (".github/actions/io-desc-space-hash-bad/action.yml", "name-space-hash"),
             (".github/actions/io-desc-space-hash-bad/action.yml", "name-space-hash"),
+        ],
+    )
+
+    # 18. Workflow-trigger input descriptions enter the same walk and share
+    # the code (#2345). Suites 10, 16 and 17 pin the scan's skip-list at
+    # step, top level and composite-nested level; this suite pins the
+    # WORKFLOW branch's descent into the trigger subtree
+    # (``on.workflow_dispatch``/``on.workflow_call`` ``inputs:``): plain
+    # nested descriptions flag on both events, while the quoted, block,
+    # empty-value and non-candidate-key (``required:``/``default:``/
+    # ``type:``/``options:``) shapes stay legal, and composite-action
+    # descriptions stay the composite descent's candidates only (#2342).
+    run_case(
+        "18-trigger-input-description-space-hash",
+        {
+            ".github/workflows/trigger-desc-space-hash.yml": """\
+name: Trigger Desc Space Hash Fixture
+on:
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: Optional probe command (see #1671 for the contract)
+        required: false
+        default: probe
+  workflow_call:
+    inputs:
+      scope:
+        description: Sweep scope (probe + #1671 retry)
+        required: false
+        default: full
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+""",
+            ".github/workflows/trigger-desc-neg-quoted-empty.yml": """\
+name: Trigger Desc Neg Quoted Empty
+on:
+  workflow_dispatch:
+    inputs:
+      components:
+        description: "Packages to install (probe + #1671)"
+        required: false
+  workflow_call:
+    inputs:
+      hashtag:
+        description: #hashtag
+        required: false
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+""",
+            ".github/workflows/trigger-desc-neg-block-noncandidate.yml": """\
+name: Trigger Desc Neg Block Noncandidate
+on:
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: >-
+          Optional probe command (see #1671 for the contract).
+          See #2227 for the pinned versions.
+        required: true
+        type: choice
+        options:
+          - probe
+          - full
+  workflow_call:
+    inputs:
+      scope:
+        description: Clean plain call description without a hash marker
+        required: false
+        default: sweep everything # a trailing comment on a non-candidate key
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+""",
+            ".github/actions/trigger-desc-neg-composite/action.yml": """\
+name: Trigger Desc Neg Composite
+description: Composite descriptions stay the composite descent's candidates
+inputs:
+  probe:
+    description: Clean plain input description without a hash marker
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: echo hi
+""",
+        },
+        [
+            (".github/workflows/trigger-desc-space-hash.yml", "name-space-hash"),
+            (".github/workflows/trigger-desc-space-hash.yml", "name-space-hash"),
         ],
     )
 
