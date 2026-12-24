@@ -103,10 +103,16 @@ leaves it in place, the dispatcher owns teardown).
    moves; `emit_exports`, `poll_ready`, `install_deck*`,
    `create_it_user`, `mint_app_password`, `cmd_down` are untouched.
 2. `tests/scripts/nextcloud-it-setup-test.sh` — new file, ~140-170
-   lines, the house fixture pattern (see §5): `mktemp -d` scratch with
-   `trap` cleanup, `fail()` helper, numbered `ok N -` lines, final
-   `nextcloud-it-setup fixture: N/N ok` summary, all assertions
-   typed/structural.
+   lines, the house fixture pattern (see §5) with ONE documented
+   departure (stage-3 correction, post-dispatch: matches the landed
+   test): rows collect their verdicts and report together instead of
+   aborting at the first failure — the house fail-fast `fail()` cannot
+   show §5's ONE RED run with the version row failing while the
+   stdout-contract row passes; the summary still exits nonzero on any
+   failed row (`nextcloud-it-setup fixture: N/3 failed`; `3/3 ok` on
+   green). Otherwise the house shape: `mktemp -d` scratch with `trap`
+   cleanup set before anything can exit, numbered `ok N -` lines, all
+   assertions typed/structural.
 3. `.github/workflows/ci.yml` — +7-9 lines: one step in the fixture
    block (`.github/workflows/ci.yml:196-328`), named
    `Nextcloud-IT-Setup Fixture Test`, `run: bash
@@ -204,7 +210,10 @@ exactly, per the commit-clippy-mode precedent):
 
 **One bite**: revert the two `report_*` call sites in `cmd_up` → row 1
 goes red; re-point either report's output to stdout (drop its `>&2`) →
-row 2 goes red (stdout is no longer exactly the export block). Each
+row 2 goes red (stdout is no longer exactly the export block) and row 1
+goes red with it — the same hunk moves the version line off stderr, so
+the two-row red is one hunk's direct consequence, not a second defect
+(stage-3 correction, post-dispatch: matches the landed evidence). Each
 asserted behaviour has exactly one reverting hunk.
 
 **The live docker tier (stage 2's real-server verification, after the
