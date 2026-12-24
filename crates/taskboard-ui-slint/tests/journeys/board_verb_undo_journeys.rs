@@ -11,13 +11,15 @@
 //! fake-engine boundary + the typed window facts (the strips'
 //! `RecoveryFacts` flags — the caption text is never an oracle).
 
+use crate::journeys_support::state_habit;
 use crate::support;
 
+use slint::Model as _;
 use support::driver::JourneyDriver as _;
 use support::fixture;
 use support::harness::Harness;
 
-use taskboard_domain::ids::BoardId;
+use taskboard_domain::ids::{BoardId, HabitId, LabelId};
 use taskboard_domain::{CommandError, RedoConsent, StateCommand};
 use taskboard_ui_slint::actions::ActionId;
 
@@ -151,6 +153,45 @@ fn commit_board_delete(harness: &mut Harness) {
         .window()
         .invoke_board_delete_strip_confirmed();
     harness.driver.advance_time(0);
+}
+
+/// Seeds the cascade's subjects: two live habits on board one (the
+/// shared journeys-support recipe, #2194), two live labels (the
+/// fixture's shared seeder), and one tombstoned habit on board two —
+/// the fold-must-preserve discriminator, hand-seeded into the roster
+/// (the undo-family file's documented idiom). Returns the two
+/// board-one habit ids and the green label id.
+fn seed_cascade_subjects(
+    state: &mut taskboard_domain::AppState,
+    fx: &fixture::TwoBoardFixture,
+) -> (HabitId, HabitId, LabelId) {
+    state_habit(state, fx.board_one);
+    state_habit(state, fx.board_one);
+    state_habit(state, fx.board_two);
+    let board_one_ids: Vec<HabitId> = state
+        .habits
+        .habits
+        .values()
+        .filter(|habit| habit.board == fx.board_one)
+        .map(|habit| habit.id)
+        .collect();
+    assert_eq!(board_one_ids.len(), 2, "two live board-one habits seeded");
+    let discriminator = {
+        let habit = state
+            .habits
+            .habits
+            .values_mut()
+            .find(|habit| habit.board == fx.board_two)
+            .expect("the board-two habit row");
+        habit.deleted = true;
+        taskboard_domain::RestoreRow {
+            id: habit.id,
+            name: habit.title.clone(),
+        }
+    };
+    state.roster.tombstoned_habits = vec![discriminator];
+    let (green, _red) = fixture::seed_labels(state, fx.board_one, &[]);
+    (board_one_ids[0], board_one_ids[1], green)
 }
 
 /// US-2/S1 (W-1, US-3/S1): arming the delete mounts the consent strip
@@ -469,6 +510,179 @@ fn us2_s5_redo_cancelled_delete_stays_on_stack() {
         assert!(
             !harness.handle.window().get_board_delete_armed(),
             "the foreign settle disarms the re-armed strip"
+        );
+    });
+}
+
+/// US-2/S6 (#2287, the cascade face): the settled board delete's
+/// cascade tombstones enter the deleted sections — the fake's settle
+/// folds both roster halves at the cascade's tail (the engine's
+/// derive-at-publish continuity), so the deleted board's habits and
+/// labels join the restore sections while the unrelated board-two
+/// tombstone carries.
+#[test]
+fn us2_s6_cascade_tombstones_enter_the_deleted_sections() {
+    let (fx, mut state) = fixture::two_board_state();
+    let (h1, h2, green) = seed_cascade_subjects(&mut state, &fx);
+    let discriminator = state.roster.tombstoned_habits[0].id;
+    board_journey(state, move |harness| {
+        assert_eq!(
+            harness
+                .handle
+                .window()
+                .get_habits_deleted_rows()
+                .row_count(),
+            1,
+            "the hand-seeded discriminator renders (the precondition)"
+        );
+        commit_board_delete(harness);
+        harness.engine.settle(&harness.handle);
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        let snapshot = harness.engine.snapshot();
+        assert_eq!(
+            window.get_habits_deleted_rows().row_count(),
+            3,
+            "the cascade's tombstones enter the deleted-habits section"
+        );
+        assert!(window.get_habits_has_deleted(), "the section's flag is set");
+        for habit in [h1, h2, discriminator] {
+            assert!(
+                snapshot
+                    .roster
+                    .tombstoned_habits
+                    .iter()
+                    .any(|row| row.id == habit),
+                "the roster carries the tombstoned habit {habit:?}"
+            );
+        }
+        assert!(
+            snapshot
+                .roster
+                .tombstoned_labels
+                .iter()
+                .any(|row| row.id == green),
+            "the labels half carries the cascade's green label"
+        );
+    });
+}
+
+/// US-2/S7 (#2287, the undo face): the undo of the folded delete
+/// drains the cascade's tombstones — the restored rows leave the
+/// deleted-habits section and the labels half, while the unrelated
+/// board-two tombstone survives (the stale-present shape the
+/// unguarded section would render without the face's fold).
+#[test]
+fn us2_s7_delete_undo_drains_the_cascade_tombstones() {
+    let (fx, mut state) = fixture::two_board_state();
+    let (h1, h2, green) = seed_cascade_subjects(&mut state, &fx);
+    board_journey(state, move |harness| {
+        commit_board_delete(harness);
+        harness.engine.settle(&harness.handle);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness
+                .handle
+                .window()
+                .get_habits_deleted_rows()
+                .row_count(),
+            3,
+            "the cascade entered the section (the midpoint — the cascade arm's face)"
+        );
+        harness.press(ActionId::AppUndo);
+        harness.driver.advance_time(0);
+        harness.engine.settle(&harness.handle);
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        let snapshot = harness.engine.snapshot();
+        assert!(
+            !snapshot.habits.habits[&h1].deleted,
+            "the undo restored the first cascaded habit"
+        );
+        assert!(
+            !snapshot.habits.habits[&h2].deleted,
+            "the undo restored the second cascaded habit"
+        );
+        assert_eq!(
+            window.get_habits_deleted_rows().row_count(),
+            1,
+            "the section drains to the unrelated tombstone"
+        );
+        assert!(
+            !snapshot
+                .roster
+                .tombstoned_labels
+                .iter()
+                .any(|row| row.id == green),
+            "the labels half drains the restored label"
+        );
+    });
+}
+
+/// US-2/S8 (#2287, the redo face): the consented redo replay
+/// re-tombstones the restored subtree and the cascade's tombstones
+/// re-enter the sections — the delete → undo → redo round-trip keeps
+/// the fake's published roster derived at every face.
+#[test]
+fn us2_s8_delete_redo_reenters_the_cascade_tombstones() {
+    let (fx, mut state) = fixture::two_board_state();
+    let (h1, h2, green) = seed_cascade_subjects(&mut state, &fx);
+    board_journey(state, move |harness| {
+        commit_board_delete(harness);
+        harness.engine.settle(&harness.handle);
+        harness.press(ActionId::AppUndo);
+        harness.driver.advance_time(0);
+        harness.engine.settle(&harness.handle);
+        harness.driver.advance_time(0);
+        assert_eq!(
+            harness
+                .handle
+                .window()
+                .get_habits_deleted_rows()
+                .row_count(),
+            1,
+            "the drained state before the redo (the midpoint — the undo arm's face)"
+        );
+        let pinned = harness
+            .engine
+            .snapshot()
+            .undo
+            .redo_delete
+            .expect("the undo published the redo-delete target");
+        harness.press(ActionId::AppRedo);
+        harness.driver.advance_time(0);
+        harness
+            .handle
+            .window()
+            .invoke_board_delete_strip_confirmed();
+        harness.driver.advance_time(0);
+        harness.assert_commands(&[StateCommand::Redo {
+            consent: RedoConsent::ForEntry(pinned.entry),
+        }]);
+        harness.engine.settle(&harness.handle);
+        harness.driver.advance_time(0);
+        let window = harness.handle.window();
+        let snapshot = harness.engine.snapshot();
+        assert!(
+            snapshot.habits.habits[&h1].deleted,
+            "the redo re-tombstoned the first cascaded habit"
+        );
+        assert!(
+            snapshot.habits.habits[&h2].deleted,
+            "the redo re-tombstoned the second cascaded habit"
+        );
+        assert_eq!(
+            window.get_habits_deleted_rows().row_count(),
+            3,
+            "the cascade's tombstones re-enter the deleted-habits section"
+        );
+        assert!(
+            snapshot
+                .roster
+                .tombstoned_labels
+                .iter()
+                .any(|row| row.id == green),
+            "the labels half re-enters the cascade's green label"
         );
     });
 }
