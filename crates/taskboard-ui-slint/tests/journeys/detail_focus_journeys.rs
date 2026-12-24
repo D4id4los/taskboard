@@ -169,6 +169,40 @@ fn row4_scheduled_cell_return_opens_the_scheduled_editor() {
     });
 }
 
+/// The detail ladder's census publish (the #2290 oracle): walking the
+/// metadata cells leaves exactly the focused cell counted — each
+/// abandoned cell's gain/loss pair nets zero and the focused cell's
+/// own gain pays one. The count is the reservation's one input; a
+/// sign-flipped publish pays the loss +1 and the (re-baselined) gain
+/// 0, so the two abandoned cells read 2 against the pinned 1, and a
+/// dropped publish reads 0. The walk must pass TWO abandoned stops:
+/// one abandoned stop reads 1 under the inversion too (the row3 mask
+/// the issue records).
+#[test]
+fn the_detail_walk_counts_exactly_the_focused_cell() {
+    golden_state_journey(|_state| {
+        let preset = Preset::Emacs;
+        let mut harness = JourneyHarness::mount(detail_fixture_state(), preset);
+        open_detail_first_card(&mut harness, preset);
+        walk_to(&mut harness, preset, "Edit start date");
+        assert_eq!(
+            activation_focus_count(&harness),
+            1,
+            "the walked-to scheduled cell is the one counted stop"
+        );
+    });
+}
+
+/// The `EditingFacts.activation-focus-count` read (the census-publish
+/// oracle — the reservation's one input).
+fn activation_focus_count(harness: &JourneyHarness) -> i32 {
+    harness
+        .handle
+        .window()
+        .global::<taskboard_ui_slint::EditingFacts>()
+        .get_activation_focus_count()
+}
+
 /// Row 5 — the start-tracking button: Return dispatches the same
 /// command the click does (click ≡ key); the title never arms.
 #[test]
