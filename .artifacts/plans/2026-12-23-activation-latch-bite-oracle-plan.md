@@ -262,15 +262,18 @@ fn activation_focus_count(harness: &JourneyHarness) -> i32 {
 ### 2.2 Oracle B (EXISTING — proof 2): row7, re-pointed, zero bytes
 
 `row7_importance_cell_return_opens_the_picker`
-(detail_focus_journeys.rs:201) is proof 2's canonical oracle from
-this plan forward. The chunk adds NO test for it; stage 2 produces
+(detail_focus_journeys.rs:201 on the #2179 head; :235 on this
+branch's tree — Oracle A's insertion moved it down 34 lines) is
+proof 2's canonical oracle from this plan forward. The chunk adds NO test for it; stage 2 produces
 its bite-proof evidence by running the dropdown flips against it
 (§3 step 3):
 
 - the inversion — `ui/widgets/dropdown.slint:486` becomes
   `ActivationLatch.edge(!self.activation-focused, self.activation-latch);`
-  → RED at detail_focus_journeys.rs:213 (`!title_edit_open` fails —
-  `TaskTitleEdit` routed, the title editor armed);
+  → RED at detail_focus_journeys.rs:245 on this branch's tree — :213
+  was the pre-insertion line measured on the #2179 head
+  (`!title_edit_open` fails — `TaskTitleEdit` routed, the title
+  editor armed);
 - the drop — the same line becomes
   `ActivationLatch.edge(false, self.activation-latch);` → RED at the
   same line.
@@ -316,9 +319,10 @@ default):
 ## 4. Allowed diff, gates, PR shape
 
 - **The whole allowed diff**: `crates/taskboard-ui-slint/tests/journeys/detail_focus_journeys.rs`
-  (one test + one 4-line helper) and the plan file. **Zero production
-  bytes** — no `.slint`, no `src/`, no other test file, no goldens, no
-  snapshots. A sixth path is a plan violation.
+  (one test + the file-local read helper — the §2.1 snippet: a 7-line
+  function plus its 2-line doc comment) and the plan file. **Zero
+  production bytes** — no `.slint`, no `src/`, no other test file, no
+  goldens, no snapshots. A sixth path is a plan violation.
 - Targeted RED/GREEN run spelling (the journeys files are modules of
   the `journey_suites` test target):
 
@@ -340,8 +344,9 @@ default):
   — pass iff exit 0 AND no `counted:` line reports more than 0 new
   lines; quote the exact lines. The designed window-breakers: the new
   test's body diverges from its neighbours after the 3-line preamble
-  (the walk target, the read helper, the assert), and the helper is
-  4 lines (under the 12-line minimum) with a distinct doc comment.
+  (the walk target, the read helper, the assert), and the helper is a
+  9-line block (a 7-line function plus its 2-line doc comment — under
+  the 12-line minimum, and unlike every neighbour's doc comment).
 - **Commit**: one standalone-green commit — subject
   `test(ui): the detail ladder census counts exactly the focused cell (#2290)`,
   body quoting the RED/GREEN evidence for BOTH oracles (the four
@@ -462,7 +467,7 @@ LONG-COMMAND DISCIPLINE (binding): a subagent is killed after ~600s without obse
 
 3. TDD-first, but this chunk's RED is TRANSIENT (bite-proof discipline, #2179 §4's shape with the two corrections in plan §3): the tree must be GREEN before and after each flip; the flips are throwaway edits restored BYTE-EXACT by hand (Read before Write; never git checkout -- over live work; git status --short must show only the staged test file + plan file between steps).
 
-4. Write Oracle A per plan §2.1 EXACTLY: the test the_detail_walk_counts_exactly_the_focused_cell and the 4-line activation_focus_count helper, in crates/taskboard-ui-slint/tests/journeys/detail_focus_journeys.rs immediately after row4_scheduled_cell_return_opens_the_scheduled_editor. Zero production bytes anywhere (plan §4's exhaustive allowed diff). Then run it UNPERTURBED (targeted spelling, backgrounded — the first build on this lane is cold):
+4. Write Oracle A per plan §2.1 EXACTLY: the test the_detail_walk_counts_exactly_the_focused_cell and the activation_focus_count helper (the §2.1 snippet — a 7-line function plus its 2-line doc comment), in crates/taskboard-ui-slint/tests/journeys/detail_focus_journeys.rs immediately after row4_scheduled_cell_return_opens_the_scheduled_editor. Zero production bytes anywhere (plan §4's exhaustive allowed diff). Then run it UNPERTURBED (targeted spelling, backgrounded — the first build on this lane is cold):
 
    cd /home/viktoria/nextcloud/viktoria/programming/taskboard-WT-test-activation-latch-bite-oracle-2026-12-23 && scripts/memory-gate.sh cargo nextest run -p taskboard-ui-slint --test journey_suites the_detail_walk_counts_exactly_the_focused_cell
 
@@ -470,7 +475,7 @@ LONG-COMMAND DISCIPLINE (binding): a subagent is killed after ~600s without obse
 
 5. Oracle A bite-proofs (plan §3 step 2): flip ui/widgets/activation-stop.slint:50 to `ActivationLatch.edge(!self.focused, self.activation-latch);` → re-run the filter → quote RED (assert_eq left: 2, right: 1, "the walked-to scheduled cell is the one counted stop") → restore BYTE-EXACT → re-run GREEN. Then the drop spelling `ActivationLatch.edge(false, self.activation-latch);` → RED (left: 0, right: 1) → restore → GREEN. Quote all four runs.
 
-6. Oracle B bite-proofs (plan §3 step 3, ZERO bytes): flip ui/widgets/dropdown.slint:486 to `ActivationLatch.edge(!self.activation-focused, self.activation-latch);` → run `scripts/memory-gate.sh cargo nextest run -p taskboard-ui-slint --test journey_suites row7_importance_cell_return_opens_the_picker` → quote RED at detail_focus_journeys.rs:213 → restore BYTE-EXACT → GREEN. Then the drop spelling `ActivationLatch.edge(false, self.activation-latch);` → RED → restore → GREEN. Quote all four runs. If row7 does NOT redden under a flip, the plan's §1.1 reading is wrong somewhere — STOP and report; do not re-point at another test unilaterally.
+6. Oracle B bite-proofs (plan §3 step 3, ZERO bytes): flip ui/widgets/dropdown.slint:486 to `ActivationLatch.edge(!self.activation-focused, self.activation-latch);` → run `scripts/memory-gate.sh cargo nextest run -p taskboard-ui-slint --test journey_suites row7_importance_cell_return_opens_the_picker` → quote RED at detail_focus_journeys.rs:245 (the branch-tree line after Oracle A's insertion; :213 was the pre-insertion measurement on the #2179 head) → restore BYTE-EXACT → GREEN. Then the drop spelling `ActivationLatch.edge(false, self.activation-latch);` → RED → restore → GREEN. Quote all four runs. If row7 does NOT redden under a flip, the plan's §1.1 reading is wrong somewhere — STOP and report; do not re-point at another test unilaterally.
 
 7. Commit ONE standalone-green commit: subject `test(ui): the detail ladder census counts exactly the focused cell (#2290)`, body quoting the RED/GREEN evidence of steps 5-6 (all eight runs: two oracles x two flips x RED+GREEN, plus the step-4 unperturbed GREEN). Before committing: `grep MemAvailable /proc/meminfo` must be >= 16000000 kB — poll with a background until-loop (no foreground sleeps >= 25 s). The pre-commit hooks run fmt + clippy through the memory gate; let them. Never --no-verify.
 
@@ -506,7 +511,7 @@ LONG-COMMAND DISCIPLINE (binding): long commands run BACKGROUNDED with interleav
 
 1. Begin by rebasing onto main: `git fetch origin --prune`, rebase the branch onto origin/main (the AGENTS §8 rebase dance — drop already-merged duplicate commits, resolve only real conflicts), push --force-with-lease if history was rewritten. Then review the FULL branch diff versus the post-rebase base (`git diff origin/main...HEAD`) against the approved plan .artifacts/plans/2026-12-23-activation-latch-bite-oracle-plan.md (§2/§3/§4 normative) and AGENTS rules. Read the issue: gh api repos/D4id4los/taskboard/issues/2290.
 
-2. Functional focus — this chunk's specific traps: (a) the diff must be EXACTLY the allowed set (plan §4): detail_focus_journeys.rs (one test + one 4-line helper) + the plan file — ZERO production bytes, no .slint byte, no other test file, no golden/snapshot change (any delta is a wrongly-held PR and a plan violation); (b) the new test must pin the typed census fact (assert_eq on activation_focus_count == 1) with the walk landing pinned by walk_to's structural guard — a text assertion, a quality ceiling, or a weakened assert is a blocker; (c) every existing test must be byte-untouched — in particular row7_importance_cell_return_opens_the_picker and row3_due_cell_return_opens_the_due_editor carry the proof-2/undercount coverage and must not be reworded, re-pointed, or moved; (d) the commit body must quote the bite-proof evidence (two oracles x two flips x RED+GREEN plus the unperturbed GREEN) and the commit must be standalone-green on the post-rebase tree; (e) the flips themselves must NOT be in the tree — git status clean, and the two .slint sites byte-identical to origin/main.
+2. Functional focus — this chunk's specific traps: (a) the diff must be EXACTLY the allowed set (plan §4): detail_focus_journeys.rs (one test + the activation_focus_count helper — the §2.1 snippet, a 7-line function plus its 2-line doc comment) + the plan file — ZERO production bytes, no .slint byte, no other test file, no golden/snapshot change (any delta is a wrongly-held PR and a plan violation); (b) the new test must pin the typed census fact (assert_eq on activation_focus_count == 1) with the walk landing pinned by walk_to's structural guard — a text assertion, a quality ceiling, or a weakened assert is a blocker; (c) every existing test must be byte-untouched — in particular row7_importance_cell_return_opens_the_picker and row3_due_cell_return_opens_the_due_editor carry the proof-2/undercount coverage and must not be reworded, re-pointed, or moved; (d) the commit body must quote the bite-proof evidence (two oracles x two flips x RED+GREEN plus the unperturbed GREEN) and the commit must be standalone-green on the post-rebase tree; (e) the flips themselves must NOT be in the tree — git status clean, and the two .slint sites byte-identical to origin/main.
 
 3. Code-quality mandate (verbatim): beyond functional review, evaluate (a) code quality: naming, comment discipline (comments state constraints, not narration), idiomatic use of the approved stack, no dead code or speculative generality, test quality per AGENTS §5; (b) the Single Responsibility Principle: the crate-role boundaries of AGENTS §2 are the SRP line — a boundary violation is an SRP violation (here: the test must not re-derive the latch arithmetic inline — it reads the published census, never simulates it); (c) a single level of abstraction per function body: a function either orchestrates named operations or works in primitive data, never mixes. Findings are fixed on the branch like any other finding.
 
