@@ -268,9 +268,24 @@ Q1_MIN_LINE_WIDTH_PX = 3
 # itself — glyph-height ≠ text"). Without sidecar text labels, a single
 # connected component (ncomp == 1) is pixel-indistinguishable from a
 # NonText Lucide 12×12 icon (thin 1-px strokes peaking at 50–77% AA
-# coverage), an 8×8 pulsing StatusDot, or a squeezed empty chip pill;
-# real grouped text lines carry ≥ 2 glyph components.
+# coverage), an 8×8 pulsing StatusDot, or a squeezed empty chip pill.
+# Q1 single-component admission (#2310, operator decision 25, option 2,
+# 2026-12-23): a single-component line is JUDGED when it has a text-like
+# shape — bbox fill share, aspect and min-side inside the calibrated band
+# below — instead of being skipped for its component count. Calibration
+# (2026-12-24, 117-golden corpus at 8577da19a; stage-2 re-verification at
+# the branch tip 20c9f4aeb, script byte-identical): the band admits 288 of
+# the 1035 judgable singles with zero findings delta; every excluded
+# sub-floor shape is measured outside it (the constants' own comments),
+# and the "task-1" stem (2.90:1, aspect 0.364) is the one real-text family
+# the band still excludes — pinned as debt, filed as #2347.
 Q1_MIN_LINE_COMPONENTS = 2
+Q1_SINGLE_FILL_MIN = 0.55   # inclusive; nearest NonText below: crosses/chevrons/icons <= 0.451
+Q1_SINGLE_FILL_MAX = 0.90   # inclusive; nearest NonText above: scrollbar pill 0.911, dots 0.938
+Q1_SINGLE_ASPECT_MIN = 0.6  # inclusive; three measured rows sit exactly at 0.6; pills 0.225/0.525 and the stem 0.364 below
+Q1_SINGLE_ASPECT_MAX = 3.0  # inclusive; widest admitted measured 2.333
+# min-side: strictly < CHIP_MIN_SIDE_LOGICAL (24.0) — the #2281 chip-scale
+# law's complement; measured circles sit exactly at 24.0.
 
 # Q1 sampling (#1674, U-2): local-background noise floor matching the
 # ±2/255 anti-aliasing/rounding noise band (TRACK_DEV_LOW). When a
@@ -1444,19 +1459,48 @@ def detect_t1(
     return findings, None, lines
 
 
-def _q1_line_in_scope(line) -> bool:
+def _q1_single_admitted(line, mask: np.ndarray, scale: float) -> bool:
+    """The calibrated admission band for a single-component line (#2310,
+    operator decision 25, option 2): a lone symbol is judged when it has a
+    text-like shape — bbox fill share within [Q1_SINGLE_FILL_MIN,
+    Q1_SINGLE_FILL_MAX] (inclusive both ends; measured neighbours:
+    crosses/chevrons/icons fill <= 0.451 below, scrollbar pill 0.911 and
+    solid dots 0.938 above, dense "1" glyph 0.875 inside), aspect w/h
+    within [Q1_SINGLE_ASPECT_MIN, Q1_SINGLE_ASPECT_MAX] (inclusive both
+    ends; scrollbar pill 0.225/0.525 and the "task-1" stem 0.364 below,
+    three measured rows exactly 0.6), and smallest side strictly under
+    CHIP_MIN_SIDE_LOGICAL logical px (exclusive; the #2281 chip-scale law —
+    circles measured at exactly 24.0 logical stay exempt)."""
+    x0, y0, x1, y1 = line[:4]
+    w = x1 - x0 + 1
+    h = y1 - y0 + 1
+    fill = float(mask[y0 : y1 + 1, x0 : x1 + 1].sum()) / float(w * h)
+    aspect = w / h
+    min_side_logical = min(w, h) / scale
+    return (
+        Q1_SINGLE_FILL_MIN <= fill <= Q1_SINGLE_FILL_MAX
+        and Q1_SINGLE_ASPECT_MIN <= aspect <= Q1_SINGLE_ASPECT_MAX
+        and min_side_logical < CHIP_MIN_SIDE_LOGICAL
+    )
+
+
+def _q1_line_in_scope(line, mask: np.ndarray, scale: float) -> bool:
     """The sampler's cheap admission gates — the same law `_eval_q1_line`
     applies before sampling (a grouped multi-component line whose raster
-    box is tall/wide enough to carry core ink pixels). Exposed so the
-    sub-scale skip note (#2288) counts the lines it declines to judge.
-    Reads the first five fields so a future line-tuple extension (the
-    #2265 members field) cannot desync the count from the gates."""
+    box is tall/wide enough to carry core ink pixels; a single-component
+    line additionally inside the calibrated shape band, #2310 decision 25).
+    Exposed so the sub-scale skip note (#2288) counts the lines it declines
+    to judge. Reads the first five fields so a future line-tuple extension
+    (the #2265 members field) cannot desync the count from the gates."""
     x0, y0, x1, y1, ncomp = line[:5]
-    return (
-        ncomp >= Q1_MIN_LINE_COMPONENTS
-        and y1 - y0 + 1 >= Q1_MIN_LINE_HEIGHT_PX
+    if not (
+        y1 - y0 + 1 >= Q1_MIN_LINE_HEIGHT_PX
         and x1 - x0 + 1 >= Q1_MIN_LINE_WIDTH_PX
-    )
+    ):
+        return False
+    if ncomp >= Q1_MIN_LINE_COMPONENTS:
+        return True
+    return _q1_single_admitted(line, mask, scale)
 
 
 def _peel_container_fill(
@@ -1534,8 +1578,8 @@ def _eval_q1_line(
 ) -> dict | None:
     """Evaluates one grouped T1 text line for INV-Q1 contrast floor."""
     x0, y0, x1, y1, ncomp, members = line
-    if not _q1_line_in_scope(line):
-        return None  # single component (icon/dot/pill/stem) or sub-gate raster size
+    if not _q1_line_in_scope(line, mask, scale):
+        return None  # sub-gate raster size, or a single component the calibrated band declines (#2310)
     h, w = mask.shape
     px0, py0 = max(0, x0 - Q1_BOX_PAD_PX), max(0, y0 - Q1_BOX_PAD_PX)
     px1, py1 = min(w - 1, x1 + Q1_BOX_PAD_PX), min(h - 1, y1 + Q1_BOX_PAD_PX)
@@ -1622,7 +1666,7 @@ def detect_q1(
     gbg_t = tuple(int(v) for v in global_bg)
     dark_scrim_canvas, light_scrim_canvas = canvas_scrim_flags(gbg_t)
     if scale < Q1_SUBSCALE_MIN_SCALE:
-        in_scope = sum(1 for line in lines if _q1_line_in_scope(line))
+        in_scope = sum(1 for line in lines if _q1_line_in_scope(line, mask, scale))
         return [], (
             f"Q1: skipped (scale {scale} < {Q1_SUBSCALE_MIN_SCALE:g}; "
             f"n={in_scope} line(s) in sampling scope; sub-scale ink is an "
@@ -4079,6 +4123,277 @@ def self_test() -> bool:
             _line_cross,
             1.5,
         ) is None,
+    )
+
+    # --- Q1 single-component calibrated admission (#2310, decision 25) -------
+    # The ruling (option 2): a lone symbol is JUDGED when it has a text-like
+    # shape — bbox fill share within [Q1_SINGLE_FILL_MIN, Q1_SINGLE_FILL_MAX]
+    # and aspect w/h within [Q1_SINGLE_ASPECT_MIN, Q1_SINGLE_ASPECT_MAX]
+    # (both inclusive), smallest side strictly under CHIP_MIN_SIDE_LOGICAL
+    # logical px — instead of being skipped for its component count.
+    # Calibration census (2026-12-24, 117-golden corpus at 8577da19a): the
+    # band admits 288 of the 1035 judgable singles, zero findings delta.
+    # Fixtures are constructed rects (no antialiasing), so the sub-floor
+    # pair rides the #2288 constructed-proxy precedent: a full-ink 2.7:1
+    # pair (sub-floor at any role class); the real-blend corpus side is the
+    # corpus battery. Exact-edge construction law: the line box IS the
+    # component's bbox, so exact fill values need interior notches carved in
+    # the canvas colour (the carve leaves the bbox intact). Every anti-pin
+    # below is in-band on each of the other two bounds — the bound named in
+    # its label is the only gate that declines it, so reverting that single
+    # comparison re-reddens exactly that pin (the bite map).
+    def q1_bridged_digit_cell_fixture() -> Image.Image:
+        # Two 3x14 digit stems joined by a 1-px bridge run on the
+        # habit-history cell fill: ONE component, bbox 9x14, measured fill
+        # 0.690, and the streak pair 2.2:1 (ink (120,122,128) on the cell
+        # fill (66,70,84), Large class) — the bridged-digit shape the gate
+        # used to skip for its component count alone.
+        im = _canvas(100, 100, bg=(66, 70, 84))
+        _rect(im, 20, 20, 22, 33, color=(120, 122, 128))
+        _rect(im, 26, 20, 28, 33, color=(120, 122, 128))
+        _rect(im, 23, 24, 25, 24, color=(120, 122, 128))
+        return im
+
+    fs = [
+        f
+        for f in findings_of(q1_bridged_digit_cell_fixture())
+        if f["invariant"] == "Q1"
+    ]
+    check(
+        "Q1 bridged digit cell (text-shaped single, 2.2:1) → exactly one fix-now finding",
+        len(fs) == 1 and fs[0]["grade"] == "fix-now",
+    )
+
+    def q1_single_fill_lower_edge_fixture() -> Image.Image:
+        # 10x10 bbox with a 9x5 edge carve: 55 content px → fill exactly
+        # 0.55, the band's inclusive lower edge (measured NonText below:
+        # crosses/chevrons/icons <= 0.451).
+        im = _canvas(100, 100)
+        _rect(im, 20, 20, 29, 29, color=(90, 100, 120))
+        _rect(im, 21, 20, 29, 24, color=(29, 32, 40))
+        return im
+
+    fs = [
+        f
+        for f in findings_of(q1_single_fill_lower_edge_fixture())
+        if f["invariant"] == "Q1"
+    ]
+    check(
+        "Q1 single fill lower edge (fill exactly 0.55, inclusive) → exactly one fix-now finding",
+        len(fs) == 1 and fs[0]["grade"] == "fix-now",
+    )
+
+    def q1_single_fill_upper_edge_fixture() -> Image.Image:
+        # 10x10 bbox with a 2x5 interior notch: 90 content px → fill exactly
+        # 0.90, the band's inclusive upper edge (measured NonText above:
+        # scrollbar pill 0.911, solid dots 0.938).
+        im = _canvas(100, 100)
+        _rect(im, 20, 20, 29, 29, color=(90, 100, 120))
+        _rect(im, 24, 24, 25, 28, color=(29, 32, 40))
+        return im
+
+    fs = [
+        f
+        for f in findings_of(q1_single_fill_upper_edge_fixture())
+        if f["invariant"] == "Q1"
+    ]
+    check(
+        "Q1 single fill upper edge (fill exactly 0.90, inclusive) → exactly one fix-now finding",
+        len(fs) == 1 and fs[0]["grade"] == "fix-now",
+    )
+
+    def q1_single_aspect_lower_edge_fixture() -> Image.Image:
+        # 6x10 ring (2x6 interior notch): 48 content px → fill 0.80, aspect
+        # exactly 0.6 — the inclusive lower edge the three measured corpus
+        # rows sit on (pills 0.225/0.525 and the "task-1" stem 0.364 below).
+        im = _canvas(100, 100)
+        _rect(im, 20, 20, 25, 29, color=(90, 100, 120))
+        _rect(im, 22, 22, 23, 27, color=(29, 32, 40))
+        return im
+
+    fs = [
+        f
+        for f in findings_of(q1_single_aspect_lower_edge_fixture())
+        if f["invariant"] == "Q1"
+    ]
+    check(
+        "Q1 single aspect lower edge (6x10, aspect exactly 0.6, inclusive) → exactly one fix-now finding",
+        len(fs) == 1 and fs[0]["grade"] == "fix-now",
+    )
+
+    def q1_single_aspect_upper_edge_fixture() -> Image.Image:
+        # 30x10 block with an 11x3 interior notch: 267 content px → fill
+        # 0.89, aspect exactly 3.0 — the inclusive upper edge (widest
+        # admitted measured 2.333).
+        im = _canvas(100, 100)
+        _rect(im, 20, 20, 49, 29, color=(90, 100, 120))
+        _rect(im, 30, 24, 40, 26, color=(29, 32, 40))
+        return im
+
+    fs = [
+        f
+        for f in findings_of(q1_single_aspect_upper_edge_fixture())
+        if f["invariant"] == "Q1"
+    ]
+    check(
+        "Q1 single aspect upper edge (30x10, aspect exactly 3.0, inclusive) → exactly one fix-now finding",
+        len(fs) == 1 and fs[0]["grade"] == "fix-now",
+    )
+
+    def q1_single_wide_bar_fixture() -> Image.Image:
+        # 40x8 block with a 22x6 carve: 188 content px → fill 0.5875
+        # (in-band), aspect 5.0 — declined by the aspect upper bound alone.
+        im = _canvas(120, 100)
+        _rect(im, 20, 20, 59, 27, color=(90, 100, 120))
+        _rect(im, 32, 20, 53, 25, color=(29, 32, 40))
+        return im
+
+    fs = [f for f in findings_of(q1_single_wide_bar_fixture()) if f["invariant"] == "Q1"]
+    check(
+        "Q1 wide bar single (aspect 5.0 above the band) → no finding",
+        not fs,
+    )
+
+    def q1_solid_dot_fixture() -> Image.Image:
+        # 16x16 block minus a 4x4 corner notch: 240 content px → fill
+        # 0.9375, the measured solid-dot class — declined by the fill upper
+        # bound alone (aspect 1.0, min-side 16 in-band).
+        im = _canvas(100, 100)
+        _rect(im, 20, 20, 35, 35, color=(90, 100, 120))
+        _rect(im, 32, 32, 35, 35, color=(29, 32, 40))
+        return im
+
+    fs = [f for f in findings_of(q1_solid_dot_fixture()) if f["invariant"] == "Q1"]
+    check(
+        "Q1 solid dot single (fill 0.9375 above the band) → no finding",
+        not fs,
+    )
+
+    def q1_drag_handle_cross_fixture() -> Image.Image:
+        # 8x8 plus cross, 2-px arms: 28 content px → fill 0.4375, the
+        # measured drag-handle class — declined by the fill lower bound
+        # alone (aspect 1.0, min-side 8 in-band).
+        im = _canvas(100, 100)
+        _rect(im, 23, 20, 24, 27, color=(90, 100, 120))
+        _rect(im, 20, 23, 27, 24, color=(90, 100, 120))
+        return im
+
+    fs = [
+        f
+        for f in findings_of(q1_drag_handle_cross_fixture())
+        if f["invariant"] == "Q1"
+    ]
+    check(
+        "Q1 drag-handle cross single (fill 0.4375 below the band) → no finding",
+        not fs,
+    )
+
+    def q1_chevron_half_fixture() -> Image.Image:
+        # 5x8 two-px-thick chevron stroke: 16 content px → fill 0.40 (the
+        # measured chevron class; aspect 0.625 and min-side 5 in-band) —
+        # declined by the fill lower bound alone.
+        im = _canvas(100, 100)
+        for y, x0 in ((20, 23), (21, 22), (22, 21), (23, 20), (24, 20),
+                      (25, 21), (26, 22), (27, 23)):
+            _rect(im, x0, y, x0 + 1, y, color=(90, 100, 120))
+        return im
+
+    fs = [
+        f
+        for f in findings_of(q1_chevron_half_fixture())
+        if f["invariant"] == "Q1"
+    ]
+    check(
+        "Q1 chevron half-icon single (fill 0.40 below the band) → no finding",
+        not fs,
+    )
+
+    # The scrollbar-thumb pill: 21x40 is taller than GLYPH_MAX_HEIGHT at
+    # scale 1.0, so the pipeline never hands it to Q1 — the direct-seam call
+    # (#2281/#2327 house style) substitutes for the pipeline line and makes
+    # the aspect bound the only gate between the fixture and a finding.
+    def q1_scrollbar_pill_fixture() -> Image.Image:
+        # 21x40 ring with a 13x24 interior notch: 528 content px → fill
+        # 0.6286 (in-band), aspect 0.525, min-side 21 — declined by the
+        # aspect lower bound alone.
+        im = _canvas(100, 100)
+        _rect(im, 20, 20, 40, 59, color=(90, 100, 120))
+        _rect(im, 24, 28, 36, 51, color=(29, 32, 40))
+        return im
+
+    _rgb_pill = np.asarray(q1_scrollbar_pill_fixture(), dtype=np.int16)
+    _mask_pill, _gbg_pill = content_mask(_rgb_pill)
+    _gbg_pill_t = tuple(int(v) for v in _gbg_pill)
+    _dark_pill, _light_pill = canvas_scrim_flags(_gbg_pill_t)
+    _comp_pill = connected_components(_mask_pill)[0]
+    _line_pill = (*_comp_pill, 1, [_comp_pill])
+    check(
+        "Q1 scrollbar-pill single (aspect 0.525 below the band) → no finding",
+        _eval_q1_line(
+            _mask_pill,
+            _rgb_pill,
+            _gbg_pill_t,
+            _dark_pill,
+            _light_pill,
+            _line_pill,
+            1.0,
+        )
+        is None,
+    )
+
+    def q1_chip_circle_fixture() -> Image.Image:
+        # 24x24 ring t=4: 320 content px → fill 0.556 (in-band), aspect 1.0,
+        # min-side EXACTLY 24.0 logical at scale 1.0 — the measured
+        # widget-catalogue class, kept out only by the strict < bound (the
+        # #2281 chip-scale law's complement).
+        im = _canvas(100, 100)
+        _rect(im, 20, 20, 43, 43, color=(90, 100, 120))
+        _rect(im, 24, 24, 39, 39, color=(29, 32, 40))
+        return im
+
+    fs = [
+        f
+        for f in findings_of(q1_chip_circle_fixture())
+        if f["invariant"] == "Q1"
+    ]
+    check(
+        "Q1 chip-scale circle single (min-side exactly 24.0, strict <) → no finding",
+        not fs,
+    )
+
+    def q1_task1_stem_fixture() -> Image.Image:
+        # 4x11 ring: 26 content px → fill 0.591 (in-band), aspect 0.364 —
+        # the measured "task-1" digit-stem class (#2347): real text, below
+        # the 2.90:1 floor, that the ruled band still declines. Currently
+        # pins the recorded debt; a recalibration admitting it is a ruling,
+        # not a fix.
+        im = _canvas(100, 100)
+        _rect(im, 20, 20, 23, 30, color=(90, 100, 120))
+        _rect(im, 21, 21, 22, 29, color=(29, 32, 40))
+        return im
+
+    fs = [
+        f
+        for f in findings_of(q1_task1_stem_fixture())
+        if f["invariant"] == "Q1"
+    ]
+    check(
+        "Q1 task-1 stem single currently pins the #2347 debt (real text, aspect 0.364) → no finding",
+        not fs,
+    )
+
+    # The skip note's new counts (#2310 decision 25): the pin-4 in-band
+    # single at scale 0.5 (min-side 12 logical < 24, admitted) must raise
+    # the #2288 note's counted n to 1 — the note counts ADMITTED lines, not
+    # merely grouped ones. The #2288 pins above keep their own fixtures:
+    # the n=1 counter pin is an ncomp=2 line, the n=0 pin sits below the
+    # height gate.
+    _, sk_admitted = analyze_golden(
+        np.asarray(q1_single_aspect_lower_edge_fixture(), dtype=np.int16), 0.5, name=""
+    )
+    check(
+        "Q1 sub-scale note counts an admitted in-band single (n=1 at scale 0.5)",
+        any(s.startswith("Q1:") and "n=1 line" in s for s in sk_admitted),
     )
 
     print()
