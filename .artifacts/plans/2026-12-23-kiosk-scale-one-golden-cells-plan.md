@@ -218,6 +218,10 @@ settled at §3/§15 Q1.
 Exactly five files. Nothing else — no `ui/` file, no sidecar, no
 script, no docs, no analyzer change, no `.slint` file (so no
 named-element drift: every existing sidecar and census is untouched).
+*(Corrected 2026-12-24 by the pass-2 reconciliation — §18: the file
+set widened to seven; `tests/support/legacy_walks.rs` and
+`tests/atlas/legacy_tail.rs` joined under shape (a) after #2008
+moved the kiosk staging into the shared module.)*
 
 **File 1 — `crates/taskboard-ui-slint/tests/journeys/golden_visuals.rs`**
 (test code only):
@@ -372,6 +376,12 @@ documented spelling.
   filtered. Expected: **BOTH FAIL** (the pin's loop arm at 1.0; the
   capture drifts — the #1392 pre-fix evidence measured luma-cell
   deltas of 61 > 8). Restore byte-exact; verify.
+  *(Corrected 2026-12-24 — §18: the bite's target is now the SHARED
+  module's `tests/support/legacy_walks.rs::kiosk_rotation_settings`
+  (hard-code `pinned_clock_settings(KIOSK_SCALE)` there); the
+  journeys-file helper this section originally named no longer
+  exists. The bite must redden through the path the 1.0 cells
+  actually use.)*
 - **Suite gate**: §5's whole-UI-crate run. Quote.
 
 Bite-proofs (which single revert re-reddens which test):
@@ -412,7 +422,10 @@ Bite-proofs (which single revert re-reddens which test):
 ## 6. Golden ledger
 
 **Expected golden delta: exactly three NEW PNGs + three appended
-manifest rows; zero existing-golden drift.** Cause per golden
+manifest rows; zero existing-golden drift.** *(Corrected 2026-12-24
+— §18: expectation unchanged on the rebased tree; the three 0.5 PNGs
+additionally verified byte-identical to `origin/main` by blob diff at
+the reconciliation commit.)* Cause per golden
 (the plan's golden-naming law):
 
 - `kiosk-board-1.0-1000.png` — NEW: the kiosk rotation's modes[0]
@@ -521,6 +534,11 @@ under 12 lines or twinned only with OTHER NEW lines of the same file:
 
 - [ ] `git diff origin/main...HEAD --name-only` = exactly the five
       §3 files (one `.rs`, `manifest.toml`, three PNGs).
+      *(Corrected 2026-12-24 — §18: reads "exactly the seven §3
+      files": the shared legacy-staging module
+      `tests/support/legacy_walks.rs` and the atlas tail's
+      `tests/atlas/legacy_tail.rs` joined under shape (a); the
+      journeys `.rs`, `manifest.toml` and the three PNGs as before.)*
 - [ ] The census test
       `every_kiosk_golden_family_carries_a_scale_one_or_above_cell`
       exists, is the ONLY new coverage law, and its floor is
@@ -813,3 +831,146 @@ None requiring a new issue at plan time: the searched neighbours
 (#2288, #1894, #2008, #846) already carry every adjacent observation
 this pass produced. If stage 2's fresh Q1 judgment surfaces a real
 token-pair row, §7's protocol files it then.
+
+## 18. Reconciliation addendum — pass 2, "rebase and reconcile" (2026-12-24)
+
+Recorded by the stage-2 reconciliation pass: the first implementation
+pass was committed on its lane, and `main` moved 75 commits under it
+before the rebase (merge-base `e2e39548a` → `origin/main`
+`a16c6954a`). One file conflicts for real:
+`tests/journeys/golden_visuals.rs` — `d94712fdd` (#2008, "test(ui):
+the legacy-tail remount member") moved the legacy staging definitions
+out of the journeys file into the shared module
+`tests/support/legacy_walks.rs` under its one-definition law. This
+addendum is the plan correction the reconciliation landed; everything
+not corrected here stands as written.
+
+**Shape (a) chosen — parametrize in place.**
+`legacy_walks::kiosk_rotation_settings()` is parametrized to
+`kiosk_rotation_settings(scale: f64)` (its base becomes
+`..pinned_clock_settings(scale)`), and every caller names its cell:
+the three atlas callers in `tests/atlas/legacy_tail.rs` (`:1159`,
+`:1247`, `:1263`) pass `support::legacy_walks::KIOSK_SCALE` (their
+0.5 behaviour unchanged), the golden's 0.5 wrappers pass
+`KIOSK_SCALE`, and the capture helpers pass their capture scale. Why
+(a): it is the module's own idiom (`pinned_clock_settings(scale)`,
+`light_settings(scale)` already parametrize by scale) and leaves ONE
+spelling of the kiosk composition; shape (b) (a zero-argument wrapper
+delegating to a parametrized sibling) would add a second spelling of
+the same composition for no reader.
+
+**The six conflict hunks resolved with main's shape winning** (the
+definitions stay in `support::legacy_walks`; no file-local
+`kiosk_rotation_settings` or local fixture mint resurrected):
+
+1. The definition block takes main's shared-staging pointer comment
+   (the file-local fn and its mid-file `Duration`/`KioskMode`/
+   `KioskRotation` imports die with it).
+2. The fidelity pin keeps the chunk's `[KIOSK_SCALE, 1.0]` loop but
+   mints through `support::legacy_walks::kiosk_rotation_settings(scale)`.
+3. `capture_kiosk` keeps the chunk's `(driver, mode, scale, regen)`
+   signature; the fixture mint is main's shared
+   `support::legacy_walks::kiosk_mode_state(mode)` with main's
+   comment.
+4. Its settings call passes the `scale` parameter.
+5. Its golden path keeps the chunk's `(mode, scale, KIOSK_WIDTH)`.
+6. The habits 0.5 test stays the chunk's thin wrapper over the
+   extracted helper.
+
+Beyond the markers: `capture_today_habits_kiosk` stages through
+main's shared definitions —
+`support::legacy_walks::habits_golden_state()` (the pre-rebase local
+`wave2_habits_state()` does not exist on `main`),
+`support::legacy_walks::kiosk_rotation_settings(scale)`, and
+`support::legacy_walks::stage_habits_kiosk_posture` (the dwell +
+posture gate main extracted) — replacing the helper's pre-rebase
+local copies (`wave2_habits_state()` body and inlined posture
+closure).
+
+**§18.1 Rebased-tree evidence** (all cargo through
+`scripts/memory-gate.sh`; measured at the reconciliation commit
+`909db8956` (the reconciled chunk commit; the runs were measured on
+its tree, which the evidence-carrying message reword left
+byte-identical) on `origin/main` `a16c6954a`):
+
+- Compare-only (no env var), the three new capture tests on the
+  rebased tree: `the_kiosk_board_golden_holds_at_scale_one` PASS,
+  `the_kiosk_today_golden_holds_at_scale_one` PASS,
+  `the_today_habits_kiosk_golden_holds_at_scale_one` PASS — the PNGs
+  captured on the old base still hold; NO recapture. Filters:
+  `the_kiosk_` 20 tests run: 20 passed (exit 0, includes the 0.5
+  cells and the extended pin); `the_today_habits_kiosk_golden_holds`
+  2 tests run: 2 passed (exit 0); the census
+  `every_kiosk_golden_family_carries_a_scale_one_or_above_cell`
+  1 test run: 1 passed (exit 0).
+- Bites (each a single throwaway edit restored byte-exact,
+  sha256-verified; `git status --short` clean between steps):
+  - Bite A (manifest scale flip on `kiosk-board-1.0-1000`): census
+    FAIL, exit 100 — `kiosk families without a scale >= 1.0 cell:
+    [("kiosk-board", [0.5]), ("kiosk-board-1.0-1000", [0.5])]` (the
+    flipped entry isolates as its own stem through the fail-closed
+    strip rule).
+  - Bite B (`kiosk-today-1.0-1000.png` moved out): the 1.0 capture
+    FAIL, exit 100 — `golden …/kiosk-today-1.0-1000.png readable:
+    No such file or directory (os error 2)`.
+  - Bite C (per the corrected target: the SHARED module's
+    `kiosk_rotation_settings` hard-codes
+    `pinned_clock_settings(KIOSK_SCALE)`): BOTH FAIL, exit 100 — the
+    pin's 1.0 arm (`the kiosk capture renders at the claimed scale
+    cell`) and `the_kiosk_board_golden_holds_at_scale_one`
+    (`kiosk-board-1.0-1000.png drifted: luma cells differ by
+    61 (> 8)`, the #1392 pre-fix delta) — the bite reddens through
+    the path the 1.0 cells actually use.
+- Suite gate (whole UI-crate run, goldens changed):
+  `scripts/run-quality-gates.sh cargo nextest run -p taskboard-ui-slint --no-fail-fast` —
+  Summary [77.061s] 2885 tests run: 2885 passed, 7 skipped (exit 0),
+  including `the_committed_corpus_reencodes_byte_identical` (55.6s):
+  every committed PNG re-encodes byte-identically on the rebased
+  tree.
+- Corpus oracle (`python3 -B scripts/layout_review.py
+  crates/taskboard-ui-slint/tests/goldens --geometry`, exit 0; both
+  runs at `909db8956`'s tree): **before** (the three new PNGs moved out AND
+  the three manifest rows reverted to `origin/main`'s bytes — the
+  analyzer tool-errors on a manifest row whose PNG is missing, so
+  rows+PNGs move together; restored byte-exact, sha256-verified):
+  117 goldens, 3430 findings (A1 1203, A2 708, T1 525, M1 17, C1 22,
+  Q1 1, I1 59, G1 31, G2 850, G3 14). **after**: 120 goldens, 3482
+  findings (A1 1236, A2 726, T1 525, M1 17, C1 23, Q1 1, I1 59, G1
+  31, G2 850, G3 14). Delta +52, exactly the three new cells (same
+  per-cell split the first pass measured: kiosk-board 9 = A1 5/A2
+  3/C1 1; kiosk-today 23 = A1 15/A2 8; today-habits-kiosk 20 = A1
+  13/A2 7) — the corpus's standing alignment classes, advisory
+  grades. **Q1 unchanged at 1 in before AND after: the fresh
+  scale-1.0 judgment exposed NO text-token finding on any new cell.**
+  The one Q1 finding in both runs is pre-existing on `main`'s corpus
+  (`habit-history-1.0-1000`; the plan's baseline said Q1 4 at
+  `761d4dfce` — `main`'s 75 commits moved the analyzer and the
+  corpus under it; not this chunk's delta, not on a kiosk cell).
+- Duplication stand-in: `python3 -I -B
+  /var/tmp/tbdisp-verify/dupscan.py "$PWD" origin/main 10` →
+  `changed .rs files: 3; added lines: 153; window: 10 lines; counted
+  from 64 tokens`, `exit=0`, NO `counted:` line at all (pass).
+- Hook finding (a tooling fact for future rebases):
+  `git rebase --continue` does NOT fire the pre-commit hook
+  (proven on a throwaway repo: the hook fires for plain commits and
+  manual `git commit`, never for the rebase continue). The chunk
+  commit therefore ran the hook's Rust steps explicitly on the
+  committed tree: `scripts/memory-gate.sh --preflight cargo fmt
+  --all -- --check` exit 0, and the hook's exact clippy spelling
+  (`scripts/memory-gate.sh -- cargo clippy --workspace --all-targets
+  --quiet -- -D warnings`) exit 0.
+
+**Golden ledger on the rebased tree:** the three 0.5 PNGs
+(`kiosk-board-0.5-1000`, `kiosk-today-0.5-1000`,
+`today-habits-kiosk-0.5-1000`) are byte-identical to `origin/main`
+(blob-diff verified); the three 1.0 PNGs and the three appended
+manifest rows are the first pass's bytes, re-proven by the
+compare-only runs; no sidecar, no `manifest.toml.lock`, no stray
+file.
+
+**Out-of-scope finding filed this pass:** backlog issue #2356 — the
+atlas habit-probe's doc comment (`tests/atlas/surfaces.rs:133-138`)
+still cites the deleted `wave2_habits_state` as the corpus's private
+fixture (stale since `d94712fdd`); pre-existing on `main`, not caused
+by this chunk, comment-only or shared-fixture adoption left to that
+issue.
