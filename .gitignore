@@ -45,3 +45,7 @@ taskboard.toml.local
 # `git add` — the two 2026-12-04 precedent sheets needed `git add -f`.
 !.artifacts/templates/*.html
 !.artifacts/reports/*-mockups.html
+
+# Python bytecode (py_compile gates and stray compiler output)
+__pycache__/
+*.pyc
