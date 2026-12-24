@@ -157,6 +157,22 @@ jobs:
           #   domain-data        2052 × 90 s / 18 = ~196 min/job
           #   state               189 × 45 s /  1 = ~167 min/job
           #   ui-pure            1725 × 190 s / 31 = ~201 min/job
+          #   (Re-slice 2026-12-24, #1850 — complete sweeps
+          #   49837802860/50204138900 cap-killed ui-pure 13/31 at
+          #   4h00m20s/4h00m23s and 50426009536 cap-killed 16/31 at
+          #   4h00m41s, while the same slices finished 3h42m20s (13/31)
+          #   and 2h50m47s (16/31) in complete sweep 50515200464 —
+          #   > 1 h run-to-run variance, the heavy slices' true
+          #   per-mutant cost unbounded above (> ~232 s/mutant at the
+          #   kill points; the slowest measured completion,
+          #   13/31 = 3h42m20s, is ~213 s/mutant net of overhead). The
+          #   family is planned at the app-core precedent's explicit
+          #   2× safety factor, ~425 s/mutant, +25 min overhead:
+          #   1725/69 = 25 mutants × 425 s ≈ 177 min + 25 = ~202 min
+          #   vs the 204-min budget (240 − the 15 % sizing bar).
+          #   Total workflow shards 104 → 142. The next complete
+          #   dispatch re-measures; adjust ONLY here.)
+          #   ui-pure            1725 × 425 s / 69 = ~202 min/job
           #   app-commands        124 × 80 s /  1 = ~190 min (measured)
           # (Stage-3 re-slice, 2026-11-28: 16→18 and 28→31 — the old
           # counts left 9.4 % and 8.3 % headroom against the 240-min
@@ -264,7 +280,7 @@ jobs:
             "domain-behavioural|12|minimal|enforce|-p taskboard-domain --file crates/taskboard-domain/src/reminders.rs --file crates/taskboard-domain/src/recur.rs --file crates/taskboard-domain/src/habit.rs --file crates/taskboard-domain/src/habit_time.rs --file crates/taskboard-domain/src/days.rs --file crates/taskboard-domain/src/time.rs --file crates/taskboard-domain/src/tracking.rs --file crates/taskboard-domain/src/tracking_stats.rs --file crates/taskboard-domain/src/reflection.rs --file crates/taskboard-domain/src/reflection_stats.rs --file crates/taskboard-domain/src/focus.rs --file crates/taskboard-domain/src/roster.rs --file crates/taskboard-domain/src/settings.rs --file crates/taskboard-domain/src/calibration.rs --file crates/taskboard-domain/src/find.rs --file crates/taskboard-domain/src/order.rs --file crates/taskboard-domain/src/clock.rs"
             "domain-data|18|minimal|enforce|-p taskboard-domain --exclude crates/taskboard-domain/src/reminders.rs --exclude crates/taskboard-domain/src/recur.rs --exclude crates/taskboard-domain/src/habit.rs --exclude crates/taskboard-domain/src/habit_time.rs --exclude crates/taskboard-domain/src/days.rs --exclude crates/taskboard-domain/src/time.rs --exclude crates/taskboard-domain/src/tracking.rs --exclude crates/taskboard-domain/src/tracking_stats.rs --exclude crates/taskboard-domain/src/reflection.rs --exclude crates/taskboard-domain/src/reflection_stats.rs --exclude crates/taskboard-domain/src/focus.rs --exclude crates/taskboard-domain/src/roster.rs --exclude crates/taskboard-domain/src/settings.rs --exclude crates/taskboard-domain/src/calibration.rs --exclude crates/taskboard-domain/src/find.rs --exclude crates/taskboard-domain/src/order.rs --exclude crates/taskboard-domain/src/clock.rs --exclude crates/taskboard-domain/src/verify.rs"
             "state|1|minimal|enforce|-p taskboard-state"
-            "ui-pure|31|full|enforce|-p taskboard-ui-slint --file crates/taskboard-ui-slint/src/resolver.rs --file crates/taskboard-ui-slint/src/view_state.rs --file crates/taskboard-ui-slint/src/presentation.rs"
+            "ui-pure|69|full|enforce|-p taskboard-ui-slint --file crates/taskboard-ui-slint/src/resolver.rs --file crates/taskboard-ui-slint/src/view_state.rs --file crates/taskboard-ui-slint/src/presentation.rs"
             "app-commands|1|full|enforce|-p taskboard-app --file crates/taskboard-app/src/commands/mod.rs --file crates/taskboard-app/src/commands/output.rs --features pdf-export"
             "sync-files|1|minimal|measure|-p taskboard-sync-files"
             "storage-sqlite|2|minimal|measure|-p taskboard-storage-sqlite"
