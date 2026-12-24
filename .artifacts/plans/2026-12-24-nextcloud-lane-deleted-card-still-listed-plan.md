@@ -19,6 +19,11 @@
   a pre-authorized decision tree (§5/§6). The product-defect arm (§5,
   candidate B) STOPS stage 2 for a ruling before any product byte
   changes (§ Needs a ruling).
+- **Correction (2026-12-24, after the reproduction)**: neither
+  candidate confirmed — the delete applied and the listing does not lag;
+  the second card is the publish-created app-data anchor card. The fix
+  arms of §5–§9 are SUPERSEDED by §11, which re-cuts the chunk as a
+  test-side re-derivation of the journey's oracle (internal-only).
 
 Every claim below carries the `file:line` it was read at, in this
 worktree, at `ce4c28f11` unless a commit is named.
@@ -538,3 +543,89 @@ Numbered options; ONE recommended each; the dispatcher/operator decides.
    weekly schedule). Recommended: allowed, one dispatch run, before any
    wider debugging — it is the cheapest environment-faithful
    reproduction. **User visibility**: none.
+
+## 11. Correction after the reproduction (2026-12-24, dispatcher) — supersedes the fix arms of §5–§9
+
+**What the reproduction found** (the report
+`.artifacts/reports/2026-12-24-nextcloud-lane-deleted-card-still-listed-diagnosis-report.md`,
+commit `924c6a959`): the failure is deterministic — 5 of 5 runs — and
+confirms neither candidate. The doomed card's delete reached the server
+and applied (the final cycle executed its `DeleteTask` group, logged
+`deck card deleted`, and folded under rule R9), and the listing does not
+lag (55 polls over 30 s, two cards on every one). The second card is the
+product-created `[taskboard] app-data` anchor card
+(`taskboard_domain::appdata::ANCHOR_CARD_TITLE`): since #1770's
+`043111cc9` (2026-12-22, inside the green→red window) the publish
+posture uploads the board's app-data sidecar
+(`plan_bind_upload_population`, `crates/taskboard-domain/src/command.rs`,
+the `has_live_task || has_habit` gate; the plan
+`.artifacts/plans/2026-12-21-bind-board-populate-plan.md`, step 6), and
+the flush's `Create` ladder makes the anchor card that carries it
+(`flush.rs`, `appdata.rs`). The board has held two cards since the
+journey bound it; `it_docker.rs:632` counts them and fails.
+
+So the product behaves as designed and the journey's oracle is stale: "a
+published board holds exactly one card" was true only before the publish
+started uploading the sidecar.
+
+**The ruling** (dispatcher, under the operator's standing authorisation
+of 2026-12-23; recorded on #2358): the fix is a test-side re-derivation
+of the server-truth block — no product byte. The journey asserts the
+USER's cards: the cards whose title is not `ANCHOR_CARD_TITLE`. That is
+the exclusion the file's own sibling journey applies (`it_docker.rs`, the
+`live_titles` closure of the move-to-files journey) and the app's task
+list applies (`crates/taskboard-app/src/commands/tasks.rs`). The anchor
+card's presence is neither asserted nor forbidden here: it is the
+publish posture's contract, not this journey's subject, so the corrected
+journey stays right whichever way that contract evolves.
+
+**§7 as corrected.**
+
+- **Allowed files**: `crates/taskboard-app/tests/it_docker.rs` — the
+  server-truth block of `it_nextcloud_docker_cli_editing_push` (the
+  listing read, the stack assertions, the card assertions and the
+  card-detail read). The journey's local-truth block reads `tasks::list`,
+  which already filters the anchor, and stays byte-identical. Plus this
+  plan's corrections and the report. NO product crate, NO workflow file,
+  NO setup script. Any other site in the file is out of scope (an issue).
+- **Tests named**: the modified journey. No new test; no test weakened:
+  the stack must still hold exactly one user card — the survivor, with
+  its pushed due date and its attached label — and a lingering doomed
+  card still fails it.
+- **The corrected block asserts, in order**: one active stack, titled
+  `{run}-col2`, order 4; exactly one card whose title is not the anchor
+  title; that card's title is `{run}-edited` and its due date is set; the
+  card-detail read uses THAT card's id — never `cards[0]`, because the
+  anchor may sort on either side of the survivor; the label assignment on
+  the detail read, unchanged. Each assertion message says what it guards
+  (the stale "the doomed card is gone" on a count that included the
+  anchor is replaced).
+- **RED**: `main`'s form on the local tier — 5 of 5 already (the stage-2
+  logs under `/var/tmp/tbdisp-2358-impl/run1.log` … `run5.log`); stage 2
+  re-runs it once at the tip before the fix and quotes it.
+- **Bite**: with the journey's `tasks::delete` call removed (throwaway;
+  restored byte-exact, sha256-verified), the corrected assertion fails on
+  a second user card — the doomed one — proving the oracle still catches
+  the failure this issue is named for. One run; quote the line.
+- **GREEN**: 5 consecutive passes with the corrected block.
+- **Gates**: unchanged (§7); gate 1 is the RED / bite / GREEN block.
+- **PR shape**: `test(app): the lane journey counts user cards, not the
+  app-data anchor (#2358)`; `Closes #2358`. Test-only and internal-only —
+  merges on green, not held. The PR carries this plan, the diagnosis
+  report and the fix.
+
+**§9 as corrected (stage 3).** The reviewer's RED revert is restoring
+`main`'s server-truth block; its "no test weakened" verdict is made
+against the corrected block's assertion list above; the PR body names the
+diagnosis in two sentences (the delete applied; the second card is the
+publish's anchor) and carries `Closes #2358`.
+
+**Recorded for the operator, not decided here.** Since `043111cc9`,
+publishing a board that holds live tasks or habits puts a visible
+`[taskboard] app-data` card on the user's board in Nextcloud Deck. The
+card is the sidecar's designed carrier and was already visible on every
+board that used a sidecar field; the #1770 plan ordered the upload on
+publish and classified that fix as "no user-visible surface change" for
+taskboard's own surfaces, which filter the card. If its visibility in
+Deck is unwanted, that is a separate design question; this chunk opens
+none.
