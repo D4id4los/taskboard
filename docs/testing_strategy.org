@@ -387,7 +387,7 @@ suite proves *this application's* presentation layer.
   a missing label. Scroll the row into view before an element-value
   read: a bounded loop of real =PointerScrolled= events, each followed
   by a mock-time tick, and only then the labelled read — the idiom of
-  =scroll_review_editor_into_view= (=tests/journeys/review_walk_journeys.rs=).
+  =scroll_until_labelled= (=tests/journeys/journeys_support.rs=).
 - *Tier 4 — Harness smoke.* The dev-gated =slint/mcp= feature gets a
   CI job that boots headless-with-renderer, captures one screenshot,
   and asserts it is non-empty and changes after interaction; the

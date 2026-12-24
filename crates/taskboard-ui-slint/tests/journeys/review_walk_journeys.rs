@@ -3,9 +3,10 @@
 //! Review walk (#638), picker/vi editor command grammar, and account card keyboard session journeys.
 
 use crate::journeys_support::{
-    board_facts, click_field_centre, connector_row, insert_inbox_board_and_stack, keyboard,
-    local_midnight, no_rows, open_walk, press_preset, raw_key, remote_row, settle_auto_lists,
-    state_board, tab_to, walk_fixture_state, walk_new_task, walk_open, walk_stage,
+    SCROLL_INTO_VIEW_TRIES, board_facts, click_field_centre, connector_row,
+    insert_inbox_board_and_stack, keyboard, local_midnight, no_rows, open_walk, press_preset,
+    raw_key, remote_row, scroll_until_labelled, settle_auto_lists, state_board, tab_to,
+    walk_fixture_state, walk_new_task, walk_open, walk_stage,
 };
 use crate::support;
 use chrono::TimeDelta;
@@ -2241,19 +2242,6 @@ fn click_rating_scale_circle1(harness: &mut Harness, label: &str) {
     harness.driver.advance_time(0);
 }
 
-fn scroll_review_editor_into_view(harness: &mut Harness) {
-    for _ in 0..20 {
-        harness.handle.window().window().dispatch_event(
-            slint::platform::WindowEvent::PointerScrolled {
-                position: slint::LogicalPosition::new(240.0, 300.0),
-                delta_x: 0.0,
-                delta_y: -80.0,
-            },
-        );
-        harness.driver.advance_time(16);
-    }
-}
-
 /// Batch 3a-2 US-3/S1 (#1765, ruling Q40a): Mood and Energy `RatingScale`
 /// widgets handle mouse click-to-select/click-active-to-clear AND full
 /// keyboard parity (Left/Right/1..5/Backspace/Delete), mirroring into
@@ -2425,6 +2413,7 @@ fn us3_s2_walk_notes_editor_folds_into_reflection_text() {
 /// across edits, dispatches the exact `Option<u8>` change mask on Commit,
 /// and closes cleanly on Cancel without dispatching.
 #[test]
+#[allow(clippy::too_many_lines)] // one journey leg, kept flat — the scripted sequence is the behaviour
 fn us3_s3_review_inline_editor_rating_scale_updates_entry() {
     let mut state = AppState::default();
     let now = chrono::Utc::now();
@@ -2454,7 +2443,16 @@ fn us3_s3_review_inline_editor_rating_scale_updates_entry() {
             0
         );
 
-        scroll_review_editor_into_view(&mut *harness);
+        // The below-fold read law's helper (#2309): the Energy row is
+        // the deeper of the two rating rows — once it is materialised,
+        // Mood's is too (it sat above Energy, below the fold, and the
+        // scroll cannot push it out the band's top).
+        scroll_until_labelled(
+            &mut *harness,
+            "Energy",
+            support::driver::Element::is_slider,
+            SCROLL_INTO_VIEW_TRIES,
+        );
 
         // Click Mood RatingScale circle 1 to focus + set 1, then exercise keyboard
         // parity (Right -> 2, Left -> 1, Backspace -> 0) verifying focus stays on
