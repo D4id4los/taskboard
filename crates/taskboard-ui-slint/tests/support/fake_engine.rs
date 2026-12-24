@@ -259,6 +259,16 @@ impl FakeEngine {
                     row.deleted = false;
                     state.habits.habits.insert(row.id, row);
                 }
+                // The roster re-projection's continuity (the engine derives the
+                // roster at every publish — taskboard-state core.rs:151): both
+                // halves re-derive from the post-mutation maps — the restored
+                // subtree's rows leave, the other boards' tombstones carry.
+                let tombstones = taskboard_domain::RestoreRoster::derive_tombstones(
+                    &state.labels,
+                    &state.habits,
+                );
+                state.roster.tombstoned_labels = tombstones.tombstoned_labels;
+                state.roster.tombstoned_habits = tombstones.tombstoned_habits;
                 Some(taskboard_domain::RedoDeleteTarget {
                     entry: face.entry,
                     board: face.board.id,
@@ -312,6 +322,17 @@ impl FakeEngine {
                         row.deleted = true;
                     }
                 }
+                // The roster re-projection's continuity (the engine derives the
+                // roster at every publish — taskboard-state core.rs:151): both
+                // halves re-derive from the post-mutation maps — the replay's
+                // re-tombstoned rows re-enter, the other boards' tombstones
+                // carry.
+                let tombstones = taskboard_domain::RestoreRoster::derive_tombstones(
+                    &state.labels,
+                    &state.habits,
+                );
+                state.roster.tombstoned_labels = tombstones.tombstoned_labels;
+                state.roster.tombstoned_habits = tombstones.tombstoned_habits;
             }
             _ => {}
         }
@@ -977,6 +998,19 @@ impl FakeEngine {
                         self.ledger.push(UndoFace::BoardDeleted(Box::new(subtree)));
                         Self::note_board_mutation(&mut state);
                     }
+                    // The roster re-projection's continuity (the engine derives
+                    // the roster at every publish — taskboard-state core.rs:151):
+                    // both halves re-derive from the post-mutation maps — the
+                    // cascade's new label/habit deaths enter, the other boards'
+                    // tombstones carry. Unconditional (the DeleteHabit fold's
+                    // idempotent shape): a repeat delete of an already-dead
+                    // board re-derives the unchanged maps — a no-op assignment.
+                    let tombstones = taskboard_domain::RestoreRoster::derive_tombstones(
+                        &state.labels,
+                        &state.habits,
+                    );
+                    state.roster.tombstoned_labels = tombstones.tombstoned_labels;
+                    state.roster.tombstoned_habits = tombstones.tombstoned_habits;
                 }
                 // The rule cursor journeys' continuity half (J3 US-6,
                 // round 9 chunk 12): the removal rejoins the roster on
