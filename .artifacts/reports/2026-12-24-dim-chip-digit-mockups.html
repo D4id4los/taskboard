@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en" data-palette="dark">
+<head>
+<meta charset="utf-8">
+<title>The dim "task-1" digit — GUI design-exploration mockups (#2347)</title>
+<!--
+  Built from .artifacts/templates/mockup-sheet.html (AGENTS.md §7 mockup rule).
+  Issue #2347; stage-1 mockups on fix/dim-chip-digit-contrast-2026-12-24.
+  Tokens: generated block below (scripts/mockup-tokens.py --html; never hand-copied).
+  Companion note: 2026-12-24-dim-chip-digit-mockups-report.md
+-->
+<style>
+  :root {
+    --page-bg: var(--color-background);
+    --pane: var(--color-surface);
+    --pane-raised: var(--color-surface-raised);
+    --fg: var(--color-text-primary);
+    --fg-dim: var(--color-text-secondary);
+    --edge: var(--color-border);
+    --accent: var(--color-focus-ring);
+    --defect: var(--semantic-danger);
+    --ok: var(--semantic-success);
+    --code-bg: var(--color-surface-hover);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 32px 64px;
+    background: var(--page-bg); color: var(--fg);
+    font-family: var(--typography-family-sans), system-ui, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 40px 0 8px; border-bottom: 2px solid var(--edge); padding-bottom: 4px; }
+  h3 { font-size: 15px; margin: 22px 0 6px; }
+  p, li { max-width: 110ch; }
+  code {
+    background: var(--code-bg); padding: 1px 4px; border-radius: 3px;
+    font-family: var(--typography-family-mono), ui-monospace, monospace;
+    font-size: 12.5px;
+  }
+  .meta { color: var(--fg-dim); font-size: 13px; }
+  .banner {
+    border: 1px solid var(--edge); background: var(--pane-raised);
+    border-left: 4px solid var(--accent);
+    padding: 10px 14px; border-radius: 4px; margin: 14px 0 4px;
+  }
+  .banner.honesty { border-left-color: var(--defect); }
+  .banner.ruled { border-left-color: var(--ok); }
+  table { border-collapse: collapse; margin: 8px 0; background: var(--pane-raised); }
+  th, td { border: 1px solid var(--edge); padding: 4px 10px; font-size: 13px; text-align: left; }
+  th { background: var(--pane); }
+
+  .switch { display: inline-flex; gap: 6px; margin: 10px 0; vertical-align: middle; }
+  .switch button {
+    font: 600 12px/1 var(--typography-family-sans), system-ui, sans-serif;
+    padding: 6px 12px; border-radius: var(--radius-small);
+    border: var(--focus-ring-width) solid var(--edge);
+    background: var(--pane-raised); color: var(--fg-dim); cursor: pointer;
+  }
+  .switch button[aria-pressed="true"] { color: var(--fg); border-color: var(--accent); }
+
+  .cellrow { margin: 0 0 14px; }
+  .cell-label {
+    font-size: 12px; color: var(--fg-dim); margin-bottom: 6px;
+    font-family: var(--typography-family-mono), ui-monospace, monospace;
+  }
+  .s10 { --base-scale: 1; } .s05 { --base-scale: 0.5; }
+  .z1 { --zoom: 1; } .z2 { --zoom: 2; } .z3 { --zoom: 3; } .z4 { --zoom: 4; } .z8 { --zoom: 8; }
+  .stage, .spec { --u: calc(var(--base-scale, 1) * var(--zoom, 1) * 1px); }
+  .stage { padding: 18px; border-radius: 4px; background: var(--pane); min-height: 46px; }
+
+  .specrow { display: flex; align-items: flex-end; gap: 26px; flex-wrap: wrap; }
+  .spec { position: relative; }
+  .spec .cap {
+    font-size: 11px; color: var(--fg-dim); margin-top: 6px; max-width: 44ch; line-height: 1.35;
+    font-family: var(--typography-family-mono), ui-monospace, monospace;
+  }
+  .statelabel {
+    font-size: 10px; color: var(--fg-dim); font-family: var(--typography-family-mono), ui-monospace, monospace;
+    margin-bottom: 4px; letter-spacing: .03em;
+  }
+  .callout { position: absolute; border: 1.5px dashed var(--defect); border-radius: 4px; pointer-events: none; }
+  .callout .tag {
+    position: absolute; top: 0; left: 0;
+    background: var(--defect); color: var(--color-surface-raised);
+    font: 700 10px/1 var(--typography-family-mono), monospace;
+    padding: 3px 5px; border-radius: 0 0 3px 0; white-space: nowrap;
+  }
+
+  .golden-crop {
+    position: relative; overflow: hidden; margin: 0;
+    width: calc(var(--gc-w, 0) * var(--zoom, 1) * 1px);
+    height: calc(var(--gc-h, 0) * var(--zoom, 1) * 1px);
+    background: var(--pane-raised);
+  }
+  .golden-crop > img {
+    display: block; max-width: none;
+    object-fit: none;
+    object-position: calc(var(--gc-x, 0) * -1px) calc(var(--gc-y, 0) * -1px);
+    width: calc(var(--gc-w, 0) * 1px);
+    height: calc(var(--gc-h, 0) * 1px);
+    transform: scale(var(--zoom, 1));
+    transform-origin: 0 0;
+  }
+  .spec > figcaption {
+    font-size: 11px; color: var(--fg-dim); margin-top: 6px; max-width: 60ch;
+    font-family: var(--typography-family-mono), ui-monospace, monospace;
+  }
+
+  .optrow { display: flex; gap: 18px; flex-wrap: wrap; align-items: stretch; margin: 10px 0; }
+  .optcard {
+    background: var(--pane-raised); border: 1px solid var(--edge); border-radius: 6px;
+    padding: 12px 14px 14px; min-width: 480px; flex: 1 1 480px;
+  }
+  .optcard h4 { margin: 0 0 2px; font-size: 13px; }
+  .optcard .trade { font-size: 12.5px; color: var(--fg-dim); margin: 2px 0 8px; max-width: 100ch; }
+  .optcard .states { font-size: 12px; color: var(--fg-dim); margin: 8px 0 0; }
+  .optcard .states b { color: var(--fg); font-weight: 600; }
+  .rec-badge {
+    display: inline-block; background: var(--accent); color: var(--pane-raised);
+    font: 700 10px/1 var(--typography-family-mono), monospace;
+    padding: 3px 6px; border-radius: 3px; margin-left: 6px; vertical-align: 2px;
+  }
+
+  /* ===== the approximated specimens: the TrackedToday row rebuilt from
+     source at token sizes (tracked-today.slint:96-120: title RoleText
+     Typography.body + mono total RoleText text-secondary), on the
+     today page background, with and without the modal scrim layer.
+     Every alternative is an HTML approximation — see the honesty banner. ===== */
+  .trow {
+    position: relative;
+    display: flex; align-items: center; justify-content: space-between;
+    width: calc(300 * var(--u)); height: calc(32 * var(--u));
+    padding: 0 calc(8 * var(--u));
+    border-radius: calc(var(--radius-small) * var(--zoom, 1));
+    background: var(--tb-bg, var(--color-background));
+    overflow: hidden;
+  }
+  .trow .title {
+    font: var(--typography-body-weight) calc(var(--typography-body-size) * var(--zoom, 1)) var(--typography-family-sans);
+    color: var(--trow-ink, var(--color-text-primary));
+  }
+  .trow .total {
+    font: var(--typography-mono-weight) calc(var(--typography-mono-size) * var(--zoom, 1)) var(--typography-family-mono);
+    color: var(--color-text-secondary);
+  }
+  /* the modal scrim layer (theme.slint:194, modal-dialog-host.slint:213-216):
+     the translucent wash drawn over everything behind an open dialog */
+  .trow.scrimmed::after {
+    content: ""; position: absolute; inset: 0;
+    background: var(--color-scrim);
+  }
+
+  .ratio-tag {
+    font: 600 10px/1.4 var(--typography-family-mono), monospace;
+    color: var(--fg-dim);
+  }
+  .ratio-tag.bad { color: var(--defect); }
+  .ratio-tag.good { color: var(--ok); }
+</style>
+<!-- Theme tokens: regenerate with `python3 scripts/mockup-tokens.py --html`
+     and replace this whole block. Do not hand-edit the values. -->
+<style id="mockup-tokens">
+/* Generated by scripts/mockup-tokens.py from crates/taskboard-ui-slint/ui/theme.slint
+   and crates/taskboard-ui-slint/src/palette.rs — do not hand-edit.
+   Regenerate: python3 scripts/mockup-tokens.py --html (splice the whole
+   <style id="mockup-tokens"> block into the sheet). */
+/* Skipped — not mechanically mappable (never guessed):
+   - Theme.layout-today-two-column-min-width: unmappable length expression 'TwoColumnBreakpoint.expansive-min-width' (the literal lives in the referenced source, not here)
+   - Theme.radius-inner: unmappable length expression 'Theme.radius-small - Theme.focus-ring-width' (the literal lives in the referenced source, not here)
+   - Semantic.tone-color: conditional tone-ladder function — not mapped; compose mockup colours from the --semantic-* values instead
+   - Semantic.tone-fill: conditional tone-ladder function — not mapped; compose mockup colours from the --semantic-* values instead
+   */
+:root {
+  --base-scale: 1.0; /* the app's [ui] scale — override per mockup cell */
+  --color-picker-hue-red: #ff0000; /* palette-invariant */
+  --color-picker-hue-yellow: #ffff00; /* palette-invariant */
+  --color-picker-hue-green: #00ff00; /* palette-invariant */
+  --color-picker-hue-cyan: #00ffff; /* palette-invariant */
+  --color-picker-hue-blue: #0000ff; /* palette-invariant */
+  --color-picker-hue-magenta: #ff00ff; /* palette-invariant */
+  --color-picker-sv-white: #ffffff; /* palette-invariant */
+  --color-picker-sv-black: #000000; /* palette-invariant */
+  --space-1: calc(4px * var(--base-scale));
+  --space-2: calc(8px * var(--base-scale));
+  --space-3: calc(12px * var(--base-scale));
+  --space-4: calc(16px * var(--base-scale));
+  --space-5: calc(24px * var(--base-scale));
+  --space-6: calc(32px * var(--base-scale));
+  --space-7: calc(48px * var(--base-scale));
+  --space-8: calc(64px * var(--base-scale));
+  --space-15: calc(96px * var(--base-scale));
+  --card-title-min-width: calc(84px * var(--base-scale));
+  --layout-severing-max-width: 99999px;
+  --resize-handle-width: calc(10px * var(--base-scale));
+  --icon-size: calc(12px * var(--base-scale));
+  --radius-small: calc(4px * var(--base-scale));
+  --radius-medium: calc(8px * var(--base-scale));
+  --focus-ring-width: calc(2px * var(--base-scale));
+  --shadow-blur: calc(12px * var(--base-scale));
+  --color-shadow-color: var(--color-surface-hover); /* alias — reference, not data */
+  --hairline-width: calc(1px * var(--base-scale));
+  --rule-width: calc(2px * var(--base-scale));
+  --window-default-width: calc(1024px * var(--base-scale));
+  --window-default-height: calc(640px * var(--base-scale));
+  --dialog-min-width: calc(280px * var(--base-scale));
+  --dialog-max-width: calc(560px * var(--base-scale));
+  --menu-min-width: calc(200px * var(--base-scale));
+  --menu-max-width: calc(360px * var(--base-scale));
+  --panel-width: calc(420px * var(--base-scale));
+  --panel-width-narrow: calc(300px * var(--base-scale));
+  --panel-width-slim: calc(280px * var(--base-scale));
+  --journal-field-width: calc(160px * var(--base-scale));
+  --journal-field-narrow: calc(140px * var(--base-scale));
+  --typography-family-sans: "Inter";
+  --typography-family-mono: "JetBrains Mono";
+  --typography-display-size: calc(30px * var(--base-scale));
+  --typography-display-weight: 700;
+  --typography-display-family: var(--typography-family-sans);
+  --typography-title-size: calc(20px * var(--base-scale));
+  --typography-title-weight: 700;
+  --typography-title-family: var(--typography-family-sans);
+  --typography-heading-size: calc(16px * var(--base-scale));
+  --typography-heading-weight: 600;
+  --typography-heading-family: var(--typography-family-sans);
+  --typography-body-size: calc(14px * var(--base-scale));
+  --typography-body-weight: 400;
+  --typography-body-family: var(--typography-family-sans);
+  --typography-body-emphasized-size: calc(14px * var(--base-scale));
+  --typography-body-emphasized-weight: 600;
+  --typography-body-emphasized-family: var(--typography-family-sans);
+  --typography-caption-size: calc(12px * var(--base-scale));
+  --typography-caption-weight: 400;
+  --typography-caption-family: var(--typography-family-sans);
+  --typography-badge-size: calc(11px * var(--base-scale));
+  --typography-badge-weight: 600;
+  --typography-badge-family: var(--typography-family-sans);
+  --typography-mono-size: calc(12.5px * var(--base-scale));
+  --typography-mono-weight: 400;
+  --typography-mono-family: var(--typography-family-mono);
+  --semantic-offline: var(--color-text-secondary); /* alias — reference, not data */
+  --semantic-focus-ring: var(--color-focus-ring); /* alias — reference, not data */
+}
+:root[data-palette="dark"] {
+  --color-background: #14161c;
+  --color-surface: #1d2028;
+  --color-surface-raised: #262a35;
+  --color-surface-hover: #303545;
+  --color-surface-sunken: #101218;
+  --color-selection-fill: #262a35;
+  --color-text-primary: #e8eaf0;
+  --color-text-secondary: #a6abbd;
+  --color-border: #7b8297;
+  --color-focus-ring: #7aa2f7;
+  --color-scrim: #0b0d1280;
+  --semantic-success: #6fd98b;
+  --semantic-warning: #e8c268;
+  --semantic-danger: #eb8680;
+  --semantic-overdue: #ff9e64;
+  --semantic-sync-active: #7aa2f7;
+}
+:root[data-palette="light"] {
+  --color-background: #ffffff;
+  --color-surface: #f7f8f8;
+  --color-surface-raised: #eef0f2;
+  --color-surface-hover: #e2e6ea;
+  --color-surface-sunken: #dfe3e8;
+  --color-selection-fill: #ffffff;
+  --color-text-primary: #333333;
+  --color-text-secondary: #5f6368;
+  --color-border: #6b7280;
+  --color-focus-ring: #3a63a8;
+  --color-scrim: #1a1c2280;
+  --semantic-success: #1d6f3e;
+  --semantic-warning: #7a5f00;
+  --semantic-danger: #a03a32;
+  --semantic-overdue: #8a4416;
+  --semantic-sync-active: #3a63a8;
+}
+</style>
+</head>
+<body>
+
+<h1>The dim "task-1" digit — design exploration</h1>
+<p class="meta">
+  Design round for issue <strong>#2347</strong> (filed from the #2310 census). Stage-1
+  mockups committed on <code>fix/dim-chip-digit-contrast-2026-12-24</code>, 2026-12-24.
+  Companion note:
+  <code>.artifacts/reports/2026-12-24-dim-chip-digit-mockups-report.md</code>.
+</p>
+
+<div class="banner">
+  <strong>How to read this sheet.</strong>
+  Every specimen is sized from the real theme tokens (the generated block at the top of
+  <code>&lt;head&gt;</code>), at real pixel sizes. The switch flips the whole sheet between
+  the dark and light palettes. The flagged text is one row of the Today page's "Tracked
+  today" list; the two goldens the issue names capture that page <em>behind an open
+  dialog</em>, where a translucent dimming layer covers everything behind the dialog.
+  Defect regions carry dashed red outlines with numbered tags; the ruling questions are
+  <a href="#questions">numbered at the bottom</a> and phrased to be answerable without
+  reading any code.
+</div>
+<div class="banner honesty">
+  <strong>What is measured vs approximated.</strong>
+  Current-look specimens are crops of the committed goldens (named per crop) — for the two
+  dialog goldens the issue names, and for the same row on its own screen where a golden
+  shows it undimmed. Every alternative and every anatomy rebuild is an HTML approximation,
+  <em>not</em> a render of the real widget; browser antialiasing differs from Slint's by up
+  to half a pixel, and the rebuilds model the measured dimming-layer blend, not a fresh
+  render. Printed ratios are measured from the goldens (current) or computed from the
+  palette tokens (proposals), per the companion report's ledger. Nothing here is approved
+  until the operator rules; goldens are never re-baselined for a mockup.
+</div>
+<div class="banner ruled" id="ruled-banner">
+  <strong>Ruled so far:</strong> none yet — this sheet is the proposal.
+</div>
+
+<div class="switch" role="group" aria-label="palette switch">
+  <button type="button" id="btn-dark" aria-pressed="true">dark palette</button>
+  <button type="button" id="btn-light" aria-pressed="false">light palette</button>
+</div>
+
+<!-- ============================== 1 — CURRENT ============================== -->
+<h2>1 — The current look</h2>
+
+<h3>1.1 The row as the two goldens ship it — behind an open dialog</h3>
+<div class="cellrow s10 z4">
+  <div class="cell-label">scale 1.0 — zoom 4x — golden crops (dark palette; the light goldens do not carry these two dialogs)</div>
+  <div class="stage specrow">
+    <figure class="spec">
+      <div class="golden-crop"
+           style="--gc-x:10; --gc-y:340; --gc-w:130; --gc-h:30">
+        <img src="../../crates/taskboard-ui-slint/tests/goldens/export-dialog-1.0-1000.png"
+             alt="crop of export-dialog-1.0-1000 golden: the task-1 row behind the export dialog"></div>
+      <div class="callout" style="left:172px; top:34px; width:52px; height:48px"><span class="tag">1</span></div>
+      <figcaption>measured — crop of <code>export-dialog-1.0-1000.png</code> (the Today page's
+        "task-1" row behind the open export dialog). The tool reports the digit "1" at
+        <strong>2.90:1</strong> — the issue's number.</figcaption>
+    </figure>
+    <figure class="spec">
+      <div class="golden-crop"
+           style="--gc-x:10; --gc-y:330; --gc-w:130; --gc-h:30">
+        <img src="../../crates/taskboard-ui-slint/tests/goldens/habit-history-1.0-1000.png"
+             alt="crop of habit-history-1.0-1000 golden: the same row behind the habit-history dialog"></div>
+      <div class="callout" style="left:172px; top:34px; width:52px; height:48px"><span class="tag">1</span></div>
+      <figcaption>measured — crop of <code>habit-history-1.0-1000.png</code> — the same row
+        behind the habit-history dialog. Identical measured pair (2.90:1 on the digit).</figcaption>
+    </figure>
+    <figure class="spec">
+      <div class="golden-crop"
+           style="--gc-x:10; --gc-y:285; --gc-w:130; --gc-h:30">
+        <img src="../../crates/taskboard-ui-slint/tests/goldens/today-1.0-1000.png"
+             alt="crop of today-1.0-1000 golden: the same row on its own screen, no dialog open"></div>
+      <figcaption>measured — crop of <code>today-1.0-1000.png</code> — <strong>the same row on its
+        own screen</strong> (no dialog open): the text reaches its full ink and measures
+        <strong>15.03:1</strong> against the page — far above the 4.5:1 floor.</figcaption>
+    </figure>
+  </div>
+</div>
+<p class="cap">Tag meaning: 1 = the flagged digit "1" of the row's title. The row is the Today
+page's "Tracked today" entry (<code>tracked-today.slint:96-120</code>); both issue goldens
+capture it behind an open dialog, where the dialog's dimming layer covers it. The issue's
+"chip label" framing is a crop description: the row is a plain pressable row, not a chip, and
+the dark panel behind it is the dimmed page, not a chip fill.</p>
+
+<h3>1.2 The digit close up — the same glyph, three screens</h3>
+<div class="cellrow s10 z8">
+  <div class="cell-label">scale 1.0 — zoom 8x — the digit "1" itself</div>
+  <div class="stage specrow">
+    <figure class="spec">
+      <div class="golden-crop"
+           style="--gc-x:48; --gc-y:348; --gc-w:16; --gc-h:20">
+        <img src="../../crates/taskboard-ui-slint/tests/goldens/export-dialog-1.0-1000.png"
+             alt="crop of export-dialog-1.0-1000: the digit behind the dialog"></div>
+      <figcaption>measured — behind the export dialog. The glyph's pixels top out at
+        (120,122,128): its thin stem straddles a pixel boundary, so every pixel is a
+        partial blend. Against the dimmed page that peak reads <strong>4.43:1</strong> —
+        at the floor, not below it.</figcaption>
+    </figure>
+    <figure class="spec">
+      <div class="golden-crop"
+           style="--gc-x:48; --gc-y:338; --gc-w:16; --gc-h:20">
+        <img src="../../crates/taskboard-ui-slint/tests/goldens/habit-history-1.0-1000.png"
+             alt="crop of habit-history-1.0-1000: the digit behind the dialog"></div>
+      <figcaption>measured — behind the habit-history dialog: byte-identical rendering.</figcaption>
+    </figure>
+    <figure class="spec">
+      <div class="golden-crop"
+           style="--gc-x:48; --gc-y:293; --gc-w:16; --gc-h:20">
+        <img src="../../crates/taskboard-ui-slint/tests/goldens/today-1.0-1000.png"
+             alt="crop of today-1.0-1000: the digit undimmed"></div>
+      <figcaption>measured — on its own screen the stem reaches (231,233,239) — full ink —
+        and measures 15.03:1. Nothing is missing from the glyph itself.</figcaption>
+    </figure>
+  </div>
+</div>
+<p class="cap">The digit is not drawn dimmer than its label: on the dimmed screens the
+<i>letters</i> of the same title top out at the same brightness (the "t" stem is the dimmest
+glyph of the row at 2.85:1 perceived). The digit only <i>measures</i> worse — see §1.3.</p>
+
+<h3>1.3 Why the tool says 2.90:1 — the four rulers on one glyph</h3>
+<p>The same glyph measures differently depending on which of the four honest rulers you
+apply. All four numbers below are measured or computed exactly (companion report §1–§2):</p>
+<table>
+  <tr><th>Ruler</th><th>Value</th><th>What it measures</th></tr>
+  <tr><td><strong>2.90:1</strong> — the issue's number</td>
+      <td><span class="ratio-tag bad">reported as a failure</span></td>
+      <td>The measurement tool's read of the small digit fragment <i>behind the dialog</i>:
+          it samples a half-blended text pixel against a neighbouring fringe pixel and —
+          unlike for the larger fragments of the same label — fails to apply its own
+          "undo the dimming layer" correction there. The reported pair (117,119,125) on
+          (47,49,55) contains no real surface: the "background" is a stray anti-aliasing
+          pixel of the glyph's own ramp.</td></tr>
+  <tr><td><strong>4.43:1</strong> — the perceived peak</td>
+      <td><span class="ratio-tag">at the floor</span></td>
+      <td>The brightest actual pixel of the digit against the dimmed page. At the 4.5:1
+          body floor's edge — and the letters' stems of the same label read 2.85–3.95:1 the
+          same way. This is what the dimming layer is <i>for</i>: everything behind an open
+          dialog recedes.</td></tr>
+  <tr><td><strong>14.2:1</strong> — the tool's own correction, applied</td>
+      <td><span class="ratio-tag good">compliant</span></td>
+      <td>The tool <i>has</i> a calibrated "undo the dimming layer" step and already applies
+          it to the larger fragments of this very label ("task-", 14.74:1, reported
+          compliant). Applied to the digit's fragment it reconstructs ≈14.2:1. The 2.90:1
+          exists only because the correction is skipped for small boxes.</td></tr>
+  <tr><td><strong>15.03:1</strong> — the token pair</td>
+      <td><span class="ratio-tag good">compliant</span></td>
+      <td>The ink and surface the app actually asks for (the same pair the repo's
+          token-level contrast tests already pin on every surface, both palettes). The
+          undimmed golden confirms the render reaches it.</td></tr>
+</table>
+
+<h3>1.4 The anatomy, rebuilt from source — one ink, one dimming layer</h3>
+<div class="cellrow s10 z3">
+  <div class="cell-label">scale 1.0 — zoom 3x — approximated from source (row rebuilt at token sizes; the dimming layer modelled with the real scrim token)</div>
+  <div class="stage specrow">
+    <div class="spec"><div class="statelabel">on its own screen (no dialog)</div>
+      <div class="trow"><span class="title">task-1</span><span class="total">12m 0s</span></div>
+      <div class="ratio-tag good">title ink vs page 15.03:1 dark / 12.63:1 light — both pass 4.5:1</div></div>
+    <div class="spec"><div class="statelabel">behind an open dialog (scrim layer on)</div>
+      <div class="trow scrimmed"><span class="title">task-1</span><span class="total">12m 0s</span></div>
+      <div class="ratio-tag">full ink under the layer: 4.45:1 dark / 4.48:1 light — the layer
+        pins everything behind the dialog to ≈ the 4.5 floor by design</div></div>
+    <div class="spec" style="--trow-ink: var(--color-text-secondary)"><div class="statelabel">the row's one deliberate de-emphasis</div>
+      <div class="trow"><span class="title">task-1</span><span class="total">12m 0s</span></div>
+      <div class="ratio-tag">the <b>total</b> ("12m 0s") is the row's only muted ink — a
+        deliberate, token-level choice (<code>tracked-today.slint:118</code>); the
+        <b>title</b> (the flagged digit included) is the app's full-strength ink. There is
+        no muted digit token anywhere in the source.</div></div>
+  </div>
+</div>
+<p class="cap">The issue's premise — "one label cannot carry two inks unless the digit is
+drawn by another element or another token" — is answered by measurement: the label carries
+exactly one ink. The whole string "task-1" is one text run (<code>RoleText</code>,
+<code>tracked-today.slint:108-114</code>) on the app's primary ink
+(<code>theme.slint:316-318</code>); no element, token, or opacity touches the digit
+separately. The dim look on the two goldens is the dialog's dimming layer
+(<code>theme.slint:194</code>, <code>modal-dialog-host.slint:213-216</code>) — deliberate,
+documented, operator-owned — plus a sampling gap in the measurement tool for small
+fragments.</p>
+
+<!-- ============================== 2 — ALTERNATIVES ============================== -->
+<h2>2 — Alternatives</h2>
+<p class="meta">Every specimen below is an HTML approximation rebuilt from source at token
+sizes. Printed ratios are computed from the palette tokens (the companion report carries the
+arithmetic). A/B assume the issue's original framing; C/D address what the measurement
+actually found.</p>
+
+<div class="optrow">
+  <div class="optcard">
+    <h4>A — The digit takes its chip label's own ink</h4>
+    <p class="trade">Measured verdict: <strong>already true — a no-op</strong>. The digit is
+      drawn by the same text run and the same ink token as the rest of the label; there is
+      nothing to re-point. Both goldens keep every pixel; no golden moves.</p>
+    <div class="cellrow s10 z3"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">A — unchanged (the ink is already shared)</div>
+        <div class="trow scrimmed"><span class="title">task-1</span><span class="total">12m 0s</span></div>
+        <div class="ratio-tag bad">the tool would still report 2.90:1 — the number was never
+          the ink</div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> none. This option is on the sheet
+      because the issue asked the question; the measurement closes it.</p>
+  </div>
+
+  <div class="optcard">
+    <h4>B — Raise the label's ink token until the number clears</h4>
+    <p class="trade">The nearest real token is the app's primary ink (used by every title,
+      label and value in the app). Measured: even pushing it to near-white lifts the
+      tool's reported pair only 2.90 → ≈3.3:1 (the reported pair is blended pixels, not
+      the token pair), while the perceived behind-the-dialog contrast caps at ≈5.1:1.
+      Every text pixel in every dark golden moves; the light palette must move in step.
+      Costs a whole-corpus re-baseline and changes every screen, to chase a sampling
+      artefact.</p>
+    <div class="cellrow s10 z3"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">B — ink pushed to near-white (modelled)</div>
+        <div class="trow scrimmed" style="--trow-ink:#f8fafc"><span class="title">task-1</span><span class="total">12m 0s</span></div>
+        <div class="ratio-tag bad">reported pair ≈3.3:1 — still "failing" the same sampling gap</div></div>
+      <div class="spec"><div class="statelabel">B — the whole app's text moves with it</div>
+        <div class="trow scrimmed" style="--trow-ink:#f8fafc"><span class="title">every title, label and value</span><span class="total">12m 0s</span></div>
+        <div class="ratio-tag">the primary ink rides all text in both palettes</div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> every text pixel in every golden
+      (117 PNGs + sidecars re-baseline); the light palette's ink moves too. Floors still
+      pass (raising ink only helps the token tests).</p>
+  </div>
+
+  <div class="optcard">
+    <h4>C — Recalibrate the analyzer's admission band instead (the pixel stays)</h4>
+    <p class="trade">No screen changes. The analyzer's "what counts as a judgeable text
+      fragment" band is widened so the digit's fragment is judged — and reported as a
+      2.90:1 body-text finding. Measured collateral: the same widening also drags in a
+      non-text shape (a clipped toolbar chip sliver on the scale-3 goldens, true
+      1.14:1) that would be mis-reported as if it were text, and it reverses part of the
+      recorded decision 25 calibration. The finding it emits also mis-states the pair (the
+      "background" it names is an anti-aliasing fringe pixel).</p>
+    <div class="cellrow s10 z3"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">C — pixels unchanged</div>
+        <div class="trow scrimmed"><span class="title">task-1</span><span class="total">12m 0s</span></div>
+        <div class="ratio-tag bad">analyzer now reports 2.90:1 as a body-text finding — a
+          number built from a stray blend pixel</div></div>
+      <div class="spec"><div class="statelabel">C — the collateral (scale-3 goldens)</div>
+        <div class="trow"><span class="title" style="background:var(--color-surface-raised); color:var(--color-surface-raised); border-radius:3px">&nbsp;&nbsp;&nbsp;&nbsp;</span><span class="total">clipped chip sliver</span></div>
+        <div class="ratio-tag bad">the 0.525-aspect pill (1.14:1, a solid shape, not text)
+          enters the same band</div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> no pixels; analyzer findings
+      grow by the mis-stated stem pair and the mis-classified pill. Sequencing note: the
+      band's separating line cannot tell this text from that shape — the tool needs the
+      text-vs-shape classifier first (issue #2326's design round).</p>
+  </div>
+
+  <div class="optcard">
+    <h4>D — Fix the analyzer's small-fragment correction so the dimming-layer undo applies <span class="rec-badge">recommended</span></h4>
+    <p class="trade">No screen changes, no palette change, no decision-25 reversal. The tool
+      already owns the "undo the dimming layer" correction and already applies it to this
+      label's larger fragments (14.74:1, compliant); the correction is skipped only because
+      the digit's fragment box is too small for the guard that gates it. Fixing that gap
+      makes the tool read the digit as ≈14.2:1 — the same compliant verdict as the rest of
+      its own label — and the recorded debt pin re-derives to the honest pair. #2347
+      resolves as measured-compliant.</p>
+    <div class="cellrow s10 z3"><div class="stage specrow">
+      <div class="spec"><div class="statelabel">D — pixels unchanged, read corrected</div>
+        <div class="trow scrimmed"><span class="title">task-1</span><span class="total">12m 0s</span></div>
+        <div class="ratio-tag good">whole label reads ≈14.2–14.7:1 through the tool's own
+          correction — compliant, consistent at last</div></div>
+    </div></div>
+    <p class="states"><b>States that differ vs current:</b> no pixels, no goldens; the
+      analyzer's census of this label stops contradicting itself (letters 14.74:1
+      compliant, digit 2.90:1 failing → both compliant). The tool's text-vs-shape band
+      (#2326) stays the right home for ever widening what gets judged.</p>
+  </div>
+</div>
+
+<!-- ============================== 3 — RECOMMENDED SET ============================== -->
+<h2 id="ruled">3 — Recommended set</h2>
+<div class="banner">
+  <strong>Recommended set: D — fix the analyzer's small-fragment sampling so its own
+  dimming-layer correction reaches the digit; no change to any shipped pixel.</strong>
+  Grounds, all measured: the label's ink is one token and already shared (A is a no-op);
+  the flagged 2.90:1 is a sampling artefact (the pair's "background" is a stray
+  anti-aliasing pixel, and the tool's own correction — applied one box-size threshold
+  away — reads the same glyph at ≈14.2:1); the undimmed row measures 15.03:1 on its own
+  screen; behind the dialog the dimming layer is deliberate, documented, and holds full
+  ink at ≈4.45:1 in both palettes by construction. Raising the ink (B) chases the
+  artefact through every pixel of the corpus and still reports a failure; widening the
+  admission band (C) emits the artefact as a finding and imports a mis-classified
+  non-text shape — it stays sequenced behind #2326's text-vs-shape classifier.
+  <strong>Goldens touched: none</strong> (the analyzer is a review script, not shipped
+  pixels). If the operator rules a pixel option instead, the golden consequences named on
+  each card apply.
+</div>
+
+<!-- ============================== 4 — QUESTIONS ============================== -->
+<h2 id="questions">4 — Questions the operator must rule on</h2>
+<p>Answer by number (e.g. "1b, 2a"). Phrased for a non-reader of the code; the trade-offs
+reference the cards in §2. Post the numbered questions on the issue as well as here.</p>
+<table>
+  <tr><th>#</th><th>Question</th><th>Choices / notes</th></tr>
+  <tr><td><strong>Q1</strong></td><td>Should any colour on the shipped screens change? The
+      flagged text passes with margin on its own screen (15.03:1); behind an open dialog it
+      is dimmed by the deliberate dimming layer that covers everything behind dialogs, and
+      the "2.9:1" figure comes from the measuring tool, not from the screen.</td>
+      <td><strong>a</strong> no colour change (recommended — the measurement shows nothing
+      to fix on the pixels) · <strong>b</strong> raise the app's main text ink app-wide
+      (option B: every screen's text moves, the reported number barely moves, still
+      "fails")</td></tr>
+  <tr><td><strong>Q2</strong></td><td>How should the measuring tool treat this fragment?
+      Its own "undo the dimming layer" correction already clears the rest of this label
+      but is skipped for small fragments — should the correction reach them?</td>
+      <td><strong>a</strong> yes — fix the small-fragment gap; the label reads compliant
+      end to end; close #2347 as measured-compliant (recommended, option D) ·
+      <strong>b</strong> widen the "what gets judged" band instead so the tool emits the
+      2.90:1 as a finding (option C — reverses part of decision 25 and imports a
+      mis-classified shape) · <strong>c</strong> both the fix and the wider band ·
+      <strong>d</strong> neither — keep the recorded debt pin as is</td></tr>
+  <tr><td><strong>Q3</strong></td><td>If the "what gets judged" band is ever widened (Q2b/c):
+      the same widening pulls in a clipped toolbar shape that is not text (true 1.14:1) and
+      would be reported as text. Widen only after the tool can tell text from shapes
+      (#2326's design round)?</td>
+      <td><strong>a</strong> yes — sequence any band widening behind #2326 (recommended) ·
+      <strong>b</strong> widen now and accept the mis-classified findings as noise</td></tr>
+</table>
+
+<!-- ============================== 5 — LEDGER ============================== -->
+<h2 id="ledger">5 — Verification ledger (measured vs computed vs approximated)</h2>
+<table>
+  <tr><th>Claim</th><th>Status</th><th>Evidence</th></tr>
+  <tr><td>The #2310 census premise reproduces on this lane: 1035 judgable singles, 24 sub-floor rows</td><td>measured</td>
+      <td>census instrument (#2310 plan Appendix A) copied to scratch, pointed at THIS lane's script and goldens; totals line quoted in the companion report; goldens byte-identical to the census base 8577da19a (empty <code>git diff --stat 8577da19a..cd16b4d4e</code> over goldens + script)</td></tr>
+  <tr><td>The label is one text run on one ink token (no muted digit token exists)</td><td>measured</td>
+      <td><code>tracked-today.slint:96,108-114,115-120</code> (the row loop; title RoleText with no ink override → <code>theme.slint:318</code> default <code>Theme.text-primary</code>; the mono total's deliberate <code>text-secondary</code> at <code>:118</code>); sidecar witness <code>export-dialog-1.0-1000.geometry.toml</code> ("task-1", RoleText, opacity 1.000)</td></tr>
+  <tr><td>The two goldens capture the Today row behind an open dialog's dimming layer</td><td>measured</td>
+      <td>scrim blend arithmetic: text-primary (232,234,240) under the 50% scrim → (121,123,129); measured letter peaks (118–120,120–122,126–128); page (20,22,28) → (15,17,23) computed vs (14,16,22) measured; scrim token <code>theme.slint:194</code>, scrim rect <code>modal-dialog-host.slint:213-216</code>; the flagged x=54 column lies far outside the centered dialog panel (max 560px wide)</td></tr>
+  <tr><td>Reported pair ink (117,119,125) on bg (47,49,55) → 2.90:1 (Body floor 4.5, em 15.71)</td><td>measured</td>
+      <td>exact reproduction through the analyzer's own <code>_eval_q1_line</code> on both goldens; the bg is text-primary at 15% coverage over the dimmed page (blend verified exact); <code>scripts/layout_review.py:1548,1555,1572,1573,1577</code></td></tr>
+  <tr><td>The same label's larger fragment reads 14.74:1 through the tool's own dimming-layer correction</td><td>measured</td>
+      <td>reproduction of <code>_eval_q1_line</code> on the letters line (20,353,28,12): pair (227,229,236) on (17,19,26) → 14.74:1; the correction fires because that box passes the container-scale peel guard (32x16 ≥ 10, <code>:326</code>, <code>:1462</code>) and the scrim band (max bg 22 ≤ 44, <code>:374</code>)</td></tr>
+  <tr><td>The digit's fragment loses the correction purely on box size (8x15 < 10 min-side)</td><td>measured</td>
+      <td>the peel's fill candidate for the digit box is the page colour (81% of box content) refused by the #2327 guard at <code>scripts/layout_review.py:1462-1503</code>; bg stays the fringe pixel, max channel 55 > 44 → scrim recovery refused at <code>:1501-1521</code>, <code>:1573</code></td></tr>
+  <tr><td>The digit corrected through the same recovery reads ≈14.2:1</td><td>computed</td>
+      <td>scrim un-blend of the measured ramp (2×ink − scrim, alpha 0x80): ink (223,225,232) on (17,19,26) → 14.20:1</td></tr>
+  <tr><td>The same row undimmed reaches full ink: 15.03:1 dark</td><td>measured</td>
+      <td>pixel forensics on <code>today-1.0-1000.png</code>: title peaks (232,234,240), digit zone (231,233,239), page (20,22,28); light palette token pair 12.63:1 on white (computed)</td></tr>
+  <tr><td>Behind the layer, full ink reads ≈4.45:1 dark / 4.48:1 light — the scrim pins the pair at ≈ the floor by construction</td><td>computed</td>
+      <td>50% scrim blend arithmetic on the palette tokens (companion report §2)</td></tr>
+  <tr><td>Option B cannot clear the reported number (2.90 → ≈3.3:1 at near-white ink)</td><td>computed</td>
+      <td>the reported pair's ink and bg scale together (coverage fixed by the raster, not the token); arithmetic in the companion report §5</td></tr>
+  <tr><td>Option C's collateral: the 0.525-aspect pill (fill 0.852, true 1.14:1, non-text) joins the band</td><td>measured</td>
+      <td>census row <code>board-3.0-1000</code> [529,24,21,40]; band constants on the #2310 branch <code>Q1_SINGLE_ASPECT_MIN=0.6</code> / <code>FILL 0.55–0.90</code> (its <code>scripts/layout_review.py:283-286</code>)</td></tr>
+  <tr><td>Classification of the 24 forced sub-floor rows: 2 real text (this issue), 22 non-text affordances (#2322's population), 0 already-compliant</td><td>measured</td>
+      <td>this lane's census + the #2310 plan §4.2 family table, row-for-row</td></tr>
+  <tr><td>Browser rendering of the alternative specimens</td><td>approximated</td>
+      <td>differs from Slint's software renderer by up to half a pixel; the scrim rebuilds use the real scrim token colour/alpha over the real palette values</td></tr>
+</table>
+
+<p class="meta">End of sheet — branch <code>fix/dim-chip-digit-contrast-2026-12-24</code>, 2026-12-24.
+Mockups only: no implementation, no golden re-baselines, nothing approved until the operator rules.</p>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var dark = document.getElementById("btn-dark");
+    var light = document.getElementById("btn-light");
+    function pick(name) {
+      root.dataset.palette = name;
+      dark.setAttribute("aria-pressed", String(name === "dark"));
+      light.setAttribute("aria-pressed", String(name === "light"));
+    }
+    dark.addEventListener("click", function () { pick("dark"); });
+    light.addEventListener("click", function () { pick("light"); });
+    pick(location.hash === "#light" ? "light" : "dark");
+  })();
+</script>
+</body>
+</html>
