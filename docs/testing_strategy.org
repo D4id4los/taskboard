@@ -716,11 +716,23 @@ Miri is applied targetedly:
 
 ** The weekly job's contract (measured 2026-10-12 through 2026-10-16)
 
-The job (=.github/workflows/miri.yml=) splits the sweep into four
-parallel jobs — domain core, domain =pipeline::= tests, domain
-=remote::=/=state::= properties, and the state crate — so each family
+The job (=.github/workflows/miri.yml=) splits the sweep into twelve
+parallel per-family jobs — eleven domain jobs (command; days/find; the
+behavioural family, re-sliced on the 2026-12-24 measurement into
+habit/time, reminders, and rest; the data substrate complement;
+board_move; persistence; undo substrate; =pipeline::=; the
+=remote::=/=state::= properties) plus the state crate — so each family
 owns the 120-minute timeout and no single slow family starves the rest.
-Every reduction below is an *interpreter-only environment/speed gate*:
+The behavioural family (=PROPTEST_CASES= 16 on all three of its jobs)
+was re-sliced as the fourth triage's remedy (#1849; basis: scheduled
+runs 46425465774, 47824611601, 49364234409, 50777988112 — in every run
+since 2026-11-30 exactly the behavioural job was cancelled at its own
+120-minute cap while its nine siblings succeeded, with steady
+completions and no hang; declared counts 402 on the Nov 28 green run
+46097759433, 103 min, grew to 468 by 2026-12-21, and the unchanged-job
+projection was ≈ 160–170 min): habit/time 52.5 min worst observed (run
+50777988112), reminders 83–93 min projected, rest ~26 min. Every
+reduction below is an *interpreter-only environment/speed gate*:
 the native suite is unchanged (256-case proptest default, failure
 persistence, and the checked-in seed replay all stay exactly as they
 are outside these jobs), and no assertion is weakened or skipped.
