@@ -621,27 +621,40 @@ async fn editing_push_journey(cfg: &common::LiveCfg) {
         sync::SyncOutcome::Succeeded(_) | sync::SyncOutcome::NoWait(_)
     ));
 
-    // Server-side truth via the raw DeckClient.
+    // Server-side truth via the raw DeckClient. The publish uploads the
+    // board's app-data sidecar, whose carrier card shares the board; the
+    // journey asserts the user's cards, so the anchor carrier is not
+    // counted.
     let server_stacks =
         common::retry(|| async { client.stacks(remote_board_id, StackFilter::Active).await })
             .await
             .expect("server listing");
-    assert_eq!(server_stacks.len(), 1);
-    assert_eq!(server_stacks[0].title, format!("{run}-col2"));
-    assert_eq!(server_stacks[0].order, 4);
-    assert_eq!(server_stacks[0].cards.len(), 1, "the doomed card is gone");
-    let server_card = &server_stacks[0].cards[0];
-    assert_eq!(server_card.title, format!("{run}-edited"));
-    assert!(server_card.duedate.is_some(), "the due date was pushed");
+    assert_eq!(server_stacks.len(), 1, "exactly one active stack");
+    assert_eq!(
+        server_stacks[0].title,
+        format!("{run}-col2"),
+        "the stack rename landed"
+    );
+    assert_eq!(server_stacks[0].order, 4, "the stack move landed");
+    let user_cards: Vec<_> = server_stacks[0]
+        .cards
+        .iter()
+        .filter(|c| c.title != taskboard_domain::ANCHOR_CARD_TITLE)
+        .collect();
+    assert_eq!(user_cards.len(), 1, "exactly one user card remains");
+    let survivor_card = user_cards[0];
+    assert_eq!(
+        survivor_card.title,
+        format!("{run}-edited"),
+        "the survivor's edit landed"
+    );
+    assert!(survivor_card.duedate.is_some(), "the due date was pushed");
     // Deck's stack *listing* omits card labels; the card detail is the
     // authoritative read for the assignment.
+    let survivor_card_id = survivor_card.id;
     let server_card = common::retry(|| async {
         client
-            .card(
-                remote_board_id,
-                server_stacks[0].id,
-                server_stacks[0].cards[0].id,
-            )
+            .card(remote_board_id, server_stacks[0].id, survivor_card_id)
             .await
     })
     .await
