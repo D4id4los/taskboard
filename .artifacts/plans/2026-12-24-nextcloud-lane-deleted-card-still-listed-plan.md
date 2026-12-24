@@ -548,8 +548,9 @@ Numbered options; ONE recommended each; the dispatcher/operator decides.
 
 **What the reproduction found** (the report
 `.artifacts/reports/2026-12-24-nextcloud-lane-deleted-card-still-listed-diagnosis-report.md`,
-commit `924c6a959`): the failure is deterministic — 5 of 5 runs — and
-confirms neither candidate. The doomed card's delete reached the server
+commit `57d195c44` on this branch; the `924c6a959` cited at ruling time
+was the pre-rebase report commit and no longer resolves): the failure
+is deterministic — 5 of 5 runs — and confirms neither candidate. The doomed card's delete reached the server
 and applied (the final cycle executed its `DeleteTask` group, logged
 `deck card deleted`, and folded under rule R9), and the listing does not
 lag (55 polls over 30 s, two cards on every one). The second card is the
