@@ -2,7 +2,9 @@
 
 //! The workspace sleep-source guard (#2225 chunk 1): the one home of
 //! the workspace's sleep-source inventory. It scans a registered file
-//! set — four test roots walked recursively plus three named `src`
+//! set — seven test roots walked recursively (one of them,
+//! `sync-files/tests`, registered ahead of its first file: an absent
+//! root scans empty) plus three named `src`
 //! files — counts, per file, occurrences of the two sleep-needle
 //! families (the async runtime's timer sleep and the std thread's
 //! blocking sleep) and of brace-grouped sleep imports (the grouped
@@ -112,6 +114,8 @@ type Row = (&'static str, &'static str, usize);
 ///   `sync-nextcloud/tests/common/mod.rs` tokio 3 — two chunk-6 polls; the backoff registered forever
 ///   `sync-nextcloud/tests/common/sync_pair.rs` tokio 1 — the eventually helper; chunk 6 (I1) → zero
 ///   `sync-nextcloud/tests/it_docker.rs` tokio 6 — server read-back polls; chunk 6 (I4) → zero
+///   `ui-slint/tests/inventory/ui_purity_inventory.rs` thread 1 — the purity inventory's banned-pattern table entry; counted by the strings-count posture, not a live wait; registered forever (leaves only if the pattern entry leaves the table)
+///   `ui-slint/tests/support/golden_manifest.rs` thread 1 — the manifest-lock contention poll (`create_new` retry, real-FS pacing on the wall clock) registered forever; no virtual clock advances real filesystem state; a rewrite belongs to a dedicated regen-hardening chunk
 const ROWS: &[Row] = &[
     ("app/src/bootstrap.rs", "tokio", 5),
     ("app/src/commands/sync.rs", "tokio", 1),
@@ -132,6 +136,12 @@ const ROWS: &[Row] = &[
     ("sync-nextcloud/tests/common/mod.rs", "tokio", 3),
     ("sync-nextcloud/tests/common/sync_pair.rs", "tokio", 1),
     ("sync-nextcloud/tests/it_docker.rs", "tokio", 6),
+    (
+        "ui-slint/tests/inventory/ui_purity_inventory.rs",
+        "thread",
+        1,
+    ),
+    ("ui-slint/tests/support/golden_manifest.rs", "thread", 1),
 ];
 
 /// The workspace root, seen from this crate's manifest.
@@ -139,7 +149,7 @@ fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The scanned file set, sorted for a deterministic scan: the four
+/// The scanned file set, sorted for a deterministic scan: the seven
 /// test roots walked recursively (`.rs` files only — snapshot, config
 /// and fixture files carry no code) plus the three named `src` files.
 /// The set must stay a walk, never a literal list: a file absent from
@@ -152,6 +162,10 @@ fn scan_targets() -> Vec<PathBuf> {
         "crates/taskboard-app/tests",
         "crates/taskboard-sync-nextcloud/tests",
         "crates/taskboard-sync-files-nextcloud/tests",
+        "crates/taskboard-domain/tests",
+        "crates/taskboard-storage-sqlite/tests",
+        "crates/taskboard-sync-files/tests",
+        "crates/taskboard-ui-slint/tests",
     ];
     let named_files = [
         "crates/taskboard-app/src/bootstrap.rs",
@@ -171,9 +185,17 @@ fn scan_targets() -> Vec<PathBuf> {
     files
 }
 
-/// Recursive depth-first walk collecting `.rs` file paths.
+/// Recursive depth-first walk collecting `.rs` file paths. A root
+/// absent from disk (`ErrorKind::NotFound`) scans empty — the one
+/// registered-ahead-of-existence root — while every other read error
+/// stays loud through the same `expect` as before, so an unreadable
+/// root can never silently skip the scan.
 fn walk_dir(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).expect("scan root readable") {
+    let read = match std::fs::read_dir(dir) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+        other => other,
+    };
+    for entry in read.expect("scan root readable") {
         let path = entry.expect("dir entry readable").path();
         if path.is_dir() {
             walk_dir(&path, out);
