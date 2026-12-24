@@ -338,6 +338,16 @@ SWATCH_BLOCK_FILL = 0.85
 # glyph whose SOLID fill spans >= 10 logical px beside a lighter
 # same-component inner level stays unreachable here (no corpus row has
 # the shape) — #2326's NonText classification owns it.
+#
+# Small-fragment exemption (#2347, ruled option D): the floor guards the
+# FILL's identity (container vs glyph core), not the fragment's box size.
+# When the majority fill is the canvas surface itself (within
+# CONTENT_FLOOR of the global background — a scrim step, never a glyph's
+# ink level) AND the sampled local background deviates from that surface
+# by more than the content floor (an antialiasing fringe pixel, not a
+# surface), the precondition relaxes so the scrim recovery reaches a
+# fragment whose padded box cannot span a container (the measured 8x15
+# "task-1" digit box, #2347). See _peel_container_fill.
 PEEL_FILL_MIN_SIDE_LOGICAL = 10.0
 
 # Q1 sub-scale posture (#2288): below this manifest scale the sampler is
@@ -1509,6 +1519,7 @@ def _peel_container_fill(
     dev: np.ndarray,
     boxmask: np.ndarray,
     scale: float,
+    gbg: tuple[int, int, int],
 ) -> tuple[np.ndarray, tuple[int, int, int], np.ndarray]:
     """Container-fill peel (#1674): when >50% of content is one flat fill
     colour AND inner pixels deviate strictly farther from `bg` than
@@ -1517,7 +1528,16 @@ def _peel_container_fill(
     against their true container surface. Container-scale precondition
     (#2327): the fill must span >= PEEL_FILL_MIN_SIDE_LOGICAL × scale
     min-side — a glyph's own bar core is never a container, so a
-    sub-container-scale fill leaves the line unpeeled."""
+    sub-container-scale fill leaves the line unpeeled. Small-fragment
+    exemption (#2347, ruled option D): the precondition relaxes when the
+    majority fill is the canvas surface itself — within CONTENT_FLOOR of
+    the global background (at most a scrim step; a glyph's ink level never
+    sits that close) — AND the sampled local background deviates from that
+    surface by more than the content floor, i.e. it is an antialiasing
+    fringe pixel rather than a surface. That is what lets the scrim
+    recovery reach a stem whose padded box cannot span a container; a
+    near-`bg` fill (fill_dev <= CONTENT_FLOOR) has no artefact worth
+    correcting, so it keeps the strict refusal."""
     c_vals, c_cnts = np.unique(content, axis=0, return_counts=True)
     top_idx = int(np.argmax(c_cnts))
     if c_cnts[top_idx] <= 0.5 * len(content):
@@ -1536,7 +1556,17 @@ def _peel_container_fill(
     bx, by = xs[fill_sel], ys[fill_sel]
     bw, bh = int(bx.max() - bx.min() + 1), int(by.max() - by.min() + 1)
     if min(bw, bh) < PEEL_FILL_MIN_SIDE_LOGICAL * scale:
-        return content, bg, dev  # a glyph's own stroke core, not a container
+        # Small-fragment exemption (#2347): peel only when the fill is the
+        # canvas surface itself (within CONTENT_FLOOR of the global
+        # background) AND `bg` genuinely deviates from that surface
+        # (> CONTENT_FLOOR — an antialiasing fringe pixel, not a surface).
+        # A stroke core, or a fill with no artefact to correct, keeps the
+        # strict refusal.
+        if (
+            np.abs(fill.astype(np.int64) - np.array(gbg)).max() > CONTENT_FLOOR
+            or fill_dev <= CONTENT_FLOOR
+        ):
+            return content, bg, dev  # a stroke core, or a fill with no artefact to correct
     peeled_bg = tuple(int(v) for v in fill)
     peeled_dev = np.abs(inner.astype(np.int64) - np.array(peeled_bg)).max(axis=1)
     return inner, peeled_bg, peeled_dev
@@ -1594,7 +1624,7 @@ def _eval_q1_line(
     if int(dev.max()) <= Q1_LOCAL_NOISE_FLOOR:
         return None  # sub-noise rounding fringe against local bg (U-2, #1674)
     content, bg, dev = _peel_container_fill(
-        content, bg, dev, mask[py0 : py1 + 1, px0 : px1 + 1], scale
+        content, bg, dev, mask[py0 : py1 + 1, px0 : px1 + 1], scale, gbg_t
     )
     extreme = content[dev >= np.percentile(dev, Q1_INK_EXTREME_PERCENTILE)]
     # Swatch-fill guard (#2209): the ink-as-sampled must not be a chip fill.
@@ -1658,7 +1688,8 @@ def detect_q1(
     button tile), the dominant container fill peels into `bg` so the inner
     ink is judged against its true container surface — only on a
     container-scale fill (PEEL_FILL_MIN_SIDE_LOGICAL): a glyph's own bar
-    core never peels (#2327).
+    core never peels (#2327); the floor relaxes only for a canvas-surface
+    fill behind an antialiasing-fringe background (#2347).
     Returns (findings, skip_note) — below Q1_SUBSCALE_MIN_SCALE the
     sampler is out of its calibrated domain, judges nothing, and returns
     the honest per-golden skip note instead (#2288; the T1 suppression
@@ -4122,6 +4153,56 @@ def self_test() -> bool:
             _light_cross,
             _line_cross,
             1.5,
+        ) is None,
+    )
+
+    # --- Q1 small-fragment scrim recovery (#2347, ruled option D) ------------
+    # The measured "task-1" digit artefact: a 4x11 single-component stem on
+    # the dimmed page behind the modal scrim, whose padded 8x15 box is too
+    # small for the #2327 container-scale peel (fill min side 8 < 10). The
+    # peel's majority fill there is the PAGE showing through the sampling
+    # halo (81% of the measured box content), but the refusal leaves `bg` at
+    # the antialiasing fringe pixel (47,49,55) whose max channel exceeds
+    # DARK_SCRIM_SURFACE_MAX — the scrim recovery then refuses too, and the
+    # line reports the artefact pair (117,119,125)/(47,49,55) at 2.90:1
+    # instead of the scrim-recovered ≈14:1 the same label's larger fragment
+    # already reads. Fixture = the measured sampler-visible structure:
+    # scrimmed canvas corners (19,21,28), a page region at (14,16,22), the
+    # stem's measured columns (fringe-class edge (47,49,55), core
+    # (117,119,125), peak (120,122,128) straddling the x-boundary), inside a
+    # panel frame whose re-threshold publishes the page ring into the Q1
+    # mask (the export-dialog panel_glyphs shape). The line tuple
+    # hand-raises ncomp to 2 so the seam's admission gate passes (the #2327
+    # pin's house style); the pin asserts NO finding — the scrim-recovered
+    # pair clears the Body floor. Removing the peel's small-fragment
+    # exemption re-reddens this pin.
+    def q1_stem_small_box_scrim_recovery_fixture() -> Image.Image:
+        im = _canvas(240, 160, bg=(19, 21, 28))
+        _rect(im, 10, 10, 229, 149, color=(47, 49, 55))   # dialog-shape panel (fringe-class fill)
+        _rect(im, 60, 60, 79, 84, color=(14, 16, 22))     # dimmed page region
+        _rect(im, 66, 66, 66, 76, color=(47, 49, 55))     # fringe-class edge column
+        _rect(im, 69, 66, 69, 76, color=(47, 49, 55))     # fringe-class edge column
+        _rect(im, 67, 66, 68, 76, color=(117, 119, 125))  # straddled core columns
+        _rect(im, 68, 66, 68, 66, color=(120, 122, 128))  # measured peak pixel
+        return im
+
+    _rgb_stem = np.asarray(q1_stem_small_box_scrim_recovery_fixture(), dtype=np.int16)
+    _mask_stem, _gbg_stem = content_mask(_rgb_stem)
+    _gbg_stem_t = tuple(int(v) for v in _gbg_stem)
+    _dark_stem, _light_stem = canvas_scrim_flags(_gbg_stem_t)
+    _comps_stem = connected_components(_mask_stem)
+    _q1mask_stem = panel_glyphs(_mask_stem, _rgb_stem, 1.0, _comps_stem)[1]
+    _line_stem = (66, 66, 69, 76, 2, [(66, 66, 69, 76), (66, 66, 69, 76)])
+    check(
+        "Q1 stem small-box scrim recovery (padded 8x15, #2347 shape) → no finding",
+        _eval_q1_line(
+            _q1mask_stem,
+            _rgb_stem,
+            _gbg_stem_t,
+            _dark_stem,
+            _light_stem,
+            _line_stem,
+            1.0,
         ) is None,
     )
 
