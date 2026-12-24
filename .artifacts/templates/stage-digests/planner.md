@@ -45,6 +45,9 @@ Rules:
   journeys tier's per-test run as `docs/testing_strategy.org` §7 spells
   it), never a hand-invented one. [src: AGENTS.md §5]
   [src: docs/testing_strategy.org §7]
+- A targeted nextest command quoted in a prompt spells an or-filter as
+  `-E 'test(a) or test(b)'`: a positional filter is one bare substring.
+  [src: docs/testing_strategy.org §9]
 - Out-of-scope findings become `backlog:` issues (search first); report
   the numbers. [src: AGENTS.md §7]
 - Commands over ~3 minutes run in the background; no sleep-loop pollers.
