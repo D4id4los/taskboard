@@ -27,10 +27,11 @@ Checks enforced:
   or composite-action step) resolves inside the repository root to either a
   file or a directory containing ``action.yml``, ``action.yaml``, or
   ``Dockerfile``.
-- Name-like values carry no plain `` #`` (``#2280``, ``#2324``): a space-hash
-  starts a YAML comment, so the value is silently truncated — step/job
-  ``name:`` values, workflow ``name:``/``run-name:`` and composite-action
-  ``name:``/``description:``; the evidence is the raw source line at the
+- Name-like values carry no plain `` #`` (``#2280``, ``#2324``, ``#2342``):
+  a space-hash starts a YAML comment, so the value is silently truncated —
+  step/job ``name:`` values, workflow ``name:``/``run-name:`` and
+  composite-action ``name:``/``description:`` and composite-action input/
+  output ``description:`` values; the evidence is the raw source line at the
   scalar's start mark, which still holds the text the parsed value has
   already lost.
 
@@ -478,15 +479,30 @@ def _name_candidates(root: yaml.Node, *, composite: bool) -> Iterator[tuple[str,
     The walk runs over the compose node tree because the parsed document has
     already lost the tail of any name truncated by a plain `` #``. Candidates
     are the workflow top-level ``name:``/``run-name:`` keys, the composite
-    top-level ``name:``/``description:`` keys, and the step/job ``name:``
-    keys; ``with:``/``env:`` values and the nested input/output descriptions
-    stay out of scope (#2342).
+    top-level ``name:``/``description:`` keys, the step/job ``name:`` keys,
+    and the composite ``inputs.<id>.description``/``outputs.<id>.description``
+    keys (#2342); ``with:``/``env:`` values and the workflow-trigger input
+    descriptions (``on.workflow_dispatch``/``on.workflow_call``) stay out of
+    scope (#2345).
     """
     for key in ("name", "description") if composite else ("name", "run-name"):
         node = _mapping_value_node(root, key)
         if node is not None:
             yield key, node
     if composite:
+        for section in ("inputs", "outputs"):
+            section_node = _mapping_value_node(root, section)
+            if not isinstance(section_node, yaml.MappingNode):
+                continue  # absent, null, or a non-mapping section: nothing to descend
+            for id_node, entry_node in section_node.value:
+                if not (
+                    isinstance(id_node, yaml.ScalarNode)
+                    and isinstance(entry_node, yaml.MappingNode)
+                ):
+                    continue  # exotic key / non-mapping entry cannot carry a description
+                description_node = _mapping_value_node(entry_node, "description")
+                if description_node is not None:
+                    yield f"{section}.{id_node.value}.description", description_node
         steps_node = _mapping_value_node(_mapping_value_node(root, "runs"), "steps")
         for loc, node in _iter_step_name_nodes(steps_node):
             yield f"runs.{loc}", node
@@ -536,16 +552,17 @@ def _scan_name_scalar(node: yaml.Node, lines: list[str]) -> tuple[int, str] | No
 def _check_name_space_hash(
     rel: str, file_path: Path, *, composite: bool, violations: list[Violation]
 ) -> None:
-    """Reject a plain `` #`` inside a name-like scalar (#2280, #2324).
+    """Reject a plain `` #`` inside a name-like scalar (#2280, #2324, #2342).
 
     A space-hash starts a YAML comment in a plain scalar, so the parsed name
     has silently lost its tail before any rule reads it; the raw line at the
     scalar's start mark still holds the full intended name. Candidates are
     the step/job ``name:`` keys, the workflow top-level
-    ``name:``/``run-name:`` keys, and the composite top-level
-    ``name:``/``description:`` keys. Files whose parse already failed are
-    reported by yaml-error/duplicate-key, so compose failures return
-    silently.
+    ``name:``/``run-name:`` keys, the composite top-level
+    ``name:``/``description:`` keys, and the composite
+    ``inputs.<id>.description``/``outputs.<id>.description`` keys (#2342).
+    Files whose parse already failed are reported by yaml-error/duplicate-key,
+    so compose failures return silently.
     """
     try:
         text = file_path.read_text(encoding="utf-8")
@@ -1248,6 +1265,102 @@ jobs:
             (".github/workflows/top-name-space-hash.yml", "name-space-hash"),
             (".github/workflows/top-name-space-hash.yml", "name-space-hash"),
             (".github/actions/top-name-space-hash-bad/action.yml", "name-space-hash"),
+        ],
+    )
+
+    # 17. Composite-action input/output descriptions enter the same walk and
+    # share the code (#2342). Suites 10 and 16 pin the scan's skip-list at
+    # step and top level; this suite pins the WALK's descent into an
+    # action's ``inputs:``/``outputs:`` mappings: plain nested descriptions
+    # flag on both sides, while the quoted, block, empty-value and
+    # non-candidate-key (``default:``/``value:``) shapes stay legal.
+    run_case(
+        "17-action-io-description-space-hash",
+        {
+            # A clean workflow keeps the repo-wide no-workflows violation out
+            # of this fixture repo (it is not itself under test here).
+            ".github/workflows/io-desc-space-hash-clean.yml": """\
+name: Io Desc Space Hash Fixture
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+""",
+            ".github/actions/io-desc-space-hash-bad/action.yml": """\
+name: 'Io Desc Space Hash Bad'
+description: Exercises the nested input/output description candidates
+inputs:
+  probe:
+    description: Optional probe command (see #1671 for the contract)
+    required: false
+    default: ''
+outputs:
+  channel:
+    description: The resolved channel (probe + #1671 retry)
+    value: ${{ steps.pinned.outputs.channel }}
+runs:
+  using: composite
+  steps:
+    - id: pinned
+      shell: bash
+      run: echo hi
+""",
+            ".github/actions/io-desc-neg-quoted-empty/action.yml": """\
+name: Io Desc Neg Quoted Empty
+description: Quoted and empty nested descriptions stay legal
+inputs:
+  components:
+    description: 'Components to install (e.g. "rustfmt, clippy") (probe + #1671)'
+    required: false
+  probe:
+    description: #hashtag
+    required: false
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: echo hi
+""",
+            ".github/actions/io-desc-neg-block/action.yml": """\
+name: Io Desc Neg Block
+description: >-
+  Block descriptions keep their hashes literal (probe + #1671).
+inputs:
+  probe:
+    description: >-
+      Optional probe command (see #1671 for the contract).
+      See #2227 for the pinned versions.
+    required: false
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: echo hi
+""",
+            ".github/actions/io-desc-default-not-scanned/action.yml": """\
+name: Io Desc Default Not Scanned
+description: Non-candidate keys never enter the walk
+inputs:
+  probe:
+    description: Clean plain input description without a hash marker
+    required: false
+    default: echo hi # a trailing comment on a non-candidate key
+outputs:
+  channel:
+    description: Clean plain output description without a hash marker
+    value: echo hi # a trailing comment on a non-candidate key
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: echo hi
+""",
+        },
+        [
+            (".github/actions/io-desc-space-hash-bad/action.yml", "name-space-hash"),
+            (".github/actions/io-desc-space-hash-bad/action.yml", "name-space-hash"),
         ],
     )
 
