@@ -27,10 +27,12 @@ Checks enforced:
   or composite-action step) resolves inside the repository root to either a
   file or a directory containing ``action.yml``, ``action.yaml``, or
   ``Dockerfile``.
-- Step and job ``name:`` values carry no plain `` #`` (``#2280``): a
-  space-hash starts a YAML comment, so the name is silently truncated; the
-  evidence is the raw source line at the scalar's start mark, which still
-  holds the text the parsed value has already lost.
+- Name-like values carry no plain `` #`` (``#2280``, ``#2324``): a space-hash
+  starts a YAML comment, so the value is silently truncated — step/job
+  ``name:`` values, workflow ``name:``/``run-name:`` and composite-action
+  ``name:``/``description:``; the evidence is the raw source line at the
+  scalar's start mark, which still holds the text the parsed value has
+  already lost.
 
 Usage:
   python3 scripts/check-workflows.py              # lint this repository
@@ -471,13 +473,19 @@ def _iter_step_name_nodes(steps_node: yaml.Node) -> Iterator[tuple[str, yaml.Nod
 
 
 def _name_candidates(root: yaml.Node, *, composite: bool) -> Iterator[tuple[str, yaml.Node]]:
-    """Yield (house location, name node) for every job and step ``name:`` key.
+    """Yield (house location, name node) for every name-like candidate key.
 
     The walk runs over the compose node tree because the parsed document has
-    already lost the tail of any name truncated by a plain `` #``. Only
-    step-level and job-level names are candidates: ``with:``/``env:`` keys and
-    workflow/action top-level name-like keys are out of scope (#2324).
+    already lost the tail of any name truncated by a plain `` #``. Candidates
+    are the workflow top-level ``name:``/``run-name:`` keys, the composite
+    top-level ``name:``/``description:`` keys, and the step/job ``name:``
+    keys; ``with:``/``env:`` values and the nested input/output descriptions
+    stay out of scope (#2342).
     """
+    for key in ("name", "description") if composite else ("name", "run-name"):
+        node = _mapping_value_node(root, key)
+        if node is not None:
+            yield key, node
     if composite:
         steps_node = _mapping_value_node(_mapping_value_node(root, "runs"), "steps")
         for loc, node in _iter_step_name_nodes(steps_node):
@@ -528,13 +536,16 @@ def _scan_name_scalar(node: yaml.Node, lines: list[str]) -> tuple[int, str] | No
 def _check_name_space_hash(
     rel: str, file_path: Path, *, composite: bool, violations: list[Violation]
 ) -> None:
-    """Reject a plain `` #`` inside a step or job ``name:`` (#2280).
+    """Reject a plain `` #`` inside a name-like scalar (#2280, #2324).
 
     A space-hash starts a YAML comment in a plain scalar, so the parsed name
     has silently lost its tail before any rule reads it; the raw line at the
-    scalar's start mark still holds the full intended name. Files whose parse
-    already failed are reported by yaml-error/duplicate-key, so compose
-    failures return silently.
+    scalar's start mark still holds the full intended name. Candidates are
+    the step/job ``name:`` keys, the workflow top-level
+    ``name:``/``run-name:`` keys, and the composite top-level
+    ``name:``/``description:`` keys. Files whose parse already failed are
+    reported by yaml-error/duplicate-key, so compose failures return
+    silently.
     """
     try:
         text = file_path.read_text(encoding="utf-8")
@@ -1179,11 +1190,69 @@ bogus: true
         ],
     )
 
+    # 16. Top-level name-like keys — workflow ``name:``/``run-name:`` and
+    # composite-action ``name:``/``description:`` — enter the same walk and
+    # share the code (#2324). Suite 10 pins the scan's skip-list at step
+    # level; this suite pins the WALK: both new workflow keys flag, the
+    # action description flags while its quoted name stays legal, and the
+    # block-scalar and empty-value skips carry to the top level.
+    run_case(
+        "16-top-level-name-like-space-hash",
+        {
+            ".github/workflows/top-name-space-hash.yml": """\
+name: Continuous Integration (probe + #1671 retry)
+run-name: Deploy (probe + #1671 retry)
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+""",
+            ".github/actions/top-name-space-hash-bad/action.yml": """\
+name: 'Setup (probe + #1671)'
+description: Installs toolchains (probe + #1671 retry)
+runs:
+  using: composite
+  steps:
+    - name: Clean
+      shell: bash
+      run: echo hi
+""",
+            ".github/actions/top-neg-desc-block/action.yml": """\
+name: Setup
+description: >-
+  Installs toolchains for the Rust builds (probe + #1671 retry).
+  See #1671 and #2227 for the pinned versions.
+runs:
+  using: composite
+  steps:
+    - name: Clean
+      shell: bash
+      run: echo hi
+""",
+            ".github/workflows/top-neg-empty-name.yml": """\
+name: #hashtag
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+""",
+        },
+        [
+            (".github/workflows/top-name-space-hash.yml", "name-space-hash"),
+            (".github/workflows/top-name-space-hash.yml", "name-space-hash"),
+            (".github/actions/top-name-space-hash-bad/action.yml", "name-space-hash"),
+        ],
+    )
+
     if failures:
         for failure in failures:
             print(f"check-workflows self-test FAIL: {failure}", file=sys.stderr)
         return 1
-    print("check-workflows self-test: ALL PASS (15 fixture suites)")
+    print("check-workflows self-test: ALL PASS (16 fixture suites)")
     return 0
 
 
