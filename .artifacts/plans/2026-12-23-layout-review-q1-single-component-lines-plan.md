@@ -1,470 +1,425 @@
-# [Plan] layout_review.py Q1 single-component line gate — corpus census, damage list, and the measured branch decision (#2310)
+# [Plan] layout_review.py Q1 single-component line gate — the calibrated admission (decision 25, option 2) (#2310)
 
-- **Date**: 2026-12-23
+- **Date**: 2026-12-23 (revised 2026-12-24 for operator decision 25 —
+  option 2, calibrated admission; every number below is re-measured at
+  the CURRENT tree, `origin/main` @ `8577da19a`).
 - **Kind**: chunk plan — three-stage agent execution (planning →
   implementation → review) for the single chunk of issue `#2310`: the
-  calibration pass over the analyzer's single-component line population,
-  ending in either a topology-aware admission or a documented acceptance.
-  Mostly docs/pins; the code delta (if any) is one comment block plus one
-  self-test pin (accepted branch) or one predicate + constants + pins
-  (exception branch).
-- **Origin**: issue #2310 (with its comments — none as of 2026-12-23);
-  its predecessor chain #1912 → #2208 → #2209/#2265/#2281/#2288 (the
-  five stacked analyzer chunks, open as PRs #2308, #2313, #2317, #2318,
-  #2321); the sibling chunk plans on those branches, modelled here:
+  calibrated admission of text-shaped single-component lines at the Q1
+  gate. The code delta is one admission predicate + four constants +
+  thirteen self-test pins; the analyzer's findings output is expected
+  byte-identical.
+- **Origin**: issue #2310 (with its comments — notably decision 25:
+  comment `7988772184` holds the three measured options for the
+  operator, comment `7997175979` records the ruling); its predecessor
+  chain #1912 → #2208 → #2209/#2265/#2281/#2288 (all five landed on
+  `main` as PRs #2308, #2313, #2317, #2318, #2321) plus #2327's
+  container-fill peel guard (PR #2344, merged as `8577da19a`); the
+  sibling chunk plans on the same file:
   `.artifacts/plans/2026-12-23-layout-review-swatch-ink-sampler-plan.md`
   (#2209) and
   `.artifacts/plans/2026-12-23-layout-review-chip-scale-solids-plan.md`
-  (#2208) — branch copies on the stack until the PRs land.
-- **Status**: READY, pending two gates carried in §15/§17: (1) the
-  `Needs a ruling` decision (§19 — recommended: the documented-acceptance
-  branch), recordable by the dispatcher under the operator's standing
-  authorisation for internal-only chunks; (2) the sequencing gate: stage 2
-  begins only after PR #2321 (and therefore #2308/#2313/#2317/#2318) has
-  landed or by rebasing onto its branch and re-verifying every premise at
-  that tip (§15, with the STOP clause).
+  (#2208).
+- **Status**: READY for stage 2. The `Needs a ruling` question is
+  answered: **decision 25, option 2 — calibrated admission** (recorded
+  on #2310 by the operator, 2026-12-23 15:55 CET; §6). No ruling is
+  pending. Stage 2's first duty is the premise re-verification of §15
+  (with its STOP clause) at whatever tree it starts from.
 
-## 1. Verdict (measured)
+## 1. Verdict (re-measured at the current tree, 8577da19a)
 
-Issue #2310's structural claim is TRUE and its damage claim is DISPROVEN
-at the state this chunk will change — the stack tip
-`origin/fix/layout-review-chip-scale-solids-2026-12-23` @ `38966b2a3`:
+The original plan (commit `818d488da`) measured at the five-chunk stack
+tip `38966b2a3` and recommended documented acceptance. The operator
+ruled otherwise (decision 25, option 2), and the tree has since gained
+#2327's container-fill peel guard, which moved this plan's headline
+numbers. Everything below is the re-measured state:
 
-1. **The gate exists as described.** `_eval_q1_line` declines any line
-   with fewer than `Q1_MIN_LINE_COMPONENTS = 2` members
-   (`scripts/layout_review.py:273`, applied at `:1429` via
-   `_q1_line_in_scope`, returned at `:1495-1496` "single component
-   (icon/dot/pill/stem) or sub-gate raster size"). The comment block at
-   `:266-272` names the calibration: without sidecar text labels a single
-   connected component is pixel-indistinguishable from a NonText Lucide
-   12×12 icon, an 8×8 pulsing StatusDot, or a squeezed empty chip pill.
-2. **The population is large.** Corpus-wide (117 goldens, stage-1 census
-   instrument, §3): 4453 grouped lines, of which **1888 are
-   single-component**. Inside Q1's domain (scale ≥ 1.0) and raster gates
-   (h ≥ 8 px, w ≥ 3 px — `:258`, `:264`), **1035 singles are judgable**;
-   791 more sit below the raster gates and 428 on sub-scale goldens the
-   #2288 skip note already covers (`:1578-1586`).
-3. **The issue's three measured samples do not exist at the tip.** All 14
-   habit-history calendar day-cell digit singles measure **6.78:1** — ink
-   (232,234,240) on cell fill (76,79,90), compliant (§4.1). The issue's
-   1.24:1 at (495,352), 1.44:1 at (650,315) and 4.17:1 at (263,312) were
-   measured against `origin/main` @ `534ef4988`, i.e. BEFORE #2208's
-   panel un-blinding: there the published mask exposed only antialiasing
-   blends of the digit ink into the cell fill, and the sampled "ink"
-   ((89,93,103), (63,103,82)) was a blend artefact, not the token pair.
-   At the tip the re-thresholded panel mask isolates the core glyph
-   pixels and the pair is the true text-primary-on-cell-fill pair. The
-   feared sub-floor text the analyzer "structurally cannot report" is
-   not there anymore; what remains is a **coverage** gap (those lines
-   are unjudged), not a defect.
-4. **The corpus-wide damage list contains zero text.** Among the 1035
-   judgable singles, forced-sampling the Q1 seam (`Q1_MIN_LINE_COMPONENTS`
-   temporarily 1) yields **53 sub-floor rows — every one NonText**
-   (visually classified from pixel crops, §4.2): 37 plus-cross drag
-   handles, 3 scrollbar-thumb pills, 4 solid colour dots/swatches, 4
-   chevron half-icons, 5 icons (spinner, clock). **Zero sub-floor text
-   exists in the single-component population.**
-5. **Real text does live in the population — and it is compliant.** The
-   day-cell digits are single-component because the today-selection ring
-   bridges the two glyph stems into one connected component (mask
-   verified at (495,352): the ring row `.####.################.#`
-   connects "1"+"5"); timestamp fragments bridge the same way
-   (review-ledger "-06" at (63,822) 14×9, 7.20:1, fill 0.611). Letters
-   and digits also appear as genuine lone glyphs (action-menu "0"
-   (80,87) 7×9; labels-submenu "N" (441,348) 6×9). All compliant.
-6. **Consequence for the issue's DIRECTION.** The issue's own decision
-   procedure — measure the population corpus-wide, then either a
-   topology-aware exception or a documented acceptance — resolves, on
-   today's measured corpus, to the **documented acceptance** branch
-   (§5, §6): every admission predicate that reports zero false rows
-   also reports zero true rows (findings delta 0), so the machinery's
-   only present-day payoff is hypothetical future regressions, bought
-   with 2–4 new calibrated constants and a measured false-positive risk
-   (chip-scale grey circles at fill 0.832–0.840 sit inside any
-   text-admitting fill band; a scrollbar pill at 0.852 sits inside any
-   band wide enough for the dense "1" glyph at 0.875 — the fill
-   distributions of text and NonText singles overlap).
+1. **The gate exists as described.** `_q1_line_in_scope` declines any
+   line with fewer than `Q1_MIN_LINE_COMPONENTS = 2` members
+   (`scripts/layout_review.py:1447-1459`, applied at `:1537` with the
+   early return "single component (icon/dot/pill/stem) or sub-gate
+   raster size" at `:1538`, and counted for the #2288 sub-scale skip
+   note at `:1625`). The calibration comment at `:266-272` names the
+   original anti-speckle reasoning; it is rewritten by this chunk
+   (§8).
+2. **The population (re-census at `8577da19a`)**: 4454 grouped lines
+   corpus-wide (was 4453), **1889 single-component** (was 1888), of
+   which **1035 are judgable** by Q1's own raster/domain gates
+   (h ≥ 8 px `:258`, w ≥ 3 px `:264`, scale ≥ 1.0 `:342` — unchanged),
+   792 sit below the raster gates (was 791) and 62 on sub-scale goldens
+   inside the raster gates (the #2288 skip-note population; the notes
+   counted 39 in-scope lines at this tree — the note counts lines, not
+   singles, so the two figures answer different questions).
+3. **The issue's three measured samples remain disproven.** All 22
+   habit-history calendar day-cell singles measure 5.13:1–8.63:1
+   (compliant); the issue's 1.24/1.44/4.17:1 samples were blends of the
+   pre-#2208 mask (§4.1, unchanged).
+4. **The sub-floor forced census is now 24 rows, not 53.** Forced
+   -sampling the 1035 judgable singles with the component floor at 1
+   yields **24 sub-floor rows** (the #2327 chunk recorded the same
+   figure; confirmed). The 53-row list contained 31 peel artefacts —
+   all in the drag-handle-cross family, which #2327's
+   `PEEL_FILL_MIN_SIDE_LOGICAL` guard (`:326`, applied `:1494`) now
+   samples at their honest 4.52–4.91:1 pairs — and it was missing 2
+   real-text stems that surfaced once the artefact blend was gone
+   (§4.2). **One sub-floor text family now exists in the population**:
+   the dim "task-1" chip digit at 2.90:1 (2 rows over 2 goldens, filed
+   as #2347) — and the ruled band still excludes it, by shape (§4.2).
+5. **The ruled admission measured.** The decision-25 band (fill
+   0.55–0.90, aspect 0.6–3.0, smallest side < 24 logical) admits
+   **288 of the 1035 judgable singles** (exact-float count, over 89
+   goldens), produces **zero findings delta in both output modes**, and
+   changes **exactly twelve sub-scale skip-note counts**. All three
+   figures equal the ones recorded in the decision-25 comment — which
+   was measured at the OLD tip; the agreement across the #2327 script
+   change is itself evidence the band is population-stable (§3, §11).
+6. **Consequence.** The chunk is option 2 as ruled: the admission
+   predicate + constants land; the 288 text-shaped singles come under
+   judgment (all compliant today — findings delta 0); the 24-row
+   sub-floor population stays unjudged by shape, each of its families
+   pinned by a named anti-pin; the 2 real-text stems stay unjudged as
+   recorded debt (#2347, and the `..._currently_pins_...` stem test of
+   §7).
 
-## 2. Premises (measured, with citations)
+## 2. Premises (re-measured 2026-12-24 at origin/main 8577da19a)
 
-All line citations marked "at `38966b2a3`" refer to
-`scripts/layout_review.py` on
-`origin/fix/layout-review-chip-scale-solids-2026-12-23` — the script
-this chunk edits (its sixth and last chunk on the file). Golden-corpus
-numbers refer to this lane's goldens (`origin/main` @ `20aa36f86`, byte
-content; the stack touches no golden — `git diff origin/main...38966b2a3
--- crates/taskboard-ui-slint/tests/goldens` is empty except plans).
+All line citations refer to `scripts/layout_review.py` at
+`8577da19a` = this lane's worktree HEAD's parent (`git diff
+8577da19a -- scripts/layout_review.py` is empty; the only commit
+beyond it is this lane's plan docs commit `818d488da`). Golden-corpus
+numbers are measured against this tree's goldens (byte-identical to
+`origin/main`'s; 118 sidecar files and one PNG — today-habits-kiosk
+-0.5-1000.png — differ from the old tip `38966b2a3`'s goldens, which
+is part of why the old totals are superseded).
 
 - P1 — Corpus oracle (binding spelling, AGENT-RULES.md):
   `python3 -B scripts/layout_review.py crates/taskboard-ui-slint/tests/goldens
   --geometry`. Advisory-first: exit 0 regardless of findings.
-- P2 — Tip baselines, planner-measured 2026-12-23 (the tip script run
-  against the lane's goldens, `python3 -I -B`): self-test **113 PASS /
-  0 FAIL**; `--geometry` **3091 findings** (A1 1207, A2 708, T1 525, M1
-  17, C1 22, Q1 1, I1 59, G1 24, G2 526, G3 2) with **19 Q1 sub-scale
-  skip notes**; flag-less **2539 findings** (same A1–I1 counts).
-  **Measured correction to the dispatch brief**: the brief's expected
-  `--geometry` total 3114 corresponds to the tip script against the
-  PRE-`#2139` golden state (verified: tip script + the `75b43f405`
-  goldens = 3114, G2 549). Commit `7a255eb26` (#2139, landed on main
-  after that measurement) changed 68 sidecar-only `.geometry.toml`
-  files; sidecars feed only the geometry-mode G classes, so G2 moved
-  549 → 526 (−23) and the flag-less total is unaffected (2539 both
-  ways). Stage 2 records totals with the tree they were measured at;
-  either pair is correct for its golden state.
-- P3 — The single Q1 finding on the corpus at the tip is the known
-  habit-history streak-cell row (`habit-history-1.0-1000` (881,200)
-  37×37, ink (120,122,128) on (66,70,84), 2.2:1, fix-now, Large) —
-  #2208's first measured instance. Unchanged by this chunk on the
-  recommended branch.
-- P4 — Q1 seam: `analyze_golden` (`:2042`) runs `content_mask` →
-  `connected_components` → `panel_glyphs` (`:1118`, the #1912/#2208
-  second pass returning the published `q1_mask`) → `detect_t1`
-  (`:1346`, returning `lines`) → `detect_q1` (`:1554`) which loops
-  `_eval_q1_line` (`:1484`). Admission gates live in
-  `_q1_line_in_scope` (`:1420-1432`): `ncomp ≥
+- P2 — **Baselines at `8577da19a` (planner-measured 2026-12-24;
+  supersede the old P2's 113 / 3091 / 2539)**: self-test **115 PASS /
+  0 FAIL** (113 pins at the old tip + the two #2327 peel-guard pins);
+  `--geometry` **3430 findings** (A1 1203, A2 708, C1 22, G1 31, G2
+  850, G3 14, I1 59, M1 17, Q1 1, T1 525) with **19 Q1 sub-scale skip
+  notes** whose n= counts sum to **39**; flag-less **2535 findings**
+  (A1 1203, A2 708, C1 22, I1 59, M1 17, Q1 1, T1 525). The G-class
+  moves (G2 526 → 850, G3 2 → 14, G1 24 → 31) and the A1 move (1207 →
+  1203) are golden-state drift on `main` since the old measurement
+  (the 118 sidecar files + 1 PNG above; sidecars feed only the
+  geometry-mode G classes, and the one changed PNG shifts A1 by −4 in
+  both modes) — not script behaviour. Stage 2 re-derives its
+  before-baseline per §11's drift note.
+- P3 — The single Q1 finding on the corpus at this tree is unchanged:
+  the habit-history streak-cell row (`habit-history-1.0-1000` (881,200)
+  37×37, 2.2:1, fix-now, Large).
+- P4 — Q1 seam: `analyze_golden` (`:2088`) runs `content_mask` →
+  `connected_components` → `panel_glyphs` (`:1145`, returning the
+  published `q1_mask`) → `detect_t1` (`:1373`, returning `lines`) →
+  `detect_q1` (`:1598`) which loops `_eval_q1_line` (`:1526`).
+  Admission lives in `_q1_line_in_scope` (`:1447-1459`): `ncomp ≥
   Q1_MIN_LINE_COMPONENTS` (`:273`), height ≥
   `Q1_MIN_LINE_HEIGHT_PX = 8` (`:258`), width ≥
-  `Q1_MIN_LINE_WIDTH_PX = 3` (`:264`). The #2288 sub-scale skip note
-  counts in-scope lines through the same function (`:1424`, `:1578-1586`).
-- P5 — The sampler's anti-FP machinery already inside
-  `_eval_q1_line`: local-noise floor (`:282`, `:1508-1509`), the
-  container-fill peel (`:1435-1456`, called `:1510`), the #2209
-  swatch-fill guard (`:1512-1527`), extreme-tail ink sampling
-  (`:250`, `:1511`, `:1528`), scrim recovery (`:1459-1481`,
-  `:1529-1533`), role-class floors via `line_em` (`:1242-1289`,
-  `:1534-1537`). `grade_for` grades every sub-floor Q1 finding
-  fix-now (`:1983`).
-- P6 — Chip-solid machinery from #2281 (same file, disjoint seam):
-  `is_chip_solid` (`:1042-1058`) with `CHIP_SOLID_FILL = 0.85`
-  (`:205`) and `CHIP_MIN_SIDE_LOGICAL = 24.0` (`:206`) excludes solid
-  chip-scale blocks from T1 glyph candidacy BEFORE grouping; singles
-  discussed in this plan are what survived that exemption.
-- P7 — The analyzer's pins are its `--self-test` cases and CI runs
-  them as a step of the check/lint job. At the tip: 113 pins, all
-  passing (P2). The existing ncomp=1 pin ("Q1 singleton icon / 2-px
-  vertical stem (ncomp=1) → no Q1 finding", `:3137-3144`) and the
-  #2288 sub-scale note pins (`:3934-3982`, including the n=0 counter
-  pin whose fixture is a single 8×6 block at `:3970-3977`) are the
-  load-bearing pins this chunk must not weaken.
-- P8 — Census population (stage-1 instrument, Appendix A; 117 goldens):
-  4453 grouped lines; ncomp histogram peaks at 1 (1888), 2 (490), 3
-  (473), 4 (420), 5 (336); singles = 1888, of which 428 on sub-scale
-  goldens, 791 below the raster gates, **1035 in Q1's judgable scope**.
-  Top singles goldens: habit-history-1.0-1000 (51), icon-probe-1.0-392
-  (39), recur-editor-detach-armed-1.0-1000 (30), recur-editor-modal-1.0-1000
-  (29), today-light/today-two-column-light/today-1.5 (23 each).
-- P9 — Damage census: forced-sampling the 1035 judgable singles with
-  the component floor at 1 yields **53 sub-floor rows over 43 goldens**
-  (§4.2). Zero are text. Representative pairs: plus-cross drag handle
-  (966,86) 8×8 on 13 dark goldens — ink (93,95,101) on (67,69,75) →
-  1.50:1; scrollbar pill (564,24) 9×40 at scale 3.0 — ink (38,42,53)
-  on (29,32,40) → 1.14:1; solid dot (120,752) 8×8 on settings — ink
-  (70,89,132) on (29,32,40) → 2.34:1; chevron half (20,82) 5×8 on
-  task-view-light — ink (172,174,177) on (255,255,255) → 2.22:1;
-  clock icon (920,813) 12×12 on today-light — ink (165,112,76) on
-  (255,255,255) → 4.18:1; spinner icon icon-probe (24,336) 12×12 —
-  ink (112,116,130) on (20,22,28) → 3.88:1.
-- P10 — Day-cell digits at the tip: habit-history-1.0-1000 carries 14
-  calendar day-cell singles (boxes x∈[259,742], y∈[352,479], 6–14 px
-  wide × 8 tall), ALL ink (232,234,240) on (76,79,90) → 6.78:1,
-  compliant; fills 0.60–0.88 (the lone dense "1" cell at (262,352)
-  fills 0.875). The two-digit cells are ncomp=2 lines (already judged)
-  or ring-bridged ncomp=1 singles. The #2208 plan's "36 day-cell digit
-  rows" discovery prediction is confirmed at the Q1 seam by this
-  census.
-- P11 — Text-shaped fill/aspect distribution among the verified-real
-  text singles: fills 0.552–0.875, aspect (w/h) 0.67–1.75, min-side
-  6–14 logical. NonText singles inside or near any candidate band:
-  grey chip-scale circles fill 0.832–0.840 at min-side 24–32 logical
-  (today-1.0-600 (16,864) 32×32; widget-catalogue-1.0-1000 (75,292)
-  24×24); scrollbar pills fill 0.852/0.911 at aspect 0.225/0.525;
-  solid dots fill 0.938 at 8×8. The distributions OVERLAP: dense "1"
-  text at 0.875 vs pill NonText at 0.852; "N" text at 0.833 vs circle
-  NonText at 0.832. No single fill threshold separates them; shape
-  conditions (min-side, aspect) do, at measured margins recorded in §5.
-- P12 — Predicate admission measurements (census, all at the tip):
-  fill band [0.55, 0.85] alone admits 284 singles, 0 sub-floor; band
-  [0.55, 0.85) + min-side < 24 logical admits 270, 0 sub-floor; the
-  full refined predicate (fill [0.55, 0.90], aspect [0.6, 3.0],
-  min-side < 24 logical) admits 288, 0 sub-floor. All three report
-  **zero findings delta** on today's corpus (no admitted single is
-  sub-floor).
-- P13 — Raw floor-flip measurement (option (b)): lowering
-  `Q1_MIN_LINE_COMPONENTS` to 1 with no other change emits **53
-  additional Q1 findings over 43 goldens, all grade fix-now
-  (`:1983`), all false** (the P9 NonText rows).
-- P14 — Sub-scale skip-note interaction: extending
-  `_q1_line_in_scope` with any single-component admission changes the
-  #2288 note counts on 12 sub-scale goldens (measured):
-  board-0.5-600/1000/1500 and kiosk-board-0.5-1000 n=0→1;
-  task-view-0.5-* (six goldens) n=3→7; board-light-0.5-600 n=1→2;
-  settings-0.5-1000 n=10→12. Findings are unaffected (sub-scale
-  emits no findings either way).
-- P15 — PR states as of 2026-12-23: #2308/#2313/#2317/#2318/#2321
-  open (the stacked five; #2321's head is `38966b2a3`). `main` is
-  branch-protected; this chunk's stage 2 does not start until the
-  sequencing gate of §15 is satisfied.
+  `Q1_MIN_LINE_WIDTH_PX = 3` (`:264`); the #2288 skip note counts
+  in-scope lines through the same function (`:1625`).
+- P5 — The sampler's anti-FP machinery inside `_eval_q1_line`: local
+  -noise floor (`:282`, `:1550`), the container-fill peel with the
+  #2327 container-scale guard (`:1462-1498`, guard at `:1494`, called
+  `:1552`), the #2209 swatch-fill guard (`:1556-1571`), extreme-tail
+  ink sampling (`:250`, `:1555`), scrim recovery (`:1501-1523`,
+  `:1573`), role-class floors via `line_em` (`:1269`, `:1578`).
+  `grade_for` (`:2002`) grades every sub-floor Q1 finding fix-now.
+- P6 — Chip-solid machinery from #2281: `is_chip_solid` (`:1080-1085`)
+  with `CHIP_SOLID_FILL = 0.85` (`:205`) and `CHIP_MIN_SIDE_LOGICAL =
+  24.0` (`:206`) excludes solid chip-scale blocks from T1 glyph
+  candidacy BEFORE grouping. The admission predicate REUSES
+  `CHIP_MIN_SIDE_LOGICAL` as its min-side bound (§7 D3) — the two
+  predicates tile the shape space without a gap or overlap.
+- P7 — The analyzer's pins are its `--self-test` cases; CI runs them as
+  a step of the check/lint job. At `8577da19a`: **115 pins, all
+  passing** (P2). The load-bearing pins this chunk must not weaken:
+  the singleton icon/stem pin (`:3183-3191` — its 8×8 icon fixture is
+  a SOLID square, bbox fill 1.0, above the ruled band's 0.90, and its
+  2×11 stem fails the width gate, so it stays GREEN under the
+  predicate; stage 2 re-measures the fixture's fill before trusting
+  this), the #2288 sub-scale note pins (`:3991-4030`, including the
+  n=1 counter pin — its fixture is a TWO-block ncomp=2 line, unaffected
+  by the single-component branch — and the n=0 counter pin
+  `:4021-4029` — its 8×6 single block is below the height gate, so it
+  stays n=0), and the #2327 peel pins (`:3159-3181`, ncomp=2 tiles,
+  unaffected).
+- P8 — Census population (the revision instrument, Appendix A; 117
+  goldens at `8577da19a`; **supersedes the old P8's 1888/1035/791/428
+  split only in the totals** — 4454 lines, 1889 singles, 792 below
+  raster, 1035 judgable, 62 sub-scale in-raster): top singles goldens
+  are now habit-history-1.0-1000 (48), icon-probe-1.0-392 (39),
+  recur-editor-detach-armed-1.0-1000 (30), recur-editor-modal-1.0-1000
+  (29).
+- P9 — Damage census at this tree (**supersedes the old P9's 53 rows
+  over 43 goldens**): forced-sampling the 1035 judgable singles yields
+  **24 sub-floor rows over 22 goldens**, families in §4.2. The
+  recorded #2327 figure ("24 rows; 31 artefact rows leave; 2
+  export-dialog stems surface at their honest 2.9:1") is CONFIRMED in
+  every part.
+- P10 — Day-cell digits: habit-history-1.0-1000 carries 48 singles;
+  the calendar region (x ∈ [255, 745], y ∈ [300, 480]) holds 22 of
+  them, **19 admitted by the ruled band, all compliant (6.78:1–8.63:1)
+  **, including the dense "1" cell at (262,352) (fill 0.875, aspect
+  0.75, min-side 6 logical). Three calendar singles stay unadmitted
+  and compliant: (263,312) (fill 0.625, aspect 0.5 < 0.6), (732,312)
+  (fill 0.5 < 0.55) and **(650,315) (fill 0.923 > 0.90; compliant at
+  5.13:1 — the issue's own second sample coordinate, now measuring the
+  true pair the old mask hid)**.
+- P11 — The ruled band's measured margins at this tree (exact-float
+  census + instrumented prototype, Appendix A): admitted fill range
+  0.552–0.893, aspect range 0.6–2.333, min-side range 6.0–17.0
+  logical. Nearest measured rows OUTSIDE each edge: fill lower —
+  0.548077 (task-view-3.0 20×26, compliant 13.5:1; margin 0.0019) and
+  a family at 0.535–0.548; fill upper — scrollbar pill 0.911 (margin
+  0.011) and solid dots 0.938; aspect lower — the #2347 stems 0.364
+  and pills 0.225/0.525; aspect upper — nothing measured above the
+  admitted maximum 2.333; min-side — **two chip-scale circle rows sit
+  EXACTLY at 24.0 logical** (widget-catalogue-1.0-1000 (75,292) 24×24
+  fill 0.840; widget-catalogue-3.0-3000 (224,876) 72×72 = 24.0
+  logical, fill 0.806 — both in-band on fill and aspect, excluded only
+  by the strict `<`), and the nearest admitted min-side is 17.0. The
+  text/NonText overlap the old plan recorded (dense "1" 0.875 vs pill
+  0.852; "N" 0.833 vs circle 0.832) still exists and is still inside
+  the band on both sides — the operator accepted these thin margins
+  explicitly in decision 25.
+- P12 — **Ruled-guard admission measurement (the prototype of §8 run
+  on the corpus at `8577da19a`; supersedes the old P12's option-(a)
+  variants as the operative numbers, which it nonetheless reproduces
+  exactly)**: admits **288** of 1035 (exact-float count; the
+  3-decimal census JSON gives the same 288), sub-floor among admitted
+  **0**, findings delta **0 rows in both modes**, skip-note changes
+  **exactly 12** (P14). The three decision-25 numbers (288 / zero new
+  findings / twelve notes) measured at the old tip all reproduce at
+  the current tree.
+- P13 — Raw floor-flip measurement (no guard): would emit the 24
+  sub-floor rows as findings, 22 of them false NonText rows — measured
+  and rejected, as before (now 24, not 53; the same conclusion).
+- P14 — Sub-scale skip-note interaction (**re-measured; identical to
+  the old P14's set**): the predicate changes the #2288 note counts on
+  exactly 12 sub-scale goldens: board-0.5-600/1000/1500 and
+  kiosk-board-0.5-1000 n=0→1; task-view-0.5-500, -600-700, -700, -900,
+  -600-900, -1500-900 n=3→7; board-light-0.5-600 n=1→2;
+  settings-0.5-1000 n=10→12. Note-count sum 39 → 70. Findings are
+  unaffected (sub-scale emits none either way). The #2327 peel guard
+  did NOT move these counts (it changes sampling, not scope), and the
+  guard prototype's diff over the full findings output is
+  byte-identical outside these 12 notes in BOTH modes.
+- P15 — PR states: #2308/#2313/#2317/#2318/#2321 and #2327/#2344 are
+  ALL MERGED (verified 2026-12-24 via `gh api`). The five-chunk stack
+  the original plan sequenced behind has landed (rebase-merged, so its
+  branch SHAs are rewritten; the content is on `main`). §15's
+  sequencing gate reduces to: rebase onto `origin/main` and re-verify.
 
-## 3. The census instrument and the population (issue direction item 1)
+## 3. The census instrument, the population, and what is now judged
 
-The instrument is a planner-stage scratch script (never lands in the
-tree; kept at `/var/tmp/tbdisp-2310/census2310.py`, quoted in full in
-Appendix A). It reproduces `analyze_golden`'s pipeline exactly to the
-Q1 seam (`content_mask` → `connected_components` → `panel_glyphs` →
-`detect_t1` → `lines`, `:2050-2060` at `38966b2a3`), then:
+The instrument is planner-stage scratch (never lands in the tree; the
+revision ran it at `/var/tmp/tbdisp-2310-rev/census2310-rev.py`,
+quoted in full in Appendix A — the Appendix-A listing of the original
+plan is the same instrument at the old tip; the revision listing adds
+exact `aspect`/`min_side_logical` fields and points `SCRIPT` at the
+current tree's script). It reproduces `analyze_golden`'s pipeline to
+the Q1 seam (`content_mask` → `connected_components` → `panel_glyphs`
+→ `detect_t1` → `lines`, `:2088-2098`), then histograms every line by
+component count and forces the sampler for every raster-gated
+scale ≥ 1.0 single (temporarily `Q1_MIN_LINE_COMPONENTS = 1`),
+recording the exact ink/bg pair, bbox fill against the published
+`q1_mask`, aspect, min-side-logical, and the em branch.
 
-1. histograms every grouped line by component count;
-2. for every ncomp == 1 line inside the raster gates and scale ≥ 1.0,
-   forces the sampler by temporarily setting
-   `Q1_MIN_LINE_COMPONENTS = 1` and records the measured ink/bg pair
-   via a `contrast_ratio` recorder (the exact float; `_eval_q1_line`
-   calls `contrast_ratio` exactly once, `:1533`);
-3. records the shape/topology stats a predicate needs: bbox fill share
-   against the published `q1_mask`, unique colours in the padded box,
-   extreme-tail uniqueness, sibling singles (same-golden rows of
-   same-size singles, |Δcentre-y| and |Δheight| ≤ 25 %), the `line_em`
-   branch, and the member box.
+Population result (P8): **1889 single-component lines corpus-wide;
+1035 judgable; 792 below the raster gates; 62 sub-scale in-raster.**
 
-Run (verify the tip script first per §2 P2; the lane's goldens dir):
+What the ruled band now judges (the decision-25 record's "a census of
+what is now judged"): **288 singles over 89 goldens**, fill
+0.552–0.893, aspect 0.6–2.333, min-side 6.0–17.0 logical. The
+admitted population is dominated by real text that was previously
+invisible to Q1:
 
-```sh
-git fetch origin --prune
-git show origin/fix/layout-review-chip-scale-solids-2026-12-23:scripts/layout_review.py \
-  > /var/tmp/tbdisp-2310/layout_review-tip.py
-python3 -I -B /var/tmp/tbdisp-2310/layout_review-tip.py --self-test        # 113 PASS
-python3 -I -B /var/tmp/tbdisp-2310/census2310.py \
-  crates/taskboard-ui-slint/tests/goldens /var/tmp/tbdisp-2310/census.json
-```
+- habit-history-1.0-1000: 24 admitted (48 singles), including **19
+  calendar day-cell singles (of 22 in the calendar region), all
+  compliant (6.78–8.63:1)** and the dense "1" at fill 0.875 — the
+  exact shape the original plan predicted would sit closest to the
+  band's upper edge (0.893 admitted max is a 15×15 ring-bridged digit
+  pair in the same golden; the "1" itself fills 0.875);
+- the lone-glyph families: labels-submenu "N" (441,348) fill 0.833 →
+  admitted; action-menu "0" (80,87) fill 0.556 → admitted (the old
+  plan recorded this glyph at fill 0.508 — BELOW the band — at the old
+  tip; the #2208/#2327 mask changes re-measure it at 0.556, inside);
+- ring-bridged timestamp fragments and two-digit cells across the
+  dark and light surfaces (the 21×9 wide fragment rows at aspect
+  2.333 are the farthest measured rows from the aspect upper edge).
 
-Population result (P8): **1888 single-component lines corpus-wide;
-1035 judgable by Q1's own raster/domain gates; 428 on sub-scale
-goldens; 791 below the raster gates.** Classification of the 1035
-(heuristics + pixel-crop verification, §4): the population is
-dominated by NonText single components — plus-cross drag handles,
-chevrons, status dots, colour swatch dots, scrollbar pills, icons
-(stopwatch, clock, spinner) — plus the ring-bridged text family (day
-cells, timestamp fragments) and genuine lone glyph letters/digits.
 Classification instrument: PIL crops of each box (commands in
-Appendix A; 18 crops inspected visually this pass, covering one
-representative of every sub-floor family and the text families).
+Appendix A). The revision inspected 5 new crops (both #2347 stems,
+the 24.0-logical-boundary circle, the dense "1", and the widest
+admitted fragment), adding to the original pass's 25.
 
-## 4. The damage list and its classification (issue direction item 2)
+## 4. The damage list and its classification
 
-### 4.1 The issue's three samples, re-measured at the tip
+### 4.1 The issue's three samples — verdict unchanged
 
-| Issue's sample (measured @ `534ef4988`) | At the tip (`38966b2a3`) | Verdict |
-|---|---|---|
-| 1.24:1 at (495,352) 9×8 — ink (89,93,103) on (76,79,90) | ink (232,234,240) on (76,79,90) → **6.78:1** | compliant; the old "ink" was the pre-unblinding mask's AA blend of text-primary into the cell fill |
-| 1.44:1 at (650,315) 13×16 — ink (63,103,82) on (52,76,69) | the same visual cell measures **5.13:1** (ink (227,230,235) on (63,103,82)) | compliant; same blend artefact, corrected by the #2208 re-thresholded mask |
-| 4.17:1 at (263,312) 4×8 — ink (169,162,170) on (77,59,67) | no corresponding single at that coordinate at the tip; the surrounding day-cell rows measure 6.78:1 (this row's line merged with the selection ring) | not reproducible; blend artefact of the old mask |
-| "the other 19 measure 6.78:1–8.63:1 (compliant)" | confirmed and extended: **all 14** day-cell singles measure 6.78:1 (P10) | compliant |
+Re-confirmed at `8577da19a`: the day-cell pairs are the true
+text-primary-on-cell-fill pair (5.13:1–8.63:1, all compliant); the
+issue's
+1.24/1.44/4.17:1 rows were pre-#2208 mask blends. The "22 of 31 digit
+lines are single-component" split is at this tree "the calendar
+carries 19 admitted digit singles plus 3 unadmitted (P10)" — the
+structural statement (some digit lines are ncomp=1) holds; the damage
+statement (sub-floor) does not.
 
-The "22 of the 31 digit lines are single-component" split also moved:
-at the tip the calendar carries 23 digit lines on habit-history-1.0-1000
-(14 ncomp=1 ring-bridged singles + 9 ncomp=2), because the selection
-ring changes which cells bridge. The structural statement (some digit
-lines are ncomp=1 and are skipped) holds; the damage statement does not.
-
-### 4.2 The corpus-wide damage list: 53 sub-floor singles, zero text
+### 4.2 The corpus-wide sub-floor list: 24 rows, one text family
 
 Forced-sampler result over the 1035 judgable singles (P9). Every row
-was classified by pixel crop (the crop commands in Appendix A
-regenerate all of them; boxes are per-row in the census JSON).
+was classified by pixel crop (crop commands in Appendix A; the
+revision's new crops cover the stems and the boundary circle).
 
-| Family | Count | Representative (golden, box, pair, ratio) | Classification evidence |
+| Family | Count | Representative | Classification |
 |---|---|---|---|
-| Plus-cross drag handle | 37 | (966,86) 8×8 on 13 dark goldens, ink (93,95,101) on (67,69,75) → 1.50:1; light-surface variants 2.22–3.65:1; best 4.16:1 (labels-overlay (602,404)) | crop: a symmetric grey cross, never glyph-like |
-| Scrollbar-thumb pill | 3 | (564,24) 9×40 @ scale 3.0 notification/today-3.0, ink (38,42,53) on (29,32,40) → 1.14:1; board-3.0 (529,24) 21×40 → 1.14:1 | crop: rounded solid vertical pill (the "squeezed empty chip pill" of `:270-272`) |
-| Solid colour dot/swatch | 4 | settings (120,752) 8×8 blue (70,89,132) on (29,32,40) → 2.34:1 ×3 goldens; labels-submenu (472,309) 8×8 red (229,83,75) → 4.40:1 | crop: solid disc/square colour indicator |
-| Chevron half-icon | 4 | task-view-light (20,82) 5×8, ink (172,174,177) on (255,255,255) → 2.22:1; icon-probe (268,242) 5×8 → 2.94:1; (27,290) 5×8 → 3.77:1 | crop: a curved stroke, the sidebar-collapse chevron or an icon sub-stroke |
-| Icon (spinner/clock) | 5 | icon-probe (24,336) 12×12 four-point spinner, 5 tail colours → 3.88:1; today-light (920,813)/(920,849) 12×12 clock ×4 → 4.18:1 | crop: Lucide-style icon outline; multi-shade tail |
-| **Real text** | **0 sub-floor** | — | all verified text singles are compliant (day cells 6.78:1 ×14; "-06" 7.20:1; "0" 5.11:1-class; "N") |
+| Plus-cross drag handle (light-surface/overlay variants) | 6 | (966,171) 8×8 on focus-overlay-light / today-light → 3.63–3.65:1; (970,267) on task-view-light / labels-form-open-light → 3.47/3.52:1; (1566,236) today-two-column-light → 3.63:1; labels-overlay (602,404) → 4.16:1 | crop: symmetric grey cross; fill 0.438 — excluded by the fill band's lower edge |
+| Scrollbar-thumb pill | 3 | notification/today-3.0 (564,24) 9×40 fill 0.911 → 1.14:1; board-3.0 (529,24) 21×40 fill 0.852 → 1.14:1 | crop: rounded solid vertical pill; the 9×40 excluded by fill AND aspect (0.225), the 21×40 by aspect (0.525) |
+| Solid colour dot/swatch | 4 | settings (120,752) 8×8 fill 0.938 → 2.34:1 ×3 goldens; labels-submenu (472,309) fill 0.938 → 4.40:1 | crop: solid disc; excluded by the fill band's upper edge |
+| Chevron half-icon | 4 | task-view-light (20,82) 5×8 fill 0.4 → 2.22:1; settings-light (28,90) → 2.22:1; icon-probe (268,242) → 2.94:1, (27,290) → 3.77:1 | crop: curved stroke; fill ≤ 0.451 — fill lower edge |
+| Icon (spinner/clock) | 5 | icon-probe (24,336) 12×12 spinner fill 0.451 → 3.88:1; today-light (920,813)/(920,849) and today-two-column-light (1520,813)/(1520,849) 12×12 clocks fill 0.444–0.451 → 4.18:1 | crop: Lucide-style icon outline; fill lower edge |
+| **Real text stem (the dim "task-1" chip digit)** | **2** | export-dialog-1.0-1000 (54,353) 4×11 fill 0.795, ink (117,119,125) on chip fill (47,49,55) → **2.90:1**; habit-history-1.0-1000 (54,343) same | crop: the digit "1" of a low-contrast "ask-1" chip label (the label's "ask-" part is a 5-component line measuring 14.74:1 — compliant); **real text, sub-floor, and unadmissible by the ruled band: aspect 0.364 < 0.6** — filed as **#2347**, pinned as recorded debt by the plan's stem test (§7) |
 
-Sampling-artefact check (the issue's "which are artefacts" question):
-none of the 53 is a sampling artefact — each pair is the component's
-own ink against its true local background (the #2209 swatch guard and
-the container-fill peel already ran inside the forced sample). They are
-genuinely low-contrast **NonText** affordances; the reason Q1 must not
-report them is classification, not measurement: Q1 is the text
-contrast floor, and these are icons/dots/pills/handles governed (if at
-all) by a non-text contrast invariant this analyzer does not have
-(filed as backlog, §16).
+Sampling-artefact check — now CLOSED: the original plan's "none of
+the 53 is a sampling artefact" was wrong for 31 of the 53 rows. #2327
+proved the unguarded container-fill peel reported the crosses'
+INTERNAL AA levels (1.43–1.93:1) instead of their true glyph-vs
+-surface pairs (4.52–4.91:1); with the guard landed those 31 rows
+measure above every floor and leave the population. The remaining 22
+NonText rows are genuine (each pair is the component's own ink against
+its true local background, the swatch guard and guarded peel having
+run inside the forced sample). The 2 stems are genuine text. The
+reason Q1 must not report the 22 NonText rows remains classification
+(Q1 is the text floor; their home is #2322's NonText invariant); the
+reason it does not report the 2 text stems is the ruled band's aspect
+bound — a recorded, pinned coverage gap (#2347), not a misclassification.
 
-## 5. Options, measured (issue direction item 3)
+## 5. The options, measured — DECIDED (history)
 
-### (a) Topology-aware exception — admit text-shaped singles
+**Decision 25 settled this section: option 2, calibrated admission
+(the operator, 2026-12-23 15:55 CET; recorded on #2310 in comment
+`7997175979`).** The measured comparison below is kept as the
+decision's evidence base; nothing in it drives the chunk anymore. The
+original plan recommended option 1 — that recommendation is
+superseded by the ruling and no remaining instruction in this plan
+implements or assumes it.
 
-Predicate (measured form; constants reuse #2281's where possible):
-a ncomp==1 line passing today's raster gates is admitted when its
-**bbox fill share** (component pixels / line-box pixels, against the
-published `q1_mask`) is in a calibrated band **and** its shape is
-glyph-scale. Measured variants (P12):
+1. **Calibrated admission — RULED.** The measured predicate (old
+   P12's refined variant, now the ruled band): fill [0.55, 0.90],
+   aspect w/h [0.6, 3.0], min-side < 24 logical. Admits 288 of 1035,
+   findings delta 0, twelve note changes (P12/P14). Cost: 4 new
+   constants + a `_q1_line_in_scope` signature change + 13 pins
+   (§7–§9). Recorded trade-off the operator accepted: the thin margins
+   (a dense "1" fills 0.875 where a pill fills 0.852; chip-scale
+   circles sit exactly on the 24.0 min-side edge — P11) mean a later
+   token change could turn chip-scale circles into false alarms.
+2. **Documented acceptance** — the original plan's recommendation;
+   not chosen. (Measured: zero findings either way; a comment + one
+   debt pin.)
+3. **Raw floor flip (no guard)** — measured and rejected then and now:
+   the 24 sub-floor rows (22 false NonText + 2 true text the band
+   deliberately still excludes) would flood in as fix-now rows (P13).
 
-- fill band [0.55, 0.85] alone: admits 284, sub-floor 0 → findings
-  delta **0**. Margin: excluded sub-floor tops at fill 0.451 (chevron
-  halves) — lower-edge margin 0.099; but the scrollbar pill at 0.852
-  sits 0.002 above the upper edge — razor-thin; and the dense "1"
-  (0.875, real text) stays excluded.
-- band [0.55, 0.85) + min-side < `CHIP_MIN_SIDE_LOGICAL` (24 logical,
-  `:206`): admits 270, sub-floor 0. The min-side condition removes the
-  chip-scale grey circles (24–32 logical); the pill margin stays 0.002.
-- full refined predicate — fill [0.55, 0.90], aspect w/h [0.6, 3.0],
-  min-side < 24 logical: admits 288, sub-floor 0, findings delta **0**.
-  This variant admits the dense "1" (0.875, aspect 0.75) and excludes:
-  circles (min-side ≥ 24), pills (aspect 0.225/0.525 < 0.6; the 21×40
-  pill also fill 0.911 > 0.90), solid dots (0.938 > 0.90), crosses
-  (fill ≤ 0.451), chevrons (fill ≤ 0.451), icons (fill 0.442–0.451).
-  Margins: text-vs-NonText nearest pairs are "1" 0.875 vs upper edge
-  0.90 (0.025, with solid dots at 0.938 above it — 0.038); pill-1
-  aspect 0.225 vs lower edge 0.6 (wide); pill-2 aspect 0.525 vs 0.6
-  (0.075); circles min-side 24 vs edge 24 (boundary, principled: the
-  #2281 chip-scale law).
+## 6. The ruling (decision 25) — recorded
 
-What it still skips: everything below the raster gates (791 singles),
-the sub-scale domain (428), and by construction every non-admitted
-ncomp=1 shape — the predicate admits **288** of 1035; the 747
-un-admitted judgable singles remain skipped (all compliant today, all
-NonText-shaped or flat single-colour fragments).
+From #2310 comment `7997175979` (the operator, in chat, 2026-12-23
+15:55 CET), verbatim in its operative parts:
 
-Cost: 3 new calibrated constants + a `_q1_line_in_scope` signature
-change (it must read the mask and scale to measure fill/aspect — today
-it reads the tuple only, `:1420-1432`); 12 sub-scale skip-note count
-changes (P14) with a pin; two new pins + fixtures (RED→GREEN: a
-sub-floor digit-shaped single fixture goes 0 → 1 fix-now finding; the
-anti-pin: the plus-cross and solid-dot shapes stay unjudged); the
-existing singleton-icon pin (`:3137-3144`) must stay GREEN (its 8×8
-icon fixture: fill below the band — verified shape class, stage 2
-re-measures the fixture's fill before trusting this). Corpus delta:
-findings byte-identical both modes; the 12 P14 note rows change.
+> **Ruling — decision 25 (the operator, in chat, 2026-12-23, 15:55
+> CET): option 2, calibrated admission.**
+>
+> From now on the text-contrast check (Q1) judges a single-symbol line
+> when it has a text-like shape — a fill ratio between 0.55 and 0.90,
+> an aspect ratio between 0.6 and 3.0, and a smallest side under 24
+> logical px — instead of skipping every line made of one symbol.
+> Measured on today's corpus: 288 more lines judged, no new finding,
+> twelve skip-note counts change. […] **What follows for this chunk**:
+> its plan is revised for option 2 before anything is implemented —
+> the admission guard with its three bounds, a test at each bound (a
+> text-shaped single symbol is judged; a dot, a chevron and a drag
+> handle are still skipped), the skip note's new counts, and a census
+> of what is now judged. `needs-design` is removed with this ruling;
+> the issue returns to the Stage 1 queue, ordered by its labels.
+> Implementation waits until the operator's resource pause is lifted.
 
-Self-test pins it needs (both branches share the fixtures):
-1. bridged-day-cell fixture (two digit stems joined by a selection
-   ring → ONE component, ncomp=1) with a sub-floor ink pair → under
-   (a): exactly one fix-now finding; under (c): no finding, labelled
-   `..._currently_pins_...` (AGENTS.md §5 debt naming).
-2. plus-cross fixture (ncomp=1, fill ~0.44, sub-floor pair) → no
-   finding under BOTH branches (the anti-pin; it is what makes (a)
-   honest — the gate stays closed for the 53-row NonText family).
-3. (a) only: sub-scale skip-note count pin (a band-passing single
-   counts in the note's n=).
-
-### (b) Lower the component floor to one with a different anti-speckle guard
-
-- Raw floor = 1, no guard: **+53 findings over 43 goldens, every one a
-  false fix-now row** (P13) — a false-positive flood on exactly the
-  icon/dot/pill shapes the gate comment (`:266-272`) was calibrated
-  against. Measured: rejected.
-- Floor = 1 + any anti-speckle guard that removes those 53: the guard
-  must distinguish "digit/cross/chevron/dot/pill/icon" — which is
-  precisely option (a)'s predicate inverted. The two options are the
-  same code; (a) is the honest spelling because it keeps the default
-  closed and names the admitted band, instead of opening the gate and
-  re-closing it with a second mechanism. Measured: (b) collapses into
-  (a); no separate cost figure.
-
-### (c) Documented acceptance — the analyzer states its limit
-
-No functional change. The chunk:
-
-1. extends the `Q1_MIN_LINE_COMPONENTS` calibration comment
-   (`:266-272`) with the 2026-12-23 census verdict: 1888 singles
-   corpus-wide, 1035 judgable, 53 sub-floor — all NonText (families
-   counted), zero sub-floor text; the day-cell digits measure 6.78:1
-   at the tip (the issue's 1.24/1.44/4.17 samples were pre-#2208 mask
-   blends); the measured overlap statement (text 0.875 vs pill 0.852,
-   "N" 0.833 vs circle 0.832) recording WHY no admission band exists
-   on this corpus;
-2. adds ONE self-test pin: the bridged-day-cell fixture with a
-   sub-floor pair → no finding, labelled
-   `..._currently_pins_...` so it reads as debt, not contract
-   (AGENTS.md §5); the fixture is shared with option (a)'s pin 1, so
-   a future ruling flip re-labels and re-asserts it, it does not
-   re-derive the shape;
-3. files the NonText contrast debt as its own issue (§16 — already
-   filed from this planning pass) instead of widening a text
-   invariant over non-text shapes.
-
-Findings delta: **0, byte-identical both modes**. Self-test: 113 →
-114 pins. Cost: one comment block + one pin + its fixture; the
-smallest possible chunk; zero FP risk added; the structural limit
-becomes documented, evidence-backed, and named as debt.
-
-## 6. Recommendation (issue direction item 4)
-
-**Recommend option (c), documented acceptance** — recorded formally as
-the ruling question in §19 with the reasoning:
-
-1. The issue's damage premise is disproven at the tip (§1.3): the
-   analyzer's blind spot no longer hides any sub-floor text; #2208's
-   un-blinding fixed both the discovery AND the sampling domain of the
-   day-cell digits.
-2. Every correct admission predicate measured reports zero findings
-   today (P12) — the machinery buys hypothetical regression coverage
-   only, while adding 3 constants, a signature change, and a measured
-   false-positive exposure (the fill distributions of text and NonText
-   singles overlap: 0.875 text vs 0.852 pill, 0.833 "N" vs 0.832
-   circle — P11). The calibrated-constants law admits constants whose
-   separation is measured and stable; this separation is measured to
-   be UNSTABLE (overlapping distributions).
-3. The 53 genuinely sub-floor rows are NonText; reporting them at Q1
-   would be a misclassification, and the right home for them is the
-   non-text contrast invariant this analyzer does not have — filed as
-   its own backlog issue from this pass (§16).
-4. The acceptance is documented where the law wants evidence: in the
-   calibrated comment at the constant, with the census numbers, and
-   pinned by a `..._currently_pins_...` test so the debt is visible in
-   the pin list, re-examinable, and cheap to flip if the corpus ever
-   grows stable text-shaped singles.
-
-**What a user of the app sees: nothing.** `scripts/layout_review.py`
-is an advisory offline analysis tool over the committed golden corpus;
-it never gates, ships in no binary, and exposes no verb, badge, view,
-or setting a human can perceive or act on — the plan's changes are
-confined to a comment and a self-test pin (option (c)), or to the
-analyzer's findings output (options (a)/(b)); no golden, sidecar,
-product, or CI byte moves in any branch. If the recommended option had
-reported real sub-floor text on a shipped surface, that would be an
-operator-facing finding independent of the analyzer — measured answer:
-it does not; the shipped-surface defects found in this population are
-the NonText affordances of §4.2, filed separately (§16).
+This revision IS that plan revision. All four named deliverables are
+in place: the guard (§7/§8), a test at each bound plus the three named
+skips (§7 D5, §9), the skip note's new counts (P14, §11), and the
+census of what is now judged (§3).
 
 ## 7. Decisions (each with its reason)
 
-- D1 — **The census measures at the stack tip, not at main.** The
-  five stacked analyzer chunks change exactly the seams this issue
-  names (panel un-blinding #2208, chip-solid exemption #2281, skip
-  note #2288, swatch guard #2209, em estimator #2265); main's numbers
-  would answer a question nobody is asking. Verified by running the
-  tip's script (`git show` to `/var/tmp`, never checking the branch
-  out).
-- D2 — **The forced sample lowers `Q1_MIN_LINE_COMPONENTS` to 1
-  around the real `_eval_q1_line` call** (monkeypatched module global,
+- D1 — **The revision measures at the current tree, `8577da19a`.** The
+  original premises were measured at the stack tip `38966b2a3`;
+  #2327's peel guard moved the census numbers (53 → 24 sub-floor
+  rows) and the golden state moved the corpus totals. Stage 2
+  re-verifies at ITS starting tree (§15) — its first duty, with a
+  STOP clause.
+- D2 — **The forced sample lowers `Q1_MIN_LINE_COMPONENTS` to 1 around
+  the real `_eval_q1_line` call** (monkeypatched module global,
   restored in a `finally`), rather than re-implementing the sampler.
-  Reason: the sampler body (peel → tail → scrim → ratio) is the
-  thing whose verdict matters; a transcription could drift. The
-  recorder wraps `contrast_ratio` (called exactly once per eval,
-  `:1533`) to capture the exact pair even when the floor returns
-  None.
-- D3 — **Classification is by pixel crop, not by heuristic alone.**
-  Shape heuristics (fill, tail colours, aspect) group the 1035; every
-  sub-floor family and every claimed-real-text family got a crop
-  inspected visually (18 crops). Reason: the whole verdict ("zero
-  sub-floor text") rests on the classification; heuristics alone
-  would be a guess with extra steps.
-- D4 — **The two branches share fixtures.** The bridged-day-cell and
-  plus-cross fixtures serve (c)'s debt pin and (a)'s RED→GREEN pair.
-  Reason: a ruling flip must not re-derive the shapes; the pins are
-  the recorded form of the measurement.
-- D5 — **No admission predicate lands without a stable separation.**
-  The measured text/NonText fill overlap (P11) is a STOP-quality fact
-  for option (a): if stage 2's re-census at its tip still shows the
-  overlap, (a) is not implementable as a calibrated-constants change
-  and the plan's recommendation stands. This is the calibrated
-  -constants law applied as a gate, not a preference.
-- D6 — **Sequencing: strictly after PR #2321** (and its stack). The
-  premises (P2 baselines, P8–P14 census) are measured at
-  `38966b2a3`; stage 2 re-verifies them at its starting tree (§15).
+  The recorder wraps `contrast_ratio` (called exactly once per eval,
+  `:1577`) to capture the exact pair even when the floor returns None.
+  Unchanged from the original plan; re-validated at this tree.
+- D3 — **The three bounds land with these comparison spellings** (the
+  ruling says "between"/"under"; the spellings are fixed by the
+  measured boundary rows, and each choice is pinned):
+  - **fill [0.55, 0.90], inclusive both ends.** No measured corpus row
+    sits at either edge (nearest inside 0.552083 / 0.893333; nearest
+    outside 0.548077 below, 0.911/0.938 above), so inclusive vs
+    exclusive changes no measured row; the closed band is the reading
+    the ruling's own 288 figure was computed with (verified: the
+    exact-float count with closed bands is exactly 288), and the
+    excluded NonText sits strictly outside with real margins (0.099
+    below, 0.011–0.038 above). Pins 2 and 3 of §9 construct exact
+    -edge fixtures (fill exactly 0.55 and 0.90) so the spelling can
+    never drift silently.
+  - **aspect [0.6, 3.0], inclusive both ends — load-bearing at the
+    lower edge.** Three measured 6×10 rows sit at aspect exactly 0.6
+    (fill 0.65, compliant 12.04:1, admitted by the closed band); a
+    strict `>` would exclude them, and the ruling's 288 includes them
+    (verified). Pin 4 constructs an aspect-exactly-0.6 fixture; pin 5
+    the 3.0 upper edge (nothing measured near it — the widest admitted
+    is 2.333 — but the bound exists in code and gets an exact-edge
+    pin and a just-outside anti-pin).
+  - **min-side strictly `< 24.0` logical, reusing
+    `CHIP_MIN_SIDE_LOGICAL` (`:206`) — load-bearing and exclusive.**
+    Two measured circle rows sit at exactly 24.0 logical min-side,
+    in-band on fill and aspect (P11); the strict `<` is what keeps
+    them out, and it is the exact complement of #2281's chip-scale law
+    (`is_chip_solid` claims min-side ≥ 24), so the two predicates tile
+    the space with no gap. "Under 24 logical px" in the ruling reads
+    as strictly under, and the measured boundary rows only make sense
+    excluded. Pin 11 constructs the 24.0-logical boundary fixture.
+- D4 — **Classification is by pixel crop, not by heuristic alone**
+  (unchanged law; the revision's crops: both #2347 stems, the
+  24.0-boundary circle, the dense "1", the widest admitted fragment).
+  Reason: the §4.2 verdicts rest on the classification.
+- D5 — **A test at each bound, plus the three named skips — thirteen
+  pins total.** The decision-25 record names the test set: a
+  text-shaped single judged; a dot, a chevron and a drag handle still
+  skipped; and per the dispatch revision, each bound pinned on both
+  sides where the semantics differ. §9's table is the complete list
+  with each pin's bound attribution, fixture shape and kill target
+  (the bite map). The 2 real-text stems get a
+  `..._currently_pins_...` debt pin (AGENTS.md §5 debt naming): the
+  ruled band excludes them by shape, and the pin makes that visible
+  in the pin list for any future recalibration (#2347).
+- D6 — **No admission-affecting STOP exists anymore.** The original
+  D5 ("no predicate lands without a stable separation") is superseded:
+  the operator chose admission knowing the margins, in writing. Stage
+  2's STOP clause (§15) is about MOVED NUMBERS only (self-test count,
+  corpus totals, census counts, the day-cell compliance verdict) —
+  never about the margin thinness, which is recorded, ruled, and
+  pinned.
+- D7 — **Sequencing: rebase onto `origin/main`.** The five-chunk
+  stack landed (P15); the old conditional (stack tip vs main) is gone.
+  The premises live at `8577da19a`; stage 2 re-derives anything that
+  moved per §11's drift note.
 
 ## 8. Allowed diff (the exact file set — nothing else)
 
@@ -472,132 +427,177 @@ the NonText affordances of §4.2, filed separately (§16).
 scripts/layout_review.py
 ```
 
-- **Accepted branch (recommended)**: extend the `Q1_MIN_LINE_COMPONENTS`
-  comment block (`:266-272`) with the census evidence paragraph;
-  append ONE pin + fixture at the end of `self_test` (before the
-  summary print) in the house constructed-fixture style. Nothing else.
-- **Exception branch (if ruled)**: the calibrated constants in the Q1
-  constants block, the admission predicate inside
-  `_q1_line_in_scope` (signature gains mask+scale; both call sites
-  `:1495`, `:1579` updated), the two/three pins + fixtures, and the
-  12 sub-scale note-count changes accepted per P14. Nothing else.
+- The four calibrated constants in the Q1 constants block beside
+  `Q1_MIN_LINE_COMPONENTS` (`:273`), evidence-commented with the
+  stage-2 census (calibrated-constants law: no per-finding magic
+  numbers; bounds in logical px × scale where geometry demands it):
+  `Q1_SINGLE_FILL_MIN = 0.55`, `Q1_SINGLE_FILL_MAX = 0.90`,
+  `Q1_SINGLE_ASPECT_MIN = 0.6`, `Q1_SINGLE_ASPECT_MAX = 3.0`. The
+  min-side bound REUSES `CHIP_MIN_SIDE_LOGICAL` (`:206`) — never a
+  duplicate constant.
+- The admission predicate `_q1_single_admitted(line, mask, scale)` and
+  the `_q1_line_in_scope` signature change (gains `mask` and `scale`;
+  BOTH call sites updated: `:1537` in `_eval_q1_line`, `:1625` in
+  `detect_q1`'s skip-note count), with the `_eval_q1_line` early-return
+  comment (`:1538`) updated — singles now return there only when the
+  band declines them.
+- The calibration comment at `:266-272` rewritten: it currently ends
+  "real grouped text lines carry ≥ 2 glyph components", which is no
+  longer the law; it must state the calibrated admission with the
+  census evidence.
+- The thirteen pins + fixtures appended in `self_test` (before the
+  summary print), house constructed-fixture style (§9).
 
-No other file changes in either branch: no goldens, no sidecars, no
-manifest, no CI files, no docs. Reference comment text (accepted
-branch, to append inside the existing block after the
-"real grouped text lines carry ≥ 2 glyph components" line):
-
-```python
-# Corpus census (2026-12-23, #2310, 117-golden corpus at the five-chunk
-# stack tip): 1888 single-component lines, 1035 inside the raster gates
-# and scale >= 1.0. Forced-sampling them finds 53 sub-floor rows — ALL
-# NonText (37 plus-cross drag handles 1.14-4.16:1, 3 scrollbar pills
-# 1.14:1, 4 solid colour dots 2.34-4.40:1, 4 chevron half-icons
-# 2.22-3.77:1, 5 icons 3.88-4.18:1) and ZERO text: the habit-history
-# day-cell digits are ring-bridged ncomp=1 singles measuring 6.78:1
-# compliant (the issue's 1.24/1.44/4.17 samples were blends of the
-# pre-#2208 mask, disproven at the tip). No admission band separates
-# text from NonText here: the distributions overlap (dense "1" glyph
-# fill 0.875 vs scrollbar pill 0.852; "N" glyph 0.833 vs chip-scale
-# circle 0.832), so the gate stays closed and the limit is documented;
-# the sub-floor NonText rows belong to a non-text contrast invariant
-# this analyzer does not have (#2310 plan §5 option (c)).
-```
-
-Reference pin (accepted branch; fixture style per the existing
-`q1_ring_digits_fixture` and singleton pins; stage 2 may adjust names,
-not semantics):
+No other file changes: no goldens, no sidecars, no manifest, no CI
+files, no docs beyond this plan. Reference predicate (the prototype
+whose corpus numbers §3/§11 quote; stage 2 may adjust names and the
+evidence comment, not semantics):
 
 ```python
-    # --- Q1 single-component acceptance (#2310) -----------------------------
-    # A selection ring bridges two digit stems into ONE component: the
-    # day-cell shape the corpus census proved compliant-but-unjudged.
-    # Currently pins the accepted Q1 skip (#2310): the gate stays closed
-    # for ncomp=1 lines; if a ruling ever admits text-shaped singles,
-    # this pin's assertion flips to exactly one fix-now finding.
-    def q1_bridged_digit_cell_fixture() -> Image.Image:
-        cell, ring, ink = (76, 79, 90), (105, 110, 124), (89, 93, 103)
-        im = _canvas(120, 60, bg=(29, 32, 40))
-        _rect(im, 30, 15, 61, 46, color=cell)          # day-cell fill
-        _rect(im, 30, 15, 61, 17, color=ring)          # top ring band
-        _rect(im, 30, 44, 61, 46, color=ring)          # bottom ring band
-        _rect(im, 40, 24, 42, 37, color=ink)           # digit stem "1"
-        _rect(im, 47, 24, 49, 37, color=ink)           # digit stem "1"
-        _rect(im, 46, 24, 48, 26, color=ink)           # bridge pixel run
-        return im
-
-    fs = [
-        f
-        for f in findings_of(q1_bridged_digit_cell_fixture())
-        if f["invariant"] == "Q1"
-    ]
-    check(
-        "Q1 bridged single-component digit cell (day-cell shape) → currently pins the accepted skip (no finding; #2310)",
-        not fs,
+def _q1_single_admitted(line, mask: np.ndarray, scale: float) -> bool:
+    """The calibrated admission band for a single-component line
+    (#2310, decision 25 option 2): a lone symbol is judged when it has
+    a text-like shape — bbox fill share within [Q1_SINGLE_FILL_MIN,
+    Q1_SINGLE_FILL_MAX] (inclusive both ends; measured neighbours:
+    crosses/chevrons/icons fill <= 0.451 below, scrollbar pill 0.911
+    and solid dots 0.938 above, dense "1" glyph 0.875 inside), aspect
+    w/h within [Q1_SINGLE_ASPECT_MIN, Q1_SINGLE_ASPECT_MAX] (inclusive
+    both ends; scrollbar pill 0.225/0.525 and the "task-1" stem 0.364
+    below, three measured rows exactly 0.6), and smallest side
+    strictly under CHIP_MIN_SIDE_LOGICAL logical px (exclusive; the
+    #2281 chip-scale law — circles measured at exactly 24.0 logical
+    stay exempt)."""
+    x0, y0, x1, y1 = line[:4]
+    w = x1 - x0 + 1
+    h = y1 - y0 + 1
+    fill = float(mask[y0 : y1 + 1, x0 : x1 + 1].sum()) / float(w * h)
+    aspect = w / h
+    min_side_logical = min(w, h) / scale
+    return (
+        Q1_SINGLE_FILL_MIN <= fill <= Q1_SINGLE_FILL_MAX
+        and Q1_SINGLE_ASPECT_MIN <= aspect <= Q1_SINGLE_ASPECT_MAX
+        and min_side_logical < CHIP_MIN_SIDE_LOGICAL
     )
+
+
+def _q1_line_in_scope(line, mask: np.ndarray, scale: float) -> bool:
+    """... (existing docstring, extended: a single-component line is in
+    scope only when its shape admits it, #2310 decision 25) ..."""
+    x0, y0, x1, y1, ncomp = line[:5]
+    if not (
+        y1 - y0 + 1 >= Q1_MIN_LINE_HEIGHT_PX
+        and x1 - x0 + 1 >= Q1_MIN_LINE_WIDTH_PX
+    ):
+        return False
+    if ncomp >= Q1_MIN_LINE_COMPONENTS:
+        return True
+    return _q1_single_admitted(line, mask, scale)
 ```
 
-Stage 2 verifies the fixture actually groups to ncomp=1 with a
-sub-floor sampled pair (print the forced pair once while building it;
-the committed assertion stays structural: `not fs`).
+Reference replacement for the `:266-272` calibration comment's final
+sentence and the constants (stage 2 fills the census figures from ITS
+re-verification, not from this draft):
 
-## 9. Proof protocol (TDD, per branch)
+```python
+# Q1 single-component admission (#2310, operator decision 25, option 2,
+# 2026-12-23): a single-component line is JUDGED when it has a
+# text-like shape — bbox fill share, aspect and min-side inside the
+# calibrated band below — instead of being skipped for its component
+# count. Calibration (2026-12-24, 117-golden corpus at 8577da19a): the
+# band admits 288 of the 1035 judgable singles with zero findings
+# delta; every excluded sub-floor shape is measured outside it (§ the
+# constants' own comments), and the "task-1" stem (2.90:1, aspect
+# 0.364) is the one real-text family the band still excludes — pinned
+# as debt, filed as #2347.
+Q1_SINGLE_FILL_MIN = 0.55    # inclusive; nearest NonText below: crosses/chevrons/icons <= 0.451
+Q1_SINGLE_FILL_MAX = 0.90    # inclusive; nearest NonText above: scrollbar pill 0.911, dots 0.938
+Q1_SINGLE_ASPECT_MIN = 0.6   # inclusive; three measured rows sit exactly at 0.6; pills 0.225/0.525 and the stem 0.364 below
+Q1_SINGLE_ASPECT_MAX = 3.0   # inclusive; widest admitted measured 2.333
+# min-side: strictly < CHIP_MIN_SIDE_LOGICAL (24.0) — the #2281
+# chip-scale law's complement; measured circles sit exactly at 24.0.
+```
 
-- **Accepted branch**: there is no behaviour change, so there is no
-  RED step; the pin is added and passes. The commit body records:
-  self-test 113 → 114 PASS / 0 FAIL (before/after quotes), and the
-  corpus identity battery of §11 (byte-identical findings, both
-  modes). The "bite" of the pin: reverting ONLY the pin's fixture
-  setup to make the two digit stems separate components (ncomp=2)
-  re-reddens nothing but removes the pin's force — the pin's value is
-  the ncomp=1 grouping, so stage 2 proves the grouping once (a
-  printed `ncomp` assertion during development, structural `not fs`
-  in the landed pin).
-- **Exception branch (if ruled)**: proper RED → GREEN. RED: pins 1
-  and 3 land first; pin 1 FAILS (the sub-floor bridged cell produces
-  no finding today) — quote the failing run. GREEN: the predicate +
-  constants land; all pins pass; quote the run. Corpus battery per
-  §11 with the 12 P14 note changes predicted. Bite-proofs: reverting
-  the predicate re-reddens pin 1 (and restores the 12 notes);
-  widening the band past the measured margins re-reddens the
-  plus-cross anti-pin (the 53-row families return); the corpus
-  identity diff catches any corpus-level widening.
+## 9. Proof protocol (TDD) — the thirteen pins
 
-Both branches: `python3 -m py_compile scripts/layout_review.py` clean;
-`python3 -B scripts/layout_review.py --self-test` exit 0 with the
-expected pin count; the corpus battery both modes with the §11
-identity proof; two consecutive `--out` runs byte-identical (`cmp`).
+New pins live in `self_test`, appended before the summary print,
+house constructed-fixture style. Self-test goes **115 → 128 PASS /
+0 FAIL** (P2 + 13). Fixtures may share shape-builder helpers but each
+pin is one behaviour assertion. Construction law for exact-edge
+fixtures: the line box IS the component's bbox, so a solid rect always
+fills 1.0 — exact fill values need interior notches (e.g. a 10×10 bbox
+with a 2×5 interior notch = 90/100 = 0.90 exactly; minus a 5-wide +
+partial notch totalling 45 px = 0.55; aspect is bbox w/h — 6×10 gives
+exactly 0.6, 30×10 exactly 3.0; min-side at scale 1.0 is integer px, so
+the 24.0 boundary is a 24-px fixture). Stage 2 print-verifies each
+fixture's measured fill/aspect/min-side/ncomp AND its sampled pair
+once while building it; the landed assertions stay structural.
+
+RED-first order: pins 1–6 and 13 assert behaviour that does not exist
+today — they land FIRST and FAIL (singles are skipped today; the
+note's n= is 0), quote the failing run; then the predicate lands and
+all 13 pass, quote the GREEN run. Pins 7–12 are anti-pins: GREEN in
+both states (they must never flip).
+
+| # | Pin (name stem; final naming stage 2's) | Bound / side | Fixture intent | Assertion | Killed by (bite) |
+|---|---|---|---|---|---|
+| 1 | `q1_bridged_digit_cell` | band interior (real text) | two 3×14 digit stems + a bridge run on a cell-fill canvas → ONE component, bbox 9×14, fill ≈ 0.69, sub-floor pair (1.24:1 class) | exactly one Q1 finding, grade fix-now | reverting the predicate; min-side bar raised past 9 |
+| 2 | `q1_single_fill_lower_edge` | fill 0.55 inclusive | 10×10 bbox, 55 content px, sub-floor ink | exactly one fix-now finding | `0.55 <=` → `0.55 <` |
+| 3 | `q1_single_fill_upper_edge` | fill 0.90 inclusive | 10×10 bbox with a 2×5 interior notch (90/100), sub-floor ink | exactly one fix-now finding | `<= 0.90` → `< 0.90` |
+| 4 | `q1_single_aspect_lower_edge` | aspect 0.6 inclusive | 6×10 bbox, 48 content px ring (fill 0.80), sub-floor ink | exactly one fix-now finding | `0.6 <=` → `0.6 <` (kills the exclusive misreading; the 3 measured 0.6-exact rows are why) |
+| 5 | `q1_single_aspect_upper_edge` | aspect 3.0 inclusive | 30×10 bbox, in-band fill (≈ 0.89), sub-floor ink | exactly one fix-now finding | `<= 3.0` → `< 3.0` |
+| 6 | `q1_single_wide_bar_skipped` | aspect upper OUT | 40×8 bbox, in-band fill (≈ 0.55), sub-floor ink (aspect 5.0) | no finding | `<= 3.0` → anything admitting 5.0 |
+| 7 | `q1_solid_dot_skipped` | fill upper OUT (the ruling's dot) | 16×16 bbox minus a 4×4 corner notch (0.938 — the measured dot class), sub-floor ink | no finding | `<= 0.90` widened past 0.938 |
+| 8 | `q1_drag_handle_cross_skipped` | fill lower OUT (the ruling's drag handle) | 8×8 plus cross (3-px arms, fill 0.4375 — the measured class), sub-floor ink | no finding | `0.55 <=` narrowed past 0.4375 |
+| 9 | `q1_chevron_half_skipped` | fill lower OUT (the ruling's chevron) | 5×8 stroke (fill ≈ 0.35–0.45), sub-floor ink | no finding | same widening as pin 8 (a second shape family, as the ruling names it) |
+| 10 | `q1_scrollbar_pill_skipped` | aspect lower OUT | 21×40 bbox ring, in-band fill (≈ 0.61), sub-floor ink (aspect 0.525) | no finding | `0.6 <=` narrowed past 0.525 |
+| 11 | `q1_chip_circle_min_side_edge` | min-side 24.0 strict `<` | 24×24 bbox ring t=4 (fill 0.556, aspect 1.0, min-side exactly 24.0 — the measured widget-catalogue class) | no finding | `< 24.0` → `<= 24.0` (and any widening admitting 24.0) |
+| 12 | `q1_task1_stem_currently_pins_skip` | aspect lower OUT — recorded TEXT debt (#2347) | 4×11 bbox ring (fill ≈ 0.59, aspect 0.364 — the measured stem class), sub-floor ink | no finding, NAMED as `..._currently_pins_...` | `0.6 <=` narrowed past 0.364 (which would also be a plan/behaviour change, not a fix) |
+| 13 | `q1_subscale_note_counts_admitted_single` | the skip note's new counts | the 6×10 in-band single of pin 4 at scale 0.5 (min-side 12 logical < 24 — admitted; sub-scale emits no findings) | the #2288 note records `n=1` | reverting the predicate (n back to 0); the existing n=1 pin (`:4008-4012`, ncomp=2 fixture) and n=0 pin (`:4021-4029`, 6-px-tall block) must stay GREEN — verified at this tree (P7) |
+
+Existing pins must all stay GREEN (measured with the prototype at this
+tree: the full self-test with the predicate landed is 115/0 — P12/P7):
+the singleton icon/stem pin (`:3183-3191`; its icon is a solid square,
+fill 1.0, above the band — the original plan's draft claim "fill below
+the band" was wrong, the conclusion unchanged), the #2288 n=1/n=0
+pins, the #2327 peel pins.
+
+After GREEN: `python3 -m py_compile scripts/layout_review.py` clean;
+`python3 -B scripts/layout_review.py --self-test` exit 0, 128 passes;
+the §11 corpus battery both modes; two consecutive `--out` runs
+byte-identical (`cmp`). Commit body records: the RED run quote, the
+GREEN run quote, the corpus identity totals with the tree measured at,
+the re-verified census counts, and the bite map (which single revert
+re-reddens which pin).
 
 ## 10. Gates (a Python-only chunk)
 
-No cargo beyond the format check and the pre-commit hook:
+**No Rust byte changes.** The chunk's diff is `scripts/layout_review.py`
+and this plan — no `.rs` file is touched, so the ONLY cargo command in
+the whole chunk is the memory gate's preflight format check (below);
+everything else cargo-side (clippy, nextest, doc tests, cargo deny,
+coverage, mutants) is not this chunk's gate and CI runs it
+authoritatively on the PR.
 
-- Pre-commit hook (automatic on the commit; a `.py`-only or docs-only
-  diff takes the docs-only clippy mode — no staged Rust paths, and
-  this lane's target dir has never built, so the hook's clippy step
-  skips per #2211, `.githooks/pre-commit:77-82`). Never `--no-verify`.
+- Pre-commit hook (automatic on the commit; a `.py`-only diff takes
+  the docs-only clippy mode — no staged Rust paths, and this lane's
+  target dir has never built, so the hook's clippy step skips per
+  #2211). Never `--no-verify`.
 - `scripts/memory-gate.sh --preflight cargo fmt --all -- --check`
   (compiles nothing → preflight mode per AGENT-RULES.md).
 - `python3 -m py_compile scripts/layout_review.py` — clean exit.
-- `python3 -B scripts/layout_review.py --self-test` — exit 0, 114
-  passes (accepted branch) / 116 (exception branch, per §9's three
-  pins).
+- `python3 -B scripts/layout_review.py --self-test` — exit 0, **128
+  passes** (P2's 115 + §9's 13).
 - The corpus oracle + identity battery (§11), both modes.
-- The full workspace suite, the coverage trio, clippy, cargo deny:
-  NOT this chunk's gates — no `.rs` byte changes, and CI runs them
-  authoritatively on the PR.
 - **SonarCloud duplication gate**: NOT APPLICABLE — the gate analyses
   `.rs` only and this chunk stages no `.rs` bytes. Per AGENT-RULES the
   stand-in run is still NAMED: `python3 -I -B
   /var/tmp/tbdisp-verify/dupscan.py "$PWD" origin/main 10; echo
-  "exit=$?"` would pass vacuously (no new `.rs` lines); the sibling
-  chunk plans recorded the same not-applicable ruling and no run was
-  required. This plan requires none either; stage 3 names it in the
-  PR body's gate list as not-applicable with this reason.
+  "exit=$?"` would pass vacuously (no new `.rs` lines); stage 3 names
+  it in the PR body's gate list as not-applicable with this reason.
 - Mutation work: none in stage 2/3 (operator ruling 2026-12-16) —
-  see §18 for the dedicated-chunk hand-off note.
+  see §20 for the dedicated-chunk hand-off note.
 
-## 11. Corpus proof (measured at 38966b2a3; stage 2 re-proves at its tip)
+## 11. Corpus proof (measured at 8577da19a; stage 2 re-proves at its tip)
 
 Command shape (both modes; `--out` under `/var/tmp`, never in the
 tree):
@@ -607,32 +607,34 @@ python3 -B scripts/layout_review.py crates/taskboard-ui-slint/tests/goldens --ge
 python3 -B scripts/layout_review.py crates/taskboard-ui-slint/tests/goldens --out /var/tmp/findings-after-nogeo.toml
 ```
 
-- **Accepted branch — planner-measured expectation**: findings
-  byte-identical to the P2 baselines in BOTH modes (3091 `--geometry`
-  / 2539 flag-less at the lane's goldens; the 19 skip notes
-  unchanged); the bag-of-complete-records diff over the full findings
-  list shows zero changed records; two consecutive runs
-  `cmp`-identical. Any delta is a STOP-and-report condition.
-- **Exception branch — planner-measured expectation**: findings
-  delta exactly **0 rows** in both modes (P12); the ONLY output
-  change is the 12 sub-scale skip-note texts of P14 (n=0→1 ×4,
-  n=3→7 ×6, n=1→2, n=10→12); everything else byte-identical;
-  two-run `cmp` identity. A findings-row delta beyond zero is a
-  STOP-and-report condition (it would mean the corpus moved under
-  the predicate).
-- Baseline drift note (P2): totals are only comparable against the
-  same golden state. Stage 2 quotes its totals with the tree they
-  were measured at; if its tree carries golden-sidecar changes beyond
-  `7a255eb26`'s, it re-derives the before-baseline by running the
-  PRE-change script against the SAME tree (a scratch copy under
-  `/var/tmp`), never by quoting a stale number.
+Planner-measured expectation (the prototype run; P12/P14):
+
+- **Findings delta exactly 0 rows in BOTH modes.** The full findings
+  output is byte-identical to the P2 baselines except the skip-note
+  n= counts (verified by normalising `n=<d>` in the note strings and
+  comparing: identical in both modes). Q1 stays at exactly 1 finding
+  (the habit-history streak cell, P3).
+- **The ONLY output change is the 12 sub-scale skip-note texts of
+  P14** (board-0.5-600/1000/1500 + kiosk-board-0.5-1000 n=0→1;
+  task-view-0.5-500/-600-700/-700/-900/-600-900/-1500-900 n=3→7;
+  board-light-0.5-600 n=1→2; settings-0.5-1000 n=10→12; note-count
+  sum 39 → 70) — identical set in both modes. A findings-row delta
+  beyond zero, or any note change outside the 12, is a STOP-and
+  -report condition.
+- Two consecutive runs per mode `cmp`-identical (measured).
+- Baseline drift note: totals are only comparable against the same
+  golden + script state. Stage 2 quotes its totals with the tree they
+  were measured at; if its tree differs from `8577da19a` (upstream
+  landed meanwhile), it re-derives the before-baseline by running the
+  PRE-change script (a scratch copy of its starting tree's
+  `scripts/layout_review.py` under `/var/tmp`) against the SAME tree,
+  never by quoting a stale number — and re-runs the census (§15).
 
 ## 12. Golden ledger
 
-**Expectation: no golden, sidecar, or manifest byte moves** — in
-either branch. The analyzer only READS the goldens; the allowed diff
-(§8) contains no golden paths; the census and battery write only
-under `/var/tmp`.
+**Expectation: no golden, sidecar, or manifest byte moves.** The
+analyzer only READS the goldens; the allowed diff (§8) contains no
+golden paths; the census and battery write only under `/var/tmp`.
 
 - `git status --short` after the corpus runs shows only
   `scripts/layout_review.py` (and the plan/docs).
@@ -651,144 +653,157 @@ is an advisory, offline analysis tool over the committed golden
 corpus; it never gates, ships in no binary, and exposes no verb,
 badge, view, or setting a human can perceive or act on
 (docs/ux_planning.org §1: "Pure engine/storage/sync internals with no
-surface delta are exempt" — the same exemption the #2209/#2265/#2281/
-#2288/#2208 plans recorded for the same file). `scripts/ux-coverage.sh
---gate` is therefore not run; the reason is recorded here per the
-dispatch law. No HTML mockup sheet (AGENTS.md §7) — no visual/UX
-option is proposed to the operator.
+surface delta are exempt" — the same exemption the five predecessor
+analyzer plans recorded for the same file). The admission predicate
+changes the analyzer's judgment set (288 more lines judged), not any
+shipped surface; the measured findings output is byte-identical.
+`scripts/ux-coverage.sh --gate` is therefore not run; the reason is
+recorded here per the dispatch law. No HTML mockup sheet (AGENTS.md
+§7) — no visual/UX option is proposed to the operator.
 
 ## 14. Merge class
 
 **ON GREEN.** Same class as the five predecessor analyzer PRs:
 offline analyzer, no user-visible surface, no golden bytes, no CI
-wiring change (a new self-test pin rides the existing `--self-test`
-CI step; no workflow file is edited). Stage 3 ends at PR-open; the
+wiring change (new self-test pins ride the existing `--self-test` CI
+step; no workflow file is edited). Stage 3 ends at PR-open; the
 dispatcher owns the CI watch, the `mergeStateStatus CLEAN`
-verification, teardown, and the at-merge issue closures
-(`Closes #2310` if the ruling adopted the recommended branch and the
-issue is fully answered by it; the NonText backlog issue stays open —
-commented, not closed).
+verification, teardown, and the at-merge issue closures. The PR body
+carries a single `Closes #2310` (unconditional now: decision 25 chose
+option 2, and the decision-25 comment records that under option 2 the
+issue closes with the chunk); the NonText backlog issue #2322 and the
+stem debt issue #2347 stay open — referenced as related, untouched.
 
 ## 15. Sequencing and the re-verification premises (stage 2's first duty)
 
-This chunk lands AFTER PR #2321 — and therefore after #2308, #2313,
-#2317 and #2318 — because the premises are measured at their joint
-tip `38966b2a3` (the sixth and last analyzer chunk on this file).
-Stage 2's FIRST action, before any work:
+The five-chunk analyzer stack has landed on `main` (P15: #2308,
+#2313, #2317, #2318, #2321 merged; #2327/#2344 merged on top), so
+there is no stack-tip alternative anymore. Stage 2's FIRST action,
+before any work:
 
 1. `git fetch origin --prune`.
-2. If PR #2321 has merged: `git rebase origin/main` (the branch
-   carries only this lane's docs commit(s); replay is clean). If it
-   has NOT merged: `git rebase origin/fix/layout-review-chip-scale-solids-2026-12-23`
-   — work on the stack tip; the dispatcher's landing order handles
-   the rest. After any rebase, re-run the pre-commit-equivalent pair
-   at the rewritten tip (docs/agent_dispatch.org §2 #1796):
+2. `git rebase origin/main` (the branch carries only this lane's docs
+   commit(s); replay is clean; expected a no-op or near-noop). After
+   any rebase, re-run the pre-commit-equivalent pair at the rewritten
+   tip (docs/agent_dispatch.org §2 #1796):
    `scripts/memory-gate.sh --preflight cargo fmt --all -- --check`
    and `python3 -B scripts/layout_review.py --self-test`.
-3. **Re-verify the premises at that tree, with a STOP clause.**
-   Re-run: the self-test (expect 113 PASS / 0 FAIL), the corpus
-   battery both modes (expect the §11 numbers against the same
-   golden state — re-derive the before-baseline per the drift note
-   if the tree's goldens differ), and the census instrument
-   (Appendix A; expect P8/P9 totals: 1888 singles / 1035 judgable /
-   53 sub-floor / 0 sub-floor text / day cells 6.78:1). If ANY
-   premise moved — self-test count, corpus totals beyond the
-   documented #2139 sidecar effect, census counts, or the day-cell
-   compliance verdict — STOP and report; do not re-derive the plan's
-   decision from a moved corpus silently.
+3. **Re-verify the premises at that tree, with a STOP clause.** Re-run:
+   the self-test (expect **115 PASS / 0 FAIL** before the change), the
+   corpus battery both modes (expect the §11 numbers — re-derive the
+   before-baseline per the drift note if the tree moved), and the
+   census instrument (Appendix A; expect P8/P9/P12: 4454 lines / 1889
+   singles / 1035 judgable / 24 sub-floor / 288 admitted / 0 findings
+   delta / the 12-note set / the day-cell compliance (22 calendar
+   singles, 19 admitted at 6.78:1–8.63:1, 3 unadmitted and compliant —
+   P10). If ANY premise moved —
+   self-test count, corpus totals beyond the documented golden drift,
+   census counts, or the day-cell compliance verdict — STOP and
+   report; do not re-derive the plan's decision from a moved corpus
+   silently. (A moved number after a re-measurement is stage-1
+   business: report it; the dispatcher decides whether the plan needs
+   another revision.)
 
-## 16. Backlog duty executed from this pass
+## 16. Backlog duty executed from this pass (and the revision's)
 
-- Filed **`backlog: low-contrast NonText affordances — drag-handle
-  crosses 1.14–4.16:1, scrollbar pills 1.14:1, solid colour dots
-  2.34–4.40:1, chevron halves 2.22–3.77:1, spinner/clock icons
-  3.88–4.18:1 (53 analyzer-census rows)`** — the §4.2 population is a
-  real shipped-surface accessibility observation that no existing
-  issue covers (searched: "contrast", "non-text", "scrollbar thumb";
-  neighbours #2311–#2321 are sibling PRs) and that option (c)
-  deliberately does not fix (a text invariant must not absorb it; the
-  proper home is a non-text contrast invariant, a capability that
-  does not exist today). Labels at filing: `backlog`, `ui`,
-  `accessibility`, `p3`, `effort:medium`, `scope:new`; body = the
-  census summary + a permalink to this plan (branch copy; the
-  dispatcher repoints it at main after the merge). Issue number
-  recorded in the stage-1 report and on #2310's plan comment.
-- Commented on #2310 with the plan link, the ruling questions, the
-  recommendation, and the one-sentence shipped-surface verdict
-  (§19/§6).
+From the ORIGINAL planning pass:
+
+- Filed **#2322** — the NonText affordance population (53 rows at the
+  then-tip), labels `bug`, `accessibility`, `p2`, `ui`, `backlog`,
+  `effort:medium`, `scope:existing`.
+
+From THIS revision pass (2026-12-24, measured at `8577da19a`):
+
+- Filed **#2347** — `backlog: dim "task-1" chip digit measures 2.90:1
+  (export-dialog / habit-history goldens) — real text the calibrated
+  Q1 admission still skips (aspect 0.36)`; labels `backlog`, `ui`,
+  `accessibility`, `p3`, `effort:low`, `scope:existing`; body = the
+  measured pairs + the aspect-exclusion + a permalink to this plan
+  (branch copy; the dispatcher repoints it at main after the merge).
+  The §9 stem debt pin is this issue's pin-side twin.
+- Commented on **#2322** with the re-measured population: 24 rows (6
+  crosses 3.47–4.16:1, 3 pills 1.14:1, 4 dots 2.34–4.40:1, 4 chevrons
+  2.22–3.77:1, 5 spinner/clock icons 3.88–4.18:1, + 2 text stems →
+  #2347), the 31 cross rows explained by #2327's peel fix, and the
+  ruled band's zero-admission over the 24 rows. Comment link recorded
+  in the stage-1 report. Its 53-row inventory is historical; the
+  issue stays open (the NonText invariant work is unchanged).
 
 ## 17. Stage-2 prompt (paste-ready)
 
 ```text
-You are the stage-2 IMPLEMENTATION agent for chunk #2310 ("layout_review.py Q1 single-component line gate", branch fix/layout-review-q1-single-component-lines-2026-12-23) in the taskboard repo.
+You are the stage-2 IMPLEMENTATION agent for chunk #2310 ("layout_review.py Q1 single-component line gate — the calibrated admission, decision 25 option 2", branch fix/layout-review-q1-single-component-lines-2026-12-23) in the taskboard repo.
 
 BINDING RULES (read first, in this order):
 1. /var/tmp/tbdisp-verify/AGENT-RULES.md — the dispatcher's rules (law).
 2. .artifacts/templates/stage-digests/implementer.md — your stage digest.
 3. docs/agent_dispatch.org and AGENTS.md.
-4. The stage-1 plan: .artifacts/plans/2026-12-23-layout-review-q1-single-component-lines-plan.md (committed on your branch) — its §2 premises, §5 options, §7 decisions, §8 allowed diff, §9 proof protocol, §11 corpus proof and §15 sequencing are binding; deviations need a recorded reason.
-5. Issue #2310 WITH its comments: gh api repos/D4id4los/taskboard/issues/2310 and .../issues/2310/comments — the dispatcher's recorded ruling on the plan's §19 question decides your branch (accepted vs exception). If no ruling is recorded: STOP and report.
+4. The stage-1 plan, REVISED for the ruling: .artifacts/plans/2026-12-23-layout-review-q1-single-component-lines-plan.md (committed on your branch) — its §2 premises, §7 decisions, §8 allowed diff, §9 proof protocol (the thirteen-pin table with the bite map), §11 corpus proof and §15 sequencing are binding; deviations need a recorded reason.
+5. Issue #2310 WITH its comments: gh api repos/D4id4los/taskboard/issues/2310 and .../issues/2310/comments. The ruling is DECISION 25, OPTION 2 (comment 7997175979): the calibrated admission — fill 0.55-0.90, aspect 0.6-3.0, smallest side strictly under 24 logical px. There is no branch question anymore; implementing anything else (e.g. the rejected documented-acceptance variant) is a plan violation. If the ruling comment is missing when you read: STOP and report.
 
-THE CWD TRAP (binding): your shell resets its working directory on EVERY command — every command starts with: cd /home/viktoria/nextcloud/viktoria/programming/taskboard-WT-fix-layout-review-q1-single-component-lines-2026-12-23 &&  — never read or measure code in /home/viktoria/src/taskboard (a stale checkout, and a DIFFERENT clone from this lane's). Check git rev-parse --abbrev-ref HEAD and git status --short before you touch anything. Your worktree and branch already exist (the stage-1 docs commit is landed on the branch). If the worktree is missing, recreate it anchored to THIS lane family's primary checkout: git -C /home/viktoria/nextcloud/viktoria/programming/taskboard worktree add /home/viktoria/nextcloud/viktoria/programming/taskboard-WT-fix-layout-review-q1-single-component-lines-2026-12-23 fix/layout-review-q1-single-component-lines-2026-12-23 — never git worktree add <path> main. Then run scripts/worktree-doctor.sh from that same primary checkout first (nonzero exit = a resource floor is breached: STOP and report).
+THE CWD TRAP (binding): your shell resets its working directory on EVERY command — every command starts with: cd /home/viktoria/nextcloud/viktoria/programming/taskboard-WT-fix-layout-review-q1-single-component-lines-2026-12-23 &&  — never read or measure code in /home/viktoria/src/taskboard (a stale checkout, and a DIFFERENT clone from this lane's). Check git rev-parse --abbrev-ref HEAD and git status --short before you touch anything. Your worktree and branch already exist (the stage-1 docs commits are landed on the branch). If the worktree is missing, recreate it anchored to THIS lane family's primary checkout: git -C /home/viktoria/nextcloud/viktoria/programming/taskboard worktree add /home/viktoria/nextcloud/viktoria/programming/taskboard-WT-fix-layout-review-q1-single-component-lines-2026-12-23 fix/layout-review-q1-single-component-lines-2026-12-23 — never git worktree add <path> main. Then run scripts/worktree-doctor.sh from that same primary checkout first (nonzero exit = a resource floor is breached: STOP and report).
 
-SEQUENCING GATE (your first action, before any work — plan §15): git fetch origin --prune; if PR #2321 (the #2208 chip-scale chunk) has landed on origin/main, git rebase origin/main; if NOT, git rebase origin/fix/layout-review-chip-scale-solids-2026-12-23 (your premises live at its tip 38966b2a3). After the rebase re-run the pre-commit-equivalent pair at the rewritten tip: scripts/memory-gate.sh --preflight cargo fmt --all -- --check and python3 -B scripts/layout_review.py --self-test.
+SEQUENCING (your first action, before any work — plan §15): git fetch origin --prune; git rebase origin/main (the five-chunk analyzer stack AND #2327 are merged; there is no stack-tip alternative). After the rebase re-run the pre-commit-equivalent pair at the rewritten tip: scripts/memory-gate.sh --preflight cargo fmt --all -- --check and python3 -B scripts/layout_review.py --self-test.
 
-PREMISE RE-VERIFICATION (plan §15, with the STOP clause): re-run at your tree — (1) the self-test (expect 113 PASS / 0 FAIL before your change), (2) the corpus battery BOTH modes (expect 3091 --geometry / 2539 flag-less against the stage-1 golden state; if your tree's goldens differ from origin/main @ 20aa36f86, re-derive the before-baseline by running the PRE-change script against YOUR tree from a scratch copy under /var/tmp — never quote a stale number), (3) the census instrument (plan Appendix A; expect 1888 singles / 1035 judgable / 53 sub-floor / 0 sub-floor text / the 14 habit-history day-cell singles at 6.78:1). Any moved premise: STOP and report — do not silently re-derive the decision.
+PREMISE RE-VERIFICATION (plan §15, with the STOP clause): re-run at your tree — (1) the self-test (expect 115 PASS / 0 FAIL before your change), (2) the corpus battery BOTH modes (expect --geometry 3430 findings: A1 1203, A2 708, C1 22, G1 31, G2 850, G3 14, I1 59, M1 17, Q1 1, T1 525, and flag-less 2535: A1 1203, A2 708, C1 22, I1 59, M1 17, Q1 1, T1 525, 19 Q1 skip notes whose n= counts sum to 39 — all measured at origin/main 8577da19a; if your tree moved, re-derive the before-baseline by running the PRE-change script against YOUR tree from a scratch copy under /var/tmp — never quote a stale number), (3) the census instrument (plan Appendix A; expect 4454 grouped lines / 1889 singles / 1035 judgable / 792 below raster / 24 forced sub-floor rows / 0 sub-floor among the 288 admitted / the habit-history day-cell compliance: 22 calendar singles, 19 admitted at 6.78:1-8.63:1, 3 unadmitted and compliant). Any moved premise: STOP and report — do not silently re-derive. (Margin thinness is NOT a STOP: the operator accepted the measured margins in decision 25 — plan §7 D6.)
 
-IMPLEMENTATION (exactly per the recorded ruling's branch; plan §8/§9):
-- ACCEPTED branch (recommended): extend the Q1_MIN_LINE_COMPONENTS comment block with the census-evidence paragraph from plan §8 (verbatim modulo recorded reasons) and append the ONE currently-pins bridged-day-cell pin + fixture from plan §8 at the end of self_test (house style; structural assertion; verify the fixture groups to ncomp=1 with a sub-floor sampled pair while building it — print once, assert structurally in the landed pin). Self-test must go 113 → 114 PASS, 0 FAIL. No RED step exists (no behaviour change); quote the before/after self-test runs for the commit body.
-- EXCEPTION branch: the calibrated constants + the admission predicate inside _q1_line_in_scope (signature gains mask+scale; update both call sites), pins RED-first (plan §9): the sub-floor bridged-cell pin FAILS before the predicate (quote the RED run), passes after (quote GREEN); the plus-cross anti-pin and the sub-scale note-count pin must pass in both states. Re-measure the admission counts at your tree (plan §5 variants: 270/284/288 with 0 sub-floor) and record them in the commit body. If the text/NonText fill overlap of plan §2 P11 persists at your tree (dense "1" >= pill fill, or "N" >= circle fill), STOP and report — the predicate is not implementable as a calibrated-constants change (plan §7 D5).
+IMPLEMENTATION (exactly the ruled option 2; plan §8/§9):
+- The four calibrated constants Q1_SINGLE_FILL_MIN = 0.55, Q1_SINGLE_FILL_MAX = 0.90, Q1_SINGLE_ASPECT_MIN = 0.6, Q1_SINGLE_ASPECT_MAX = 3.0 in the Q1 constants block, evidence-commented (plan §8 reference block; fill the census figures from YOUR re-verification). The min-side bound REUSES CHIP_MIN_SIDE_LOGICAL (:206) strictly: min_side_logical < CHIP_MIN_SIDE_LOGICAL — never a duplicate constant, never <=.
+- The predicate _q1_single_admitted(line, mask, scale) + the _q1_line_in_scope signature change (gains mask and scale; BOTH call sites updated: :1537 in _eval_q1_line and :1625 in detect_q1's skip-note count); update the :1538 early-return comment; rewrite the :266-272 calibration comment per plan §8.
+- THE THIRTEEN PINS of plan §9, RED-first: pins 1-6 and 13 land FIRST and FAIL (singles are skipped today; the note's n= is 0) — quote the failing run; then the predicate lands and all 13 pass — quote the GREEN run. Pins 7-12 are anti-pins, GREEN in both states. The pin table in plan §9 gives each pin's bound, fixture intent (with the exact-edge construction law: interior notches for exact fills; 6x10 = aspect exactly 0.6; 30x10 = exactly 3.0; 24 px = the min-side boundary at scale 1.0), assertion and kill target. Print-verify each fixture's measured fill/aspect/min-side/ncomp and its sampled pair once while building it; the landed assertions stay structural. Self-test must go 115 -> 128 PASS, 0 FAIL.
+- The existing pins must stay GREEN: the singleton icon/stem pin (:3183-3191 — its icon fixture is a SOLID square, fill 1.0, above the band; the 2x11 stem fails the width gate), the #2288 n=1 pin (:4008-4012, ncomp=2 fixture) and n=0 pin (:4021-4029, 6-px-tall block), the #2327 peel pins (:3159-3181). Do not weaken any of them.
+- Grading: the admitted-sub-floor pins assert grade fix-now via the existing findings_of/analyze_golden path (grade_for :2002). No new grading logic.
 
-GATES (Python-only chunk — no cargo beyond fmt and the hook):
+GATES (Python-only chunk — no Rust byte changes; the only cargo command of the chunk is the preflight format check):
 - The pre-commit hook runs on your commit (a .py-only diff takes the docs-only clippy mode; this lane's target dir has never built so the clippy step skips per #2211). Never --no-verify.
 - scripts/memory-gate.sh --preflight cargo fmt --all -- --check (preflight mode; compiles nothing).
 - python3 -m py_compile scripts/layout_review.py — clean.
-- python3 -B scripts/layout_review.py --self-test — exit 0, expected pass count (114 accepted / 116 exception, per plan §10).
-- The §11 corpus battery BOTH modes with the identity proof: accepted branch = findings byte-identical to your re-derived before-baseline, both modes, 19 skip notes unchanged; exception branch = findings rows delta exactly 0, only the 12 sub-scale skip-note texts of plan §2 P14 change, everything else byte-identical; two consecutive runs cmp-identical. All --out files under /var/tmp, never in the tree.
+- python3 -B scripts/layout_review.py --self-test — exit 0, 128 passes.
+- The §11 corpus battery BOTH modes with the identity proof: findings rows delta exactly 0 in both modes (Q1 stays 1), the ONLY change the 12 sub-scale skip-note texts of plan §2 P14 (sum 39 -> 70), everything else byte-identical (verify by normalising n=<d> inside the note strings and comparing), two consecutive runs per mode cmp-identical. All --out files under /var/tmp, never in the tree.
 - Golden ledger (plan §12): git status --short shows only scripts/layout_review.py (+ docs); git diff origin/main...HEAD -- crates/taskboard-ui-slint/tests/ must be empty.
-- NOT your gates: the coverage trio (never locally — CI's Code Coverage job is the oracle), cargo clippy, cargo deny, nextest, cargo mutants (never in stage 2 — operator ruling 2026-12-16), the SonarCloud dupscan (.rs-only; not applicable — your staged diff has no .rs bytes; the plan §10 names the stand-in run and records why no run is required).
+- NOT your gates: the coverage trio (never locally — CI's Code Coverage job is the oracle), cargo clippy, cargo deny, nextest, cargo mutants (never in stage 2 — operator ruling 2026-12-16), the SonarCloud dupscan (.rs-only; not applicable — your staged diff has no .rs bytes; plan §10 names the stand-in run and records why no run is required).
 
 LONG-COMMAND DISCIPLINE (binding, verbatim): a subagent is killed after ~600s without observable activity — any command expected over ~5 minutes runs backgrounded with short interleaved polls and useful work between polls; commit all landed work BEFORE any wait. When the gate lock is contended and no other useful work remains, never block: commit all landed work, report "gate deferred: lock held by <holder>", and end the stage. Every cargo invocation routes through scripts/memory-gate.sh (preflight mode for the fmt check). Before committing: grep MemAvailable /proc/meminfo must be >= 16000000 kB.
 
-RULES THAT BIND THE CODE: no text assertions (the pins assert structure: no finding / exactly one fix-now finding / the note's counted n); no per-finding tuning (any constants are corpus-calibrated, evidence-commented, logical px x scale); one behaviour, one test, lowest layer (pins live in self_test; do not add golden-level duplicates); the currently-pins pin is NAMED as debt per AGENTS.md §5; do not weaken the existing singleton-icon pin (:3137-3144) or the #2288 note pins (:3934-3982) — verify they stay GREEN; scratch (census script, crops, --out files) never lands — /var/tmp only; no SPDX header on layout_review.py (match the file as it is); background hygiene: stop only background commands YOU started, by the task id or PID your own tool call returned — never kill by a command pattern (the dispatcher's tbdisp-* landing chains run on this box).
+RULES THAT BIND THE CODE: no text assertions (the pins assert structure: exactly one fix-now finding / no finding / the note's counted n); no per-finding tuning (the four constants are corpus-calibrated, evidence-commented, logical px x scale); one behaviour, one test, lowest layer (pins live in self_test; do not add golden-level duplicates); the stem debt pin is NAMED ..._currently_pins_... per AGENTS.md §5; scratch (census script, crops, --out files, the prototype) never lands — /var/tmp only; no SPDX header on layout_review.py (match the file as it is); background hygiene: stop only background commands YOU started, by the task id or PID your own tool call returned — never kill by a command pattern (the dispatcher's tbdisp-* landing chains run on this box).
 
-COMMIT: exactly one commit. Accepted branch: docs(layout-review): record the Q1 single-component census and pin the accepted skip (#2310). Exception branch: fix(layout-review): admit text-shaped single-component lines at the Q1 gate (#2310). Body = the self-test before/after quotes, the corpus identity totals with the tree they were measured at, the census re-verification counts. Amend later review fixes into it (no duplicate-subject fixups).
+COMMIT: exactly one commit: fix(layout-review): admit text-shaped single-component lines at the Q1 gate (#2310). Body = the RED/GREEN self-test quotes, the corpus identity totals with the tree they were measured at, the census re-verification counts, and the bite map (which single revert re-reddens which pin). Amend later review fixes into it (no duplicate-subject fixups).
 
 No push, no PR — shipping is stage 3's last task. Never push to or merge main.
 
-BACKLOG (standing authorization): the moment you find out-of-scope work, search first (gh issue list --repo D4id4los/taskboard --search "<keywords>" --state all --limit 20) and comment on the existing issue or file a new backlog: issue with the FULL label set (queue backlog; category; priority; effort; scope — existing labels only). Report the numbers.
+BACKLOG (standing authorization): the moment you find out-of-scope work, search first (gh issue list --repo D4id4los/taskboard --search "<keywords>" --state all --limit 20) and comment on the existing issue or file a new backlog: issue with the FULL label set (queue backlog; category; priority; effort; scope — existing labels only). Known and already filed, do not re-file: #2322 (the NonText population), #2326 (the NonText invariant), #2347 (the task-1 stem), #2310 itself. Report the numbers.
 
-Report: per-gate results, the self-test quotes, the premise re-verification counts, the corpus identity proof per mode, the ruling branch executed, any deviation from the plan and why.
+Report: per-gate results, the RED and GREEN self-test quotes, the premise re-verification counts, the corpus identity proof per mode, the 12-note diff, any deviation from the plan and why.
 ```
 
 ## 18. Stage-3 prompt (paste-ready)
 
 ```text
-You are the stage-3 REVIEW agent for chunk #2310 ("layout_review.py Q1 single-component line gate", branch fix/layout-review-q1-single-component-lines-2026-12-23).
+You are the stage-3 REVIEW agent for chunk #2310 ("layout_review.py Q1 single-component line gate — the calibrated admission, decision 25 option 2", branch fix/layout-review-q1-single-component-lines-2026-12-23).
 
 BINDING RULES (read first, in this order):
 1. /var/tmp/tbdisp-verify/AGENT-RULES.md — the dispatcher's rules (law).
 2. .artifacts/templates/stage-digests/reviewer.md — your stage digest.
 3. docs/agent_dispatch.org and AGENTS.md.
-4. The stage-1 plan: .artifacts/plans/2026-12-23-layout-review-q1-single-component-lines-plan.md — §2 premises, §8 allowed diff, §9 proof protocol, §11 corpus proof, §12 golden ledger and §15 sequencing are your review checklist; the code-quality mandate below applies to you.
-5. Issue #2310 WITH its comments — the dispatcher's recorded §19 ruling decides which branch the diff must implement; reviewing the wrong branch is a BLOCKER finding.
+4. The stage-1 plan, REVISED for the ruling: .artifacts/plans/2026-12-23-layout-review-q1-single-component-lines-plan.md — §2 premises, §8 allowed diff, §9 proof protocol (the thirteen-pin table), §11 corpus proof, §12 golden ledger and §15 sequencing are your review checklist; the code-quality mandate below applies to you.
+5. Issue #2310 WITH its comments — the ruling is DECISION 25, OPTION 2 (comment 7997175979): the calibrated admission. A diff implementing anything else (documented acceptance, a raw floor flip, different bounds) is a BLOCKER finding.
 
 THE CWD TRAP (binding): every command starts with: cd /home/viktoria/nextcloud/viktoria/programming/taskboard-WT-fix-layout-review-q1-single-component-lines-2026-12-23 &&  — never read or measure code in /home/viktoria/src/taskboard. Check git rev-parse --abbrev-ref HEAD and git status --short before you touch anything.
 
-BEGIN BY REBASING ONTO THE LANDED BASE: git fetch origin --prune; if PR #2321 landed, git rebase origin/main, else stay on the stack tip; drop already-merged duplicates if any; resolve only real conflicts; push --force-with-lease if the rebase rewrote history. A rebase replay skips the pre-commit hook (docs/agent_dispatch.org §2 #1796): re-run scripts/memory-gate.sh --preflight cargo fmt --all -- --check and python3 -B scripts/layout_review.py --self-test at the rewritten tip before reviewing.
+BEGIN BY REBASING ONTO THE LANDED BASE: git fetch origin --prune; git rebase origin/main (expected a no-op or a one-commit replay); resolve only real conflicts; push --force-with-lease if the rebase rewrote history. A rebase replay skips the pre-commit hook (docs/agent_dispatch.org §2 #1796): re-run scripts/memory-gate.sh --preflight cargo fmt --all -- --check and python3 -B scripts/layout_review.py --self-test at the rewritten tip before reviewing.
 
 REVIEW the full branch diff versus the post-rebase base (git diff origin/main...HEAD) against the plan's acceptance criteria:
-1. Diff shape: EXACTLY scripts/layout_review.py plus the plan docs. Accepted branch: the census-evidence comment inside the Q1_MIN_LINE_COMPONENTS block + ONE currently-pins pin + fixture at the end of self_test — nothing else. Exception branch: constants + predicate + pins only. Any other path is a finding. git diff origin/main...HEAD -- crates/taskboard-ui-slint/tests/ must be empty (golden ledger, plan §12).
-2. The existing pins must not have been weakened: the singleton-icon pin (:3137-3144) and the #2288 sub-scale note pins (:3934-3982) are present and passing. The new currently-pins pin carries the debt-naming label; its assertion matches the recorded ruling's branch.
-3. Exception branch only: the predicate sits inside _q1_line_in_scope (both call sites updated); the constants are evidence-commented with the stage-2 census (calibrated-constants law: no per-finding magic numbers); the admission counts and the fill-overlap check are quoted in the commit body; any moved premise was a STOP, not a silent re-derivation.
-4. Re-run the §11 corpus battery yourself in BOTH modes with the identity proof (accepted: byte-identical findings, 19 notes; exception: 0 findings rows + exactly the 12 P14 note changes; two-run cmp identity). Quote totals with the tree measured at. A delta beyond the predicted set is a BLOCKER: diagnose, do not re-baseline expectations.
-5. The habit-history day-cell verdict is the chunk's bite boundary — verify the census still shows the 14 singles at 6.78:1 and (accepted branch) that the currently-pins pin is exactly what documents their unjudged state.
+1. Diff shape: EXACTLY scripts/layout_review.py plus the plan docs. Inside the script: the four constants, the predicate + the _q1_line_in_scope signature change (BOTH call sites updated), the :266-272 comment rewrite, the thirteen pins + fixtures — nothing else. Any other path is a finding. git diff origin/main...HEAD -- crates/taskboard-ui-slint/tests/ must be empty (golden ledger, plan §12).
+2. The existing pins must not have been weakened: the singleton icon/stem pin (:3183-3191), the #2288 sub-scale note pins (:3991-4030) and the #2327 peel pins (:3159-3181) are present and passing. The stem debt pin carries the ..._currently_pins_... debt-naming label. The three ruling-named skips (dot, chevron, drag handle) each have their named anti-pin, and each of the three bounds has a pin on both sides where the semantics differ (plan §9's table).
+3. The constants are evidence-commented with the stage-2 census (calibrated-constants law: no per-finding magic numbers); the min-side bound reuses CHIP_MIN_SIDE_LOGICAL strictly (< 24.0, never <=); the fill and aspect bands are INCLUSIVE both ends with exact-edge pins proving the spelling; the RED-first quotes and the bite map are in the commit body.
+4. Re-run the §11 corpus battery yourself in BOTH modes with the identity proof (findings rows delta exactly 0, Q1 stays 1, only the 12 P14 note changes with sum 39 -> 70, two-run cmp identity per mode; verify by normalising n=<d> inside the note strings and comparing). Quote totals with the tree measured at. A delta beyond the predicted set is a BLOCKER: diagnose, do not re-baseline expectations.
+5. The census of what is now judged: re-run the census instrument (plan Appendix A) and confirm 288 admitted / 0 sub-floor among admitted / the 20 habit-history calendar singles admitted at 6.78:1-8.63:1 (the chunk's bite boundary). Any moved premise was a STOP, not a silent re-derivation.
 
-CODE-QUALITY MANDATE (stage 3, every chunk): (a) code quality: the comment states constraints and census evidence, not narration; no dead code or speculative generality; the fixture reads in the house constructed-case style; (b) SRP: the pin/constant lives in the sampler's own seam — no discovery, grading, or reporting reach-through; (c) one level of abstraction per hunk. Findings are fixed on the branch by amending the single chunk commit (no duplicate-subject fixups; every commit lands on main verbatim).
+CODE-QUALITY MANDATE (stage 3, every chunk): (a) code quality: the comment states constraints and census evidence, not narration; no dead code or speculative generality; the fixtures read in the house constructed-case style; (b) SRP: the predicate lives in the sampler's own admission seam — no discovery, grading, or reporting reach-through; (c) one level of abstraction per hunk. Findings are fixed on the branch by amending the single chunk commit (no duplicate-subject fixups; every commit lands on main verbatim).
 
-GATES (Python-only chunk): the pre-commit hook (automatic), scripts/memory-gate.sh --preflight cargo fmt --all -- --check, python3 -m py_compile scripts/layout_review.py, python3 -B scripts/layout_review.py --self-test (exit 0, expected count), the §11 corpus battery both modes. NOT yours: the coverage trio, cargo mutants (never — mutations only in dedicated mutation work, operator ruling 2026-12-16), nextest, the dupscan (.rs-only; not applicable per plan §10).
+GATES (Python-only chunk): the pre-commit hook (automatic), scripts/memory-gate.sh --preflight cargo fmt --all -- --check, python3 -m py_compile scripts/layout_review.py, python3 -B scripts/layout_review.py --self-test (exit 0, 128 passes), the §11 corpus battery both modes. NOT yours: the coverage trio, cargo mutants (never — mutations only in dedicated mutation work, operator ruling 2026-12-16), nextest, the dupscan (.rs-only; not applicable per plan §10).
 
-SHIP (your scope ends at PR-open): push the branch (git push --force-with-lease origin fix/layout-review-q1-single-component-lines-2026-12-23), open the PR to main with gh: title matching the landed commit subject; body Closes #2310 (the ONLY close-keyword line — and only if the ruling adopted the recommended branch and the issue is fully answered; otherwise relate, don't close) plus related-not-closed: the NonText contrast backlog issue (commented, untouched), #2208/#2209/#2265/#2281/#2288 (the stacked predecessors). Do NOT watch CI — the dispatcher owns gh pr checks --watch, the mergeStateStatus CLEAN verification, teardown, and at-merge closures. main is branch-protected; never merge.
+SHIP (your scope ends at PR-open): push the branch (git push --force-with-lease origin fix/layout-review-q1-single-component-lines-2026-12-23), open the PR to main with gh: title matching the landed commit subject; body Closes #2310 (the ONLY close-keyword line) plus related-not-closed: #2322 (the NonText contrast backlog issue), #2347 (the task-1 stem debt — the currently-pins pin is its twin), #2326 (the NonText invariant proposal). Do NOT watch CI — the dispatcher owns gh pr checks --watch, the mergeStateStatus CLEAN verification, teardown, and at-merge closures. main is branch-protected; never merge.
 
 LONG-COMMAND DISCIPLINE (binding, verbatim): a subagent is killed after ~600s without observable activity — any command expected over ~5 minutes runs backgrounded with short interleaved polls and useful work between polls; commit all landed work BEFORE any wait. Gate-lock contention: never block — commit, report "gate deferred: lock held by <holder>", end the stage. Every cargo invocation routes through scripts/memory-gate.sh (preflight for the fmt check). Before committing: grep MemAvailable /proc/meminfo >= 16000000 kB.
 
@@ -803,91 +818,69 @@ Report: verdict, findings (functional + mandate), what you fixed, PR URL, and th
 
 ## 19. Needs a ruling
 
-**Q1 — Which branch does the chunk implement for the Q1
-single-component gate?** The issue's own direction names both;
-today's measured corpus decides between them, and the choice between
-"accept a documented limit" vs "add calibrated admission machinery"
-is a tool-policy call that is not stage 1's to make.
+**None — decision 25 is recorded and settles this chunk.** The
+original §19 asked which branch the chunk implements; the operator
+answered (option 2, calibrated admission; §6 records it), and this
+revision implements exactly that answer. The re-measurement raised no
+genuinely new question the ruling does not settle:
 
-1. **Documented acceptance (RECOMMENDED).** Extend the gate's
-   calibration comment with the census verdict, add one
-   `..._currently_pins_...` pin for the bridged-day-cell shape, file
-   the NonText debt where it belongs (done: the backlog issue of
-   §16). Reasoning: zero sub-floor text exists in the population
-   (the issue's samples were pre-#2208 mask blends, disproven at the
-   tip — §4.1); every correct admission predicate reports zero
-   findings today (P12), so the machinery's only payoff is
-   hypothetical; the measured text/NonText fill distributions overlap
-   (0.875 vs 0.852, 0.833 vs 0.832 — P11), which fails the calibrated
-   -constants law's stability expectation and plants future false
-   fix-now rows on chip-scale circles; effort:low is honoured by a
-   comment + pin chunk. Cost: none beyond the comment and pin; the
-   coverage gap stays documented as debt, re-examinable by flipping
-   the shared fixture's pin if a future corpus re-runs this
-   calibration with a stable separation.
-2. **Topology-aware admission (option (a), refined predicate).**
-   Admit ncomp==1 lines with fill [0.55, 0.90], aspect [0.6, 3.0],
-   min-side < 24 logical (reusing `CHIP_MIN_SIDE_LOGICAL`), constants
-   evidence-commented; findings delta 0, +288 lines judged, 12
-   sub-scale note changes (P14), pins RED→GREEN. Choose this if the
-   operator wants the day-cell digits UNDER judgment today (a future
-   token regression on the calendar becomes visible to the analyzer)
-   and accepts the measured overlap margins (upper fill edge 0.025
-   above the dense "1", solid dots 0.038 above that) as stable enough.
-3. **Raw floor flip (option (b)) — measured and rejected.** Lowering
-   `Q1_MIN_LINE_COMPONENTS` to 1 with no guard adds 53 false fix-now
-   rows over 43 goldens (P13), on exactly the icon/dot/pill shapes the
-   gate was calibrated against; with any effective guard it collapses
-   into option 2. Listed for completeness; not viable.
+- The three decision-25 numbers reproduce exactly at the current tree
+  (288 admitted / zero new findings / twelve note changes — P12/P14),
+  so no recalibration question exists.
+- The two real-text stems at 2.90:1 are OUTSIDE the ruled band
+  (aspect 0.364 < 0.6). That is the ruling working as written, not a
+  new question: the pair is filed as **#2347**, pinned as recorded
+  debt by §9's stem test, and any band widening is a future
+  recalibration for the operator, not a stage decision.
+- The inclusive/exclusive spellings at the bounds are pinned by
+  construction (§7 D3); the one measured-at-the-edge ambiguity
+  (min-side exactly 24.0) is resolved by the ruling's own words
+  ("under 24") plus the #2281 complement law.
 
-**Does a user see anything?** No — the chunk edits an advisory
-offline analysis script (comment + self-test pin, or the analyzer's
-admission predicate); no binary, golden, sidecar, app, or CI-policy
-byte moves, and the app's rendered UI is untouched in every branch.
+**Does a user of the app see anything?** No — the chunk edits an
+advisory offline analysis script (an admission predicate and self
+-test pins); no binary, golden, sidecar, app, or CI-policy byte moves,
+and the app's rendered UI is untouched. (The measured findings output
+is byte-identical in both modes — the analyzer's advisories do not
+change either.)
 
 ## 20. Mutation hand-off note (a note only — no stage-2/3 duty)
 
 For a future dedicated mutation-testing chunk (never stage 2/3;
-operator ruling 2026-12-16): the natural targets if the exception
-branch ever lands are the predicate's three conditions and constants
-in `_q1_line_in_scope` (each boundary a candidate; the
-bridged-cell pin kills weakening mutants, the plus-cross anti-pin and
-the corpus identity battery kill widening mutants). On the accepted
-branch the target is `Q1_MIN_LINE_COMPONENTS` itself and the skip
-return at `:1495-1496` — the singleton pin (`:3137-3144`) and the new
-debt pin are the killers. Scoped spelling per
+operator ruling 2026-12-16): the natural targets are the predicate's
+three comparisons and four constants in `_q1_single_admitted` — each
+bound edge a candidate, and §9's pin table IS the kill map (in-side
+pins 1–5 kill weakening mutants, anti-pins 6–12 kill widening
+mutants, pin 13 kills scope-count mutants; the corpus identity battery
+backs them at corpus level). Scoped spelling per
 docs/testing_strategy.org §13 (#1739): pair `--file
 scripts/layout_review.py` with an unanchored `--re
-'single|Q1_MIN_LINE_COMPONENTS|q1_bridged'`, via
-`scripts/mutants-gate.sh`.
+'single|Q1_SINGLE|q1_bridged'`, via `scripts/mutants-gate.sh`.
 
-## Appendix A — the census instrument (as run; planner scratch under /var/tmp)
+## Appendix A — the census instrument (as run by the REVISION; planner scratch under /var/tmp)
 
-The instrument ran at `/var/tmp/tbdisp-2310/census2310.py` (quoted
-below in full), aggregation at
-`/var/tmp/tbdisp-2310/aggregate2310.py`, crops via the quoted PIL
-commands. It is scratch: it never lands in the tree; stage 2 quotes or
-re-creates it under `/var/tmp`.
+The revision ran the instrument at
+`/var/tmp/tbdisp-2310-rev/census2310-rev.py` (quoted below in full),
+with the current tree's script copied to
+`/var/tmp/tbdisp-2310-rev/layout_review-current.py`. Differences from
+the original plan's Appendix-A listing: `SCRIPT` points at the current
+tree's script, the recorded dict adds exact `aspect` and
+`min_side_logical` fields, and the tail-uniqueness peel call passes
+the 2-D mask patch (the #2327 signature). It is scratch: it never
+lands in the tree; stage 2 quotes or re-creates it under `/var/tmp`.
 
 ```python
-"""Census instrument for issue #2310 (planner stage 1, measured at the
-layout_review tip 38966b2a3).
+"""Census instrument for issue #2310, revision pass (stage 1, 2026-12-24).
 
-Reproduces analyze_golden's pipeline up to the detect_q1 seam exactly
-(content_mask -> connected_components -> panel_glyphs -> detect_t1 ->
-lines, layout_review-tip.py:2050-2060) and then:
+Same instrument as the original plan's Appendix A (written at the
+five-chunk stack tip 38966b2a3), pointed at the CURRENT tree's script
+— origin/main 8577da19a, which adds #2327's container-fill peel guard.
+Verbatim from Appendix A except: the SCRIPT path, and the recorded
+dict also stores aspect and min-side-logical so the ruled admission
+guard (fill 0.55-0.90, aspect 0.6-3.0, smallest side < 24 logical) can
+be evaluated offline.
 
-1. counts every grouped line by component count (the population census);
-2. for every ncomp == 1 line inside Q1's raster gates (h >= 8 px, w >= 3
-   px) and domain (scale >= 1.0), forces the sampler by temporarily
-   setting Q1_MIN_LINE_COMPONENTS = 1 and records the measured ink/bg
-   pair via a contrast_ratio recorder (the exact float, not the metric
-   string's rounded form);
-3. records the shape/topology stats a predicate would need: bbox fill,
-   unique colours in the padded box, sibling singles (a row of same-size
-   cells), the em branch, and the member box.
-
-Run:  python3 -I -B census2310.py <goldens-dir> <out.json>
+Run:  python3 -I -B census2310-rev.py <goldens-dir> <out.json>
 Scratch only — never lands in the tree (issue #2310 stage-1 instrument).
 """
 
@@ -898,7 +891,7 @@ from pathlib import Path
 
 import numpy as np
 
-SCRIPT = "/var/tmp/tbdisp-2310/layout_review-tip.py"
+SCRIPT = "/var/tmp/tbdisp-2310-rev/layout_review-current.py"
 
 spec = importlib.util.spec_from_file_location("lrtip", SCRIPT)
 mod = importlib.util.module_from_spec(spec)
@@ -908,7 +901,8 @@ goldens = Path(sys.argv[1])
 out_path = Path(sys.argv[2])
 
 # Recorder around contrast_ratio: _eval_q1_line calls it exactly once
-# (layout_review-tip.py:1533) with the REPORTED ink/bg (post un-blend).
+# (layout_review.py:1577 at 8577da19a) with the REPORTED ink/bg (post
+# un-blend).
 recorded = []
 
 
@@ -951,13 +945,12 @@ for entry in manifest:
         if ncomp == 1:
             single_lines.append(idx)
 
-    # Sibling predicate data: rows of same-size singles.
     single_boxes = [lines[i] for i in single_lines]
 
     for idx in single_lines:
         x0, y0, x1, y1, ncomp, members = lines[idx]
-        w = x1 - x0 + 1  # x extent (width)
-        h = y1 - y0 + 1  # y extent (height)
+        w = x1 - x0 + 1
+        h = y1 - y0 + 1
         if h < mod.Q1_MIN_LINE_HEIGHT_PX or w < mod.Q1_MIN_LINE_WIDTH_PX:
             below_raster += 1
             continue
@@ -993,8 +986,6 @@ for entry in manifest:
         large = em >= mod.LARGE_TEXT_EM_LOGICAL
         floor = mod.LARGE_MIN_RATIO if large else mod.BODY_MIN_RATIO
         sub_floor = bool(rec and rec["ratio"] < floor)
-        # tail uniqueness: the sampler's extreme-tail computation, verbatim
-        # seam (_eval_q1_line :1502-1511)
         tail_uniq = None
         box = rgb[py0 : py1 + 1, px0 : px1 + 1].reshape(-1, 3)
         boxmask = q1_mask[py0 : py1 + 1, px0 : px1 + 1].reshape(-1)
@@ -1006,7 +997,10 @@ for entry in manifest:
             if int(dev.max()) <= mod.Q1_LOCAL_NOISE_FLOOR:
                 tail_uniq = 0
             else:
-                content2, lbg2, dev2 = mod._peel_container_fill(content, lbg, dev)
+                content2, lbg2, dev2 = mod._peel_container_fill(
+                    content, lbg, dev,
+                    q1_mask[py0 : py1 + 1, px0 : px1 + 1], scale,
+                )
                 extreme = content2[
                     dev2 >= np.percentile(dev2, mod.Q1_INK_EXTREME_PERCENTILE)
                 ]
@@ -1015,6 +1009,8 @@ for entry in manifest:
             {
                 "box": [int(x0), int(y0), int(w), int(h)],
                 "box_logical": [round(w / scale, 1), round(h / scale, 1)],
+                "aspect": round(w / h, 3),
+                "min_side_logical": round(min(w, h) / scale, 2),
                 "em": round(em, 2),
                 "em_branch": branch,
                 "large": large,
@@ -1049,45 +1045,49 @@ print(f"wrote {out_path}")
 print("totals:", json.dumps(report["totals"]))
 ```
 
-Crop commands (classification evidence; regenerate any row):
+The ruled-guard measurement (scratch, two pieces):
+
+1. **The prototype script** — the current tree's script with the §8
+   reference patch applied (constants, `_q1_single_admitted`,
+   `_q1_line_in_scope(line, mask, scale)`, both call sites), run over
+   the corpus in both modes and diffed against the P2 baselines
+   (result: §11). An instrumented copy counted admissions inside
+   `_q1_single_admitted` (scale ≥ 1.0 callers only): **288**, plus
+   the exact near-bound rows of P11.
+2. **Crop commands** (classification evidence; regenerate any row):
 
 ```python
 from pathlib import Path
 from PIL import Image
 GOLD = Path("crates/taskboard-ui-slint/tests/goldens")
-golden, box, pad = "habit-history-1.0-1000", [495, 352, 9, 8], 16  # example row
+golden, box, pad = "export-dialog-1.0-1000", [54, 353, 4, 11], 24  # example row
 x, y, w, h = box
 im = Image.open(GOLD / f"{golden}.png").convert("RGB")
 crop = im.crop((max(0, x - pad), max(0, y - pad), x + w + pad, y + h + pad))
 crop = crop.resize((crop.width * 10, crop.height * 10), Image.NEAREST)
-crop.save(f"/var/tmp/tbdisp-2310/crops/{golden}-{x}-{y}.png")
+crop.save(f"/var/tmp/tbdisp-2310-rev/crops/{golden}-{x}-{y}.png")
 ```
 
-Crops inspected this pass (one per family + the text families):
-hh-digit-495-352 ("15" ring-bridged), hh-digit-260-392 ("11"
-ring-bridged), hh-8x8-966-86 (plus cross), hh-8x8-580-267 (chevron),
-notif-tall-564-24 (scrollbar pill), board-tall-529-24 (scrollbar
-pill), settings-blue-120-752 (solid dot), labels-red-472-309 (solid
-dot), iconprobe-24-336 (spinner), iconprobe-268-242 (chevron
-half), iconprobe-27-290 (chevron half), todaylight-920-813 (clock
-icon), tv15-dot-955-401 (plus cross), labels-970-267 (plus cross),
-today15-949-129 (plus cross), tvlight-20-82 (chevron half, light),
-setlight-28-90 (chevron half, light), tvlight-970-267 (plus cross,
-light), labelsovl-602-404 (plus cross), multi-0-task-view-focus-cell
-(stopwatch icon), multi-3-review-ledger ("-06" bridged text),
-adm-top-today-16-864 (chip-scale grey circle), adm-top-widget-75-292
-(chip-scale grey circle), adm-top-labels-441-348 ("N" glyph),
-adm-mid-action-80-87 ("0" glyph).
+Crops inspected by the REVISION pass (adding to the original pass's
+25): export-dialog-54-353 and habit-history-54-343 (the "task-1" chip
+label — the "1" stem dim at 2.90:1, "ask-" compliant at 14.74:1),
+widget-catalogue-75-292 (the 24.0-logical chip-scale circle), habit
+-history-262-352 (the dense "1"), search-palette-257-875 (the widest
+admitted fragment, aspect 2.333).
 
 ## Completion bookkeeping
 
-- At merge, the dispatcher closes #2310 (only if the recorded ruling
-  adopted the recommended branch and the PR body's single
-  `Closes #2310` line is present) and repoints the branch-copy plan
-  permalink on the NonText backlog issue at main.
-- Stays open, untouched: the NonText contrast backlog issue (§16,
-  owns the 53-row population), #2281 (chip-as-line T1 rows — disjoint
-  seam), #2206 (unscrimmed card-fill blindness, needs-design),
-  #1894 (text-size floor audit — the sub-scale legibility sibling).
-- The census scratch (`/var/tmp/tbdisp-2310/`) is planner-stage
+- At merge, the dispatcher closes #2310 (the PR body's single
+  `Closes #2310` line is present; decision 25 records that under
+  option 2 the issue closes with the chunk) and repoints the
+  branch-copy plan permalinks (this plan on #2347 and the #2322
+  comment) at main.
+- Stays open, untouched: **#2347** (the dim "task-1" chip digit — the
+  stem debt this chunk pins but does not fix), **#2322** (the NonText
+  affordance population, now 22 NonText rows + pointers), **#2326**
+  (the NonText contrast invariant proposal), #2281 (chip-as-line T1
+  rows — disjoint seam), #2206 (unscrimmed card-fill blindness,
+  needs-design), #1894 (text-size floor audit — the sub-scale
+  legibility sibling).
+- The census scratch (`/var/tmp/tbdisp-2310-rev/`) is planner-stage
   scratch; stage 2 recreates or quotes it from Appendix A.
