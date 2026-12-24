@@ -149,10 +149,14 @@ jobs:
           shellcheck --version | grep -Fx 'version: 0.11.0'
 
       - name: Shellcheck (scripts + git hooks)
-        # The authoritative shellcheck run (#1676): the dev-side
-        # pre-commit run is best-effort (skipped when the linter is not
-        # installed), so a red script must not sit unnoticed. `-x`
-        # follows source statements; scripts/*.sh covers every
+        # The authoritative shellcheck run (#1676). The dev-side
+        # pre-commit hook runs the SAME pinned wheel through uvx
+        # (#2243, decision 22): on a uvx box it is a hard gate — a
+        # finding aborts the commit as this step fails the job — and it
+        # skips with a notice only when uvx is absent or the one-time
+        # wheel fetch fails (no network). This run stays the oracle, so
+        # a red script must not sit unnoticed on a machine that skipped.
+        # `-x` follows source statements; scripts/*.sh covers every
         # gate/harness script, .githooks/pre-commit the hook itself.
         # tests/scripts/*.sh lints the #1675 fixture scripts — they RUN in
         # this job, so they lint in the same step (#2145). Provisioning
