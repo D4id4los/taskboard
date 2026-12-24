@@ -700,12 +700,15 @@ def lint_repo(repo_root: Path) -> tuple[int, int, list[Violation]]:
 def _self_test() -> int:
     base_tmp = "/var/tmp" if os.path.isdir("/var/tmp") and os.access("/var/tmp", os.W_OK) else None
     failures: list[str] = []
+    suites = 0  # every fixture suite enters through run_case; ALL PASS counts these invocations (#2340)
 
     def run_case(
         name: str,
         files: dict[str, str],
         expected_codes: list[tuple[str, str]],
     ) -> None:
+        nonlocal suites
+        suites += 1
         with tempfile.TemporaryDirectory(prefix="check-workflows-test-", dir=base_tmp) as tmp:
             root = Path(tmp)
             (root / ".github" / "workflows").mkdir(parents=True, exist_ok=True)
@@ -1252,7 +1255,7 @@ jobs:
         for failure in failures:
             print(f"check-workflows self-test FAIL: {failure}", file=sys.stderr)
         return 1
-    print("check-workflows self-test: ALL PASS (16 fixture suites)")
+    print(f"check-workflows self-test: ALL PASS ({suites} fixture suites)")
     return 0
 
 
