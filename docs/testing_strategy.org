@@ -700,6 +700,17 @@ From =AGENTS.md= §5, restated because they matter:
   lowest layer, deterministic by construction, no pins of "today's
   behavior".
 
+How a targeted run is spelled (hard rule, #2369 — measured on nextest
+0.9.148): a positional filter is ONE bare substring, matched against
+whole test names. =cargo nextest run -p crate --test bin 'a or b'=
+selects no test (=no tests to run=, exit 4), and the unquoted =a or b=
+is three patterns whose bare =or= matches nearly every test. An
+or-expression rides the filterset expression:
+=cargo nextest run -p crate --test bin -E 'test(a) or test(b)'=. A
+plan's stage prompt quotes the command a stage is to run, so it spells
+that command in this real syntax — a prompt that spells an or-filter
+positionally sends the stage after a green that cannot exist.
+
 * 10. Memory Safety: Miri
 
 Unsafe code lives mostly in the third-party dependencies of the stack, so
