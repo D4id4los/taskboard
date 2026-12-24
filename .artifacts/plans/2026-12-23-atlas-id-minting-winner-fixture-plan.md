@@ -144,7 +144,7 @@ The probe file MUST live in `probes/`: `probe_layout_split_holds`
 `.slint` under `tests/`. It does not disturb the derived-probe census
 (`probe_registry` reads `*_window_max_probe` stems only,
 `severing_census.rs:161-177`) and defines no `fn capture_*`, so the
-settle-hook bijection (`tests/atlas/harness_selftest.rs:672`) is
+settle-hook bijection (`tests/atlas/harness_selftest.rs:835`) is
 untouched.
 
 **The test — one harness self-test in
