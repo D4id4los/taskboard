@@ -1020,11 +1020,170 @@ jobs:
         ],
     )
 
+    # 11. missing-jobs, invalid-jobs, job-not-mapping: jobs-structure shapes (#2323).
+    run_case(
+        "11-jobs-structure",
+        {
+            ".github/workflows/no-jobs.yml": """\
+name: NoJobs
+on: push
+""",
+            ".github/workflows/empty-jobs.yml": """\
+name: EmptyJobs
+on: push
+jobs: []
+""",
+            ".github/workflows/job-not-mapping.yml": """\
+name: JobNotMapping
+on: push
+jobs:
+  j: just a string
+""",
+        },
+        [
+            (".github/workflows/no-jobs.yml", "missing-jobs"),
+            (".github/workflows/empty-jobs.yml", "invalid-jobs"),
+            (".github/workflows/job-not-mapping.yml", "job-not-mapping"),
+        ],
+    )
+
+    # 12. invalid-job-uses, job-uses-and-steps, missing-runs-on, missing-steps (#2323).
+    run_case(
+        "12-job-uses-vs-steps",
+        {
+            ".github/workflows/empty-uses.yml": """\
+on: push
+jobs:
+  j:
+    uses: ""
+""",
+            ".github/workflows/uses-with-runs-on.yml": """\
+on: push
+jobs:
+  j:
+    uses: org/repo/.github/workflows/reusable.yml@v1
+    runs-on: ubuntu-latest
+""",
+            ".github/workflows/idle-job.yml": """\
+on: push
+jobs:
+  j: {}
+""",
+        },
+        [
+            (".github/workflows/empty-uses.yml", "invalid-job-uses"),
+            (".github/workflows/uses-with-runs-on.yml", "job-uses-and-steps"),
+            (".github/workflows/idle-job.yml", "missing-runs-on"),
+            (".github/workflows/idle-job.yml", "missing-steps"),
+        ],
+    )
+
+    # 13. invalid-steps, step-not-mapping, unknown-composite-step-key (composite branch) (#2323).
+    run_case(
+        "13-steps-shape",
+        {
+            ".github/workflows/empty-steps.yml": """\
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps: []
+""",
+            ".github/workflows/step-not-mapping.yml": """\
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - echo hi
+""",
+            ".github/actions/unknown-composite-key/action.yml": """\
+name: UnknownCompositeKey
+description: Composite step carries an unknown key
+runs:
+  using: composite
+  steps:
+    - run: echo hi
+      shell: bash
+      bogus: 1
+""",
+        },
+        [
+            (".github/workflows/empty-steps.yml", "invalid-steps"),
+            (".github/workflows/step-not-mapping.yml", "step-not-mapping"),
+            (".github/actions/unknown-composite-key/action.yml", "unknown-composite-step-key"),
+        ],
+    )
+
+    # 14. duplicate-on, invalid-schedule, root-not-mapping: trigger/root shapes (#2323).
+    run_case(
+        "14-trigger-and-root-shapes",
+        {
+            ".github/workflows/duplicate-on.yml": """\
+name: DuplicateOn
+on: push
+"on": workflow_dispatch
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+""",
+            ".github/workflows/bad-schedule.yml": """\
+name: BadSchedule
+on:
+  schedule:
+    - remains: "*/5 * * * *"
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+""",
+            ".github/workflows/root-list.yml": """\
+- just
+- a list
+""",
+        },
+        [
+            (".github/workflows/duplicate-on.yml", "duplicate-on"),
+            (".github/workflows/bad-schedule.yml", "invalid-schedule"),
+            (".github/workflows/root-list.yml", "root-not-mapping"),
+        ],
+    )
+
+    # 15. invalid-action-runs, unknown-action-top-level-key, repo-wide no-workflows (#2323).
+    run_case(
+        "15-action-structure-and-no-workflows",
+        {
+            ".github/actions/missing-runs/action.yml": """\
+name: MissingRuns
+description: Action manifest without a runs key
+""",
+            ".github/actions/unknown-top-key/action.yml": """\
+name: UnknownTopKey
+description: Valid composite with an unknown top-level key
+runs:
+  using: composite
+  steps:
+    - name: Greet
+      shell: bash
+      run: echo hi
+bogus: true
+""",
+        },
+        [
+            (".github/actions/missing-runs/action.yml", "invalid-action-runs"),
+            (".github/actions/unknown-top-key/action.yml", "unknown-action-top-level-key"),
+            (".github/workflows", "no-workflows"),
+        ],
+    )
+
     if failures:
         for failure in failures:
             print(f"check-workflows self-test FAIL: {failure}", file=sys.stderr)
         return 1
-    print("check-workflows self-test: ALL PASS (10 fixture suites)")
+    print("check-workflows self-test: ALL PASS (15 fixture suites)")
     return 0
 
 
