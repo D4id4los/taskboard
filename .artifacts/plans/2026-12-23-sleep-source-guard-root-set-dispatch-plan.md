@@ -210,11 +210,14 @@ read or measured (dispatcher law).
     the ruling, and the ruling's own scope is "tests that wait on
     real processes" in the rewrite's six chunks — this site was never
     in them.
-  Row shape follows the existing single-line-tuple discipline (the
-  Sonar gate sees tuples, not duplicated prose blocks) and the reason
-  block gains exactly two lines, one per row, in row order. Nothing
-  else in `ROWS` moves (P5/P7: no other counted site exists in the
-  widened roots).
+  Row shape follows the existing tuple discipline in `cargo fmt`'s
+  canonical form: each tuple is a single line where rustfmt allows it,
+  and the `ui_purity_inventory` tuple wraps over five lines because
+  its single-line element exceeds the array's line width — the landed
+  spelling is exactly rustfmt's output (the Sonar gate sees tuples,
+  not duplicated prose blocks). The reason block gains exactly two
+  lines, one per row, in row order. Nothing else in `ROWS` moves
+  (P5/P7: no other counted site exists in the widened roots).
 - **D-3 — no new test functions.** The widened set is asserted by the
   existing `the_sleep_source_inventory_is_total_and_stale_free`
   (byte-identical body — its legs already treat any (file, family)
@@ -254,7 +257,11 @@ crates/taskboard-state/tests/sleep_source_guard.rs   (~25–40 lines changed/add
   … one (`sync-files/tests`) registered ahead of its first file";
   the absent-root leniency named in one sentence (D-1).
 - `ROWS` reason block (`:63-79`): two appended reason lines (D-2).
-- `ROWS` table (`:80-100`): two appended single-line tuples (D-2).
+- `ROWS` table (`:80-100`): two appended tuples (D-2) in rustfmt's
+  canonical form — `golden_manifest` a single line,
+  `ui_purity_inventory` wrapped over five lines (its single-line
+  element exceeds the array's line width; that spelling fails the
+  format check).
 - `scan_targets()` doc + body (`:107-133`): three (or four — D-1
   orders the list) appended root strings; the doc names the walk's
   `.rs`-only rule unchanged.
