@@ -64,6 +64,29 @@ sys.exit(f"nextcloud not ready within {deadline:.0f}s")
 PY
 }
 
+report_nc_version() {
+    # One status.php re-read (the server just passed readiness); both
+    # version fields identify the resolved point release, so red runs
+    # compare with green ones by server version. Fails loud: seconds
+    # after readiness, a versionless read is the wrong-tier case the
+    # script refuses, never a diagnostic to skip.
+    python3 - "$BASE_URL" <<'PY'
+import json, sys, urllib.request
+
+base = sys.argv[1]
+try:
+    with urllib.request.urlopen(base + "/status.php", timeout=5) as r:
+        data = json.load(r)
+except Exception as exc:
+    sys.exit(f"could not re-read status.php for the version report: {exc}")
+versionstring = data.get("versionstring")
+version = data.get("version")
+if not versionstring or not version:
+    sys.exit(f"status.php carried no version fields: {data!r}")
+print(f"it-setup: resolved Nextcloud {versionstring} (version {version})")
+PY
+}
+
 app_password_command() {
     # Flag names drift across Nextcloud releases; ask the image, never guess.
     if occ list 2>/dev/null | grep -w 'user:add-app-password' >/dev/null; then
@@ -116,6 +139,16 @@ install_deck_pinned() {
         || die "Deck version mismatch: wanted ${expected}, instance reports '${got}'"
 }
 
+report_deck_version() {
+    # The app-store leg installs whatever Deck the store serves today;
+    # state that resolution in the log (the pinned leg's read is the
+    # same app:list awk). Fails loud on an empty read.
+    local deck
+    deck="$(occ app:list | awk '/ - deck:/{print $3; exit}')"
+    [[ -n "$deck" ]] || die "could not read the installed Deck version from app:list"
+    echo "it-setup: resolved Deck $deck"
+}
+
 create_it_user() {
     # NB: `occ user:info` exits 0 even for a missing account; match the
     # uid in its output instead.
@@ -165,7 +198,9 @@ cmd_up() {
     docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d --wait >&2 \
         || { docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d >&2; poll_ready >&2; }
     poll_ready >&2
+    report_nc_version >&2
     install_deck >&2
+    report_deck_version >&2
     create_it_user >&2
     token="$(mint_app_password)"
     emit_exports "$token" "$ci"

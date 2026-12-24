@@ -214,6 +214,15 @@ jobs:
         # tests/scripts/*-test.sh must run here (#1675).
         run: bash tests/scripts/apt-retry-install-test.sh
 
+      - name: Nextcloud-IT-Setup Fixture Test
+        # Pins scripts/nextcloud_it_setup.sh (#2361): the up path echoes
+        # the resolved Nextcloud (versionstring + version) and Deck
+        # versions on stderr (`it-setup: resolved ...` lines) while stdout
+        # stays exactly the three-line eval'd export block. Stub docker +
+        # loopback status.php stand-in; no real docker runs. Every
+        # tests/scripts/*-test.sh must run here (#1675).
+        run: bash tests/scripts/nextcloud-it-setup-test.sh
+
       - name: Worktree Doctor Fixture Test
         # The #1185 grace window's decision rows (fresh → KEEP, aged →
         # REMOVE, unique-commit branch → KEEP) and #1654 per-branch target-dir
