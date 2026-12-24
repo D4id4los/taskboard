@@ -183,8 +183,9 @@ jobs:
         # Guards every .github/workflows/*.yml and .github/actions/*/action.yml
         # against the #1682 dangling-step class, unknown top-level/job keys,
         # malformed `on:` triggers, dangling local `uses: ./…` paths (#1735),
-        # and a ` #` truncating a step/job/workflow-name/run-name value or
-        # an action name/description (#2280, #2324).
+        # and a ` #` truncating a step/job/workflow-name/run-name value,
+        # an action name/description, or an action input/output
+        # description (#2280, #2324, #2342).
         # Uses only PyYAML (ubuntu-latest ships it; falls back to
         # python3-yaml via the probe-install step above when absent).
         run: |
