@@ -497,6 +497,257 @@ fn us2_s5_picked_date_paints_in_the_field_buffer() {
     });
 }
 
+// -- US-2/S10-S14: the staged track calendar's control walk (#2277) --
+// (decision 21: Tab walks into the staged track-entry calendar, as the
+// due and scheduled date editors do; the walk legs' focused-label
+// oracle is the established structural focus address.)
+
+/// `us2_s10` (#2277): with the entries overlay, the entry form and the
+/// staged calendar grid all armed, one raw Tab lands the painted grid
+/// instead of tearing the stack down — the staged child, the form and
+/// the overlay all survive, the mask publishes the overlay's
+/// degenerate extent with the cursor on the grid stop, and nothing
+/// dispatches.
+#[test]
+fn us2_s10_tab_walks_into_the_staged_track_calendar() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        stage_track_form_grid(&mut *harness);
+
+        step_tab(harness);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("Calendar grid"),
+            "the walk lands the painted calendar grid"
+        );
+        {
+            let window = harness.handle.window();
+            assert!(window.get_track_form_open(), "the form survives the walk");
+            assert!(
+                window.get_track_form_grid_open(),
+                "the staged child survives the walk"
+            );
+            assert!(
+                window.get_task_model().track_entries_open,
+                "the overlay survives the walk"
+            );
+        }
+        assert_eq!(
+            mask_facts(harness),
+            (true, 1, 0),
+            "the overlay's degenerate mask publishes the grid stop"
+        );
+        assert!(
+            harness.engine.drain().is_empty(),
+            "the walk dispatches nothing"
+        );
+    });
+}
+
+/// `us2_s11` (#2277, the §2.5 measurement): a typed date in the form's
+/// buffer survives the walk — the grid takes focus with the typed text
+/// still in the field and the boundary drains empty, so the walk can
+/// neither commit nor discard the draft (the kept arm never settles;
+/// the RED run's drain observation is recorded in the commit body).
+#[test]
+fn us2_s11_the_walk_keeps_the_typed_date_in_the_form_buffer() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        press_preset(harness, Preset::Standard, ActionId::NavFocusDown);
+        press_preset(harness, Preset::Standard, ActionId::TaskEdit);
+        harness.driver.click_by_label("Time entries");
+        harness.driver.advance_time(0);
+        harness.handle.window().invoke_track_form_add_requested();
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(harness.handle.window().get_track_form_open());
+
+        // The pointer press is the field's focus seam (a text input
+        // has no AT default action — `click_field_centre`'s own doc).
+        click_field_centre(harness, "Date");
+        harness.type_text("2030-03-01");
+        harness.driver.advance_time(0);
+        let buffer_before = harness
+            .handle
+            .window()
+            .get_track_form_date_text()
+            .to_string();
+        assert!(
+            !buffer_before.is_empty(),
+            "typed precondition: the date text landed in the field"
+        );
+        harness.driver.click_by_label("Calendar");
+        harness.driver.advance_time(0);
+        harness.driver.advance_time(0);
+        assert!(
+            harness.handle.window().get_track_form_grid_open(),
+            "typed precondition: the calendar staged over the typed form"
+        );
+
+        step_tab(harness);
+        // The §2.5 measurement rides the landing clause: the boundary
+        // is captured FIRST, so the RED run's failure quotes the
+        // observation (empty ⇒ the fold discards the draft, it never
+        // commits; a dispatched log/adjust would falsify the premise).
+        let boundary = harness.engine.drain();
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("Calendar grid"),
+            "the walk lands the grid with the form's buffer held (the \
+             walk path's boundary drained {} command(s) — the §2.5 \
+             discard observation)",
+            boundary.len()
+        );
+        assert_eq!(
+            harness.handle.window().get_track_form_date_text().as_str(),
+            buffer_before.as_str(),
+            "the typed date survives the walk in the form's buffer"
+        );
+        {
+            let window = harness.handle.window();
+            assert!(
+                window.get_task_model().track_entries_open,
+                "the overlay survives the walk"
+            );
+            assert!(window.get_track_form_open(), "the form survives");
+        }
+        assert!(
+            boundary.is_empty(),
+            "nothing committed and nothing discarded on the walk"
+        );
+    });
+}
+
+/// `us2_s12` (#2277): with the walk landed on the grid, Shift+Tab
+/// re-lands the same degenerate stop — extent 1's backwards verdict is
+/// also stop 0, so the clamp holds both directions and the walk cannot
+/// leak out of the overlay (the posture survives, nothing dispatches).
+#[test]
+fn us2_s12_shift_tab_stays_in_the_staged_walk() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        stage_track_form_grid(&mut *harness);
+        step_tab(harness);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("Calendar grid"),
+            "typed precondition: the walk landed the grid"
+        );
+
+        step_shift_tab(harness);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("Calendar grid"),
+            "the backwards step re-lands the same stop"
+        );
+        {
+            let window = harness.handle.window();
+            assert!(
+                window.get_track_form_grid_open() && window.get_track_form_open(),
+                "the grid and the form both hold through the clamp"
+            );
+            assert!(
+                window.get_task_model().track_entries_open,
+                "the overlay holds through the clamp"
+            );
+        }
+        assert!(
+            harness.engine.drain().is_empty(),
+            "the held walk dispatches nothing"
+        );
+    });
+}
+
+/// `us2_s13` (#2277): from the landed grid, Escape steps the D-TS2
+/// ladder one rung per stroke — the first ends exactly the top child
+/// (the grid alone; the form and the overlay stay), the second ends
+/// the form (the list stays). The window never strands focusless: the
+/// post-rung focused-label read is recorded here, not pinned to a
+/// specific stop.
+#[test]
+fn us2_s13_escape_from_the_landed_grid_steps_one_rung() {
+    let (_fx, state) = fixture::golden_state();
+    support::harness::run_journey(state, move |harness| {
+        stage_track_form_grid(&mut *harness);
+        step_tab(harness);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("Calendar grid"),
+            "typed precondition: the grid holds focus before the ladder"
+        );
+
+        // The first rung: the grid's Cancelled end alone. One
+        // compound read keeps the rung's three facts together.
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape"));
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(
+                !window.get_track_form_grid_open()
+                    && window.get_track_form_open()
+                    && window.get_task_model().track_entries_open,
+                "the grid rung ends the grid alone; form and overlay stay"
+            );
+            assert!(
+                harness.driver.focused_label().is_some(),
+                "the window never strands focusless after the grid rung"
+            );
+        }
+        assert!(
+            harness.engine.drain().is_empty(),
+            "the grid rung dispatches nothing"
+        );
+
+        // The second rung: the form's own end (the list stays).
+        harness.stroke(taskboard_ui_slint::keymap::stroke::parse("Escape").expect("Escape"));
+        harness.driver.advance_time(0);
+        {
+            let window = harness.handle.window();
+            assert!(
+                !window.get_track_form_open() && window.get_task_model().track_entries_open,
+                "the form rung ends the form; the overlay stays"
+            );
+        }
+        assert!(
+            harness.engine.drain().is_empty(),
+            "the form rung dispatches nothing"
+        );
+    });
+}
+
+/// `us2_s14` (#2277): the centered-modal face's twin — the same Tab
+/// lands the same grid over Today's modal host and the form, the grid
+/// child and the dialog all survive. The fix is face-blind (the walk
+/// is adapter-side; the adapter never reads the face).
+#[test]
+fn us2_s14_the_modal_face_walk_lands_the_grid() {
+    run_modal_face_journey(|harness| {
+        track_modal_with_grid_open(harness);
+
+        step_tab(harness);
+        assert_eq!(
+            harness.driver.focused_label().as_deref(),
+            Some("Calendar grid"),
+            "the modal face's walk lands the grid"
+        );
+        {
+            let window = harness.handle.window();
+            assert!(
+                window.get_track_form_grid_open() && window.get_track_form_open(),
+                "the modal face's grid and form survive the walk"
+            );
+            assert!(
+                window.get_task_model().track_entries_open,
+                "the modal dialog survives the walk"
+            );
+        }
+        assert!(
+            harness.engine.drain().is_empty(),
+            "the modal face's walk dispatches nothing"
+        );
+    });
+}
+
 // -- US-3: the modal + dropdown pair (M3b B2d nested child) -----------
 
 /// Recorded uncovered points inside the capture dialog (captured while

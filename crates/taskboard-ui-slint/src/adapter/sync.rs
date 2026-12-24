@@ -2109,10 +2109,29 @@ impl Adapter {
     /// (#1446: the
     /// #1745 mask context's surface — the walk's masked landing is
     /// the only path to its entry field, which is not a native tab
-    /// stop, the #1203 grammar). The action menu and the review walk
+    /// stop, the #1203 grammar). #2277: the entries overlay's staged
+    /// date-grid child clamps under the overlay's mask — the site
+    /// table's coarse child-bearing arm maps that child to the review
+    /// walk (off this census), so the chain clause below arms the walk
+    /// for exactly that child. The action menu and the review walk
     /// own their key grammars outright (their row walks are not the
     /// control walk), so they stay off this list.
     pub(in crate::adapter) fn mask_armed(&self, window: &AppWindow) -> bool {
+        // #2277: the site table's child-bearing arm (`open_focus_site`)
+        // maps the entries overlay's staged date-grid child to
+        // `FocusSeam::ReviewWalk` — deliberately off the census below
+        // (the review walk owns its key grammars) — so the walk would
+        // go native at the staged-calendar posture. This direct chain
+        // clause arms the clamp for exactly that child; the
+        // focus-origin/restore machinery keeps today's letter (this
+        // predicate is shared by the interpret walk tail and the
+        // `MaskWalkFacts.armed` push — both consumers want it).
+        if self
+            .view_state
+            .chain_has_flow(|f| matches!(f, crate::view_state::Flow::EntryDatePicker))
+        {
+            return true;
+        }
         matches!(
             self.open_focus_site(window),
             Some(
