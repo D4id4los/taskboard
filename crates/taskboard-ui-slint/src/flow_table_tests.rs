@@ -902,6 +902,15 @@ fn variant_table() -> Vec<(FlowTag, EK, Exp)> {
     );
     row(FlowTag::ReviewPlanner, E::ReviewOpen, exp(Z, K(KWalk)));
     row(FlowTag::ReviewPlanner, E::LabelsOpen, exp(Z, K(KLabel)));
+    // The entries overlay's staged date-grid child (#2277): the walk
+    // pair is the mask's own walk — kept, the clamp consumes it in
+    // the table's post-tail (the child rides the overlay's mask, the
+    // same kept letter the coarse FK kinds carry). Every other
+    // Nav-class effect under the child keeps the `FK::Child` class
+    // cell's modal discipline (settle-then-run) — only the walk pair
+    // is kept.
+    row(FlowTag::EntryDatePicker, E::ControlNext, exp(Z, K(KChild)));
+    row(FlowTag::EntryDatePicker, E::ControlPrev, exp(Z, K(KChild)));
     t
 }
 

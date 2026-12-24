@@ -1382,13 +1382,18 @@ impl Adapter {
             // overlay, and the board colour strip (#1446 — the #1745
             // mask context's surface; its entry field is reachable
             // only through the mask walk's landing, the #1203
-            // grammar).
+            // grammar). #2277: the entries family's staged date-grid
+            // child (`EntryDatePicker`) rides the overlay's mask —
+            // the child joins the kept set so the walk lands the
+            // painted grid instead of settling the stack (the
+            // variant-table rows are the pair-table's witness).
             (
                 Flow::Palette { .. }
                 | Flow::Capture
                 | Flow::FocusMode { .. }
                 | Flow::TrackEntries { .. }
                 | Flow::TrackEntryForm { .. }
+                | Flow::EntryDatePicker
                 | Flow::EditRecur { .. }
                 | Flow::Labels { .. }
                 | Flow::BoardColorPick { .. },
