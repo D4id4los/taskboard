@@ -69,9 +69,34 @@ jobs:
   # reconcile (172 tests) never started. Re-sliced on those numbers into
   # three behavioural + four data jobs, each with headroom against the
   # 120-min cap; the cap is NOT raised. PROPTEST_CASES stays 16 everywhere.
-  # Filter lists are disjoint and easily edited — the first post-merge CI
-  # run is the true measurement; move tests between jobs by editing ONLY
-  # the filter lists.
+  # 2026-12-24 fourth triage (scheduled runs 46425465774, 47824611601,
+  # 49364234409, 50777988112; #1849): the Nov 28 green baseline (run
+  # 46097759433 — 402 tests passed, job wall 103 min, this split's only
+  # green) was obsoleted in the same weekend by the mutation-survivor
+  # wave (#1604/#1608/#1609/#1610/#1612) and again by ab7c31cb0 (habit
+  # board move; +10 habit tests by 12-21). In every scheduled run since
+  # 2026-11-30 exactly ONE job — the behavioural job — is cancelled at
+  # its own 120-min cap while its nine siblings succeed, with steady
+  # completions to the kill (last ok 14:49:08Z on 47824611601, 20:39:12Z
+  # on 49364234409, 12:08:22Z on 50777988112; no hang): the kill lands
+  # mid-`reminders::` where libtest's alphabetical order puts it, so
+  # roster/settings/time/tracking/tracking_stats never started in any of
+  # them — a real Miri coverage hole, not just a red lane. Declared
+  # counts grew 402 → 443 → 445 → 468. Per-module spans (first ok → last
+  # ok): habit 7.6 min on the green → 42.4/47.2/47.0 min across the
+  # three kill runs; reminders 72.5 min on the green, 43.2–52.2 min in
+  # the kill windows at a flat ~0.63–0.75 min/test; recur/reflection/
+  # habit_time a few minutes each — the unchanged-job projection was
+  # ≈ 160–170 min. Re-sliced on those numbers into the three behavioural
+  # jobs below (habit/time, reminders, rest), each with headroom against
+  # the 120-min cap; the cap is NOT raised; PROPTEST_CASES stays 16
+  # everywhere. Disjointness note: libtest filters are substring
+  # matches, so a bare `time::` filter cannot sit in the rest job — it
+  # would re-match every `habit_time::` test; `time::` (3 tests, seconds)
+  # therefore rides with `habit_time::` in the habit/time job and the
+  # lists stay disjoint by construction. Filter lists are disjoint and
+  # easily edited — the first post-merge CI run is the true measurement;
+  # move tests between jobs by editing ONLY the filter lists.
   miri-domain-core-command:
     name: "cargo miri (domain — core: command)"
     runs-on: ubuntu-latest
@@ -120,8 +145,8 @@ jobs:
           cargo +nightly miri test -p taskboard-domain --lib --tests -- \
             days:: find:: clock:: calibration::
 
-  miri-domain-core-behavioural:
-    name: "cargo miri (domain — core: behavioural)"
+  miri-domain-core-behavioural-habit:
+    name: "cargo miri (domain — core: behavioural: habit/time)"
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -138,13 +163,74 @@ jobs:
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: miri
-      - name: Run Miri on taskboard-domain (core, behavioural, capped)
+      - name: Run Miri on taskboard-domain (core, behavioural habit/time, capped)
+        # Measured 52.5 min worst observed (2026-12-21 run 50777988112:
+        # habit 47.0 + habit_time 5.5). `time::` (3 tests, seconds) rides
+        # here by necessity: libtest filters are substring matches, so a
+        # bare `time::` filter in the rest job would re-match every
+        # `habit_time::` test — co-locating them keeps the lists
+        # disjoint by construction.
         run: |
           cargo +nightly miri setup
           cargo +nightly miri test -p taskboard-domain --lib --tests -- \
-            reminders:: recur:: habit:: habit_time:: \
-            tracking:: tracking_stats:: reflection:: reflection_stats:: \
-            focus:: roster:: settings:: time:: order::
+            habit:: habit_time:: time::
+
+  miri-domain-core-behavioural-reminders:
+    name: "cargo miri (domain — core: behavioural: reminders)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PROPTEST_CASES: "16"
+    steps:
+      - uses: actions/checkout@v7
+      # Minimal set (libdbus-1 only) with the #1671 retry discipline via
+      # the shared composite (#1677) — the full install-build-deps set
+      # (lld + Slint GL chain) is wasted minutes on a miri lane.
+      - uses: ./.github/actions/install-apt-packages
+        if: runner.os == 'Linux'
+        with:
+          packages: libdbus-1-dev pkg-config
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+      - name: Run Miri on taskboard-domain (core, behavioural reminders, capped)
+        # Projected 83–93 min (124 test attrs × the measured 0.67–0.75
+        # min/test — kill windows of runs 47824611601, 49364234409,
+        # 50777988112): fits, but the tightest job on the lane after the
+        # split; lane-watch reports drift.
+        run: |
+          cargo +nightly miri setup
+          cargo +nightly miri test -p taskboard-domain --lib --tests -- \
+            reminders::
+
+  miri-domain-core-behavioural-rest:
+    name: "cargo miri (domain — core: behavioural: recur/reflection/tracking)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PROPTEST_CASES: "16"
+    steps:
+      - uses: actions/checkout@v7
+      # Minimal set (libdbus-1 only) with the #1671 retry discipline via
+      # the shared composite (#1677) — the full install-build-deps set
+      # (lld + Slint GL chain) is wasted minutes on a miri lane.
+      - uses: ./.github/actions/install-apt-packages
+        if: runner.os == 'Linux'
+        with:
+          packages: libdbus-1-dev pkg-config
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+      - name: Run Miri on taskboard-domain (core, behavioural recur/reflection/tracking, capped)
+        # Projected ~26 min: recur 5.4 + reflection 9.6 min and the
+        # seconds-modules in run 50777988112, plus the never-run tail's
+        # only prior, the Nov 28 green run 46097759433 (tracking 3.8,
+        # tracking_stats 1.7, settings 0.16 min).
+        run: |
+          cargo +nightly miri setup
+          cargo +nightly miri test -p taskboard-domain --lib --tests -- \
+            focus:: recur:: reflection:: reflection_stats:: order:: \
+            roster:: settings:: tracking:: tracking_stats::
 
   miri-domain-core-data:
     name: "cargo miri (domain — core: data/substrate)"
