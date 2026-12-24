@@ -990,3 +990,60 @@ pub(crate) fn mount_alarm_window(
     support::driver::advance_probe_clock(0);
     (window, rx)
 }
+
+/// The scroll idiom's event budget — the review editor's `0..20` (the
+/// settings day-start leg pins a measured smaller bound; its call
+/// site cites the measurement). Exported because a caller whose fold
+/// sits deeper than the budget's reach may pin a measured smaller
+/// bound instead (plan §2.5's fallback): a blind bound that
+/// over-scrolls a clamped Flickable can push a shallow row out of the
+/// band's top.
+pub(crate) const SCROLL_INTO_VIEW_TRIES: usize = 20;
+
+/// The below-fold read law's shared idiom (#2276 —
+/// `docs/testing_strategy.org`, "Journey accessibility reads"): scrolls
+/// the mounted surface with `scroll_events` real `PointerScrolled`
+/// wheel events, each followed by its mock-time tick (the flickable's
+/// settle pass), and ONLY THEN performs the labelled read filtered by
+/// `role`. The loop is blind by design: breaking at first
+/// materialisation stops the scroll while the row hugs the viewport
+/// edge, where a coordinate click on the row can miss the band clip —
+/// one idiom serves the value-read and the click-target callers. Zero
+/// role-filtered matches at the bound is the below-fold fingerprint
+/// failing; the panic names the law.
+///
+/// `role` takes one of the driver's role predicates
+/// (`support::driver::Element::is_text_input`,
+/// `support::driver::Element::is_slider`): a label string echoes on
+/// the static `Text` node beside the node it names (#1324, #1765),
+/// so an unfiltered read can address the wrong node.
+pub(crate) fn scroll_until_labelled(
+    harness: &mut Harness,
+    label: &str,
+    role: fn(&support::driver::Element) -> bool,
+    scroll_events: usize,
+) -> support::driver::Element {
+    for _ in 0..scroll_events {
+        harness.handle.window().window().dispatch_event(
+            slint::platform::WindowEvent::PointerScrolled {
+                position: slint::LogicalPosition::new(240.0, 300.0),
+                delta_x: 0.0,
+                delta_y: -80.0,
+            },
+        );
+        harness.driver.advance_time(16);
+    }
+    harness
+        .driver
+        .find_all_by_label(label)
+        .into_iter()
+        .find(role)
+        .unwrap_or_else(|| {
+            panic!(
+                "the labelled read for {label:?} matched no role-filtered \
+                 element after {scroll_events} scroll events — zero matches \
+                 is the below-fold fingerprint (docs/testing_strategy.org, \
+                 journey accessibility reads #2276)"
+            )
+        })
+}

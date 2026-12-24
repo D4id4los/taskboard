@@ -2,7 +2,7 @@
 
 //! Settings open/close/save, connector episodes, preset/scale/theme switch, send-reject reverts, scroll anchor, status auto-clear, password eye, validity, slider, and infotips journeys.
 
-use crate::journeys_support::{no_rows, settle_auto_lists};
+use crate::journeys_support::{no_rows, scroll_until_labelled, settle_auto_lists};
 use crate::support;
 use slint::ComponentHandle as _;
 use slint::Model as _;
@@ -701,32 +701,21 @@ fn the_day_start_field_paints_its_model_echo_on_revisit() {
 
         // The row sits below the fold at the default window size and
         // the accessibility walk materialises only in-viewport rows:
-        // scroll it into view with real wheel events (the review
-        // walk's editor idiom) until the field's node is addressable.
-        let mut day_field = None;
-        for _ in 0..20 {
-            harness.handle.window().window().dispatch_event(
-                slint::platform::WindowEvent::PointerScrolled {
-                    position: slint::LogicalPosition::new(240.0, 300.0),
-                    delta_x: 0.0,
-                    delta_y: -80.0,
-                },
-            );
-            harness.driver.advance_time(16);
-            day_field = harness
-                .driver
-                .find_all_by_label("Day starts at")
-                .into_iter()
-                .find(support::driver::Element::is_text_input);
-            if day_field.is_some() {
-                break;
-            }
-        }
+        // the below-fold read law's shared helper (#2309) scrolls
+        // with the same real wheel events, then performs the
+        // role-filtered labelled read. A blind bound larger than the
+        // row's materialisation point over-scrolls the clamped
+        // Flickable past the row: the checked loop measured the row's
+        // materialisation at exactly 2 scroll events — the measured
+        // bound is the plan §2.5 pre-authorised fallback.
+        let day_field = scroll_until_labelled(
+            &mut *harness,
+            "Day starts at",
+            support::driver::Element::is_text_input,
+            2,
+        );
         assert_eq!(
-            day_field
-                .expect("the day-start field scrolls into view")
-                .value()
-                .as_deref(),
+            day_field.value().as_deref(),
             Some(committed_day_start.as_str()),
             "the field paints the canonical echo on revisit"
         );
