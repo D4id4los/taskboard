@@ -298,6 +298,33 @@ SWATCH_TAIL_SHARE = 0.90
 SWATCH_MIN_SIDE_LOGICAL = 24.0
 SWATCH_BLOCK_FILL = 0.85
 
+# Q1 container-fill peel guard (#2327): the peel's majority colour must be a
+# CONTAINER's fill, never a glyph's own bar core. On a multi-level AA glyph
+# (a plus cross, an X) the stroke core is the padded box's majority content
+# colour and the double-covered overlap level deviates strictly farther from
+# the local background — the peel's two conditions hold on ONE glyph's
+# internal levels, so it peels the glyph's own core into `bg` and reports
+# the glyph's INTERNAL AA levels (measured 1.43-1.93:1) instead of the true
+# glyph-vs-surface pair (4.52-4.91:1). Calibration (2026-12-24, 117-golden
+# corpus at ae0035efd): every artefact fill is a stroke-glyph core whose
+# fill-colour bbox spans 6.0-9.0 logical px min-side (pre-guard peel
+# instrument over the #2310 forced census, 34 blocked rows: plus crosses
+# 8x8 px @1.0 / 12x12 px @1.5 measuring 6.0 / 6.67, the labels-overlay
+# dark X 6.0, class max 9.0), while every legitimate peel peels a
+# container — panel, chip, tile or ring — whose fill spans >= 12.0
+# logical (every live peel firing corpus-wide, instrumented at this
+# base: 40 firings, minimum the 12x13 px chip at 12.0, distribution
+# 12.0-33.0, the scale-3.0 tile pin at 14.67). Floor 10.0: 1.2x headroom
+# under the smallest container (12.0/10.0) and 1.25x over the crosses'
+# 8.0 glyph-box ceiling — but only ~1.11x over the tightest measured
+# artefact (9.0): the >= 1.2x margin holds container-side and against
+# the box ceiling, not artefact-max-side. Recalibrate when a glyph
+# class whose stroke core spans 10-12 logical px appears; a two-tone
+# glyph whose SOLID fill spans >= 10 logical px beside a lighter
+# same-component inner level stays unreachable here (no corpus row has
+# the shape) — #2326's NonText classification owns it.
+PEEL_FILL_MIN_SIDE_LOGICAL = 10.0
+
 # Q1 sub-scale posture (#2288): below this manifest scale the sampler is
 # out of its calibrated domain — the extreme-5%-tail ink isolation
 # (Q1_INK_EXTREME_PERCENTILE) isolates core glyph pixels only at scale
@@ -1436,12 +1463,17 @@ def _peel_container_fill(
     content: np.ndarray,
     bg: tuple[int, int, int],
     dev: np.ndarray,
+    boxmask: np.ndarray,
+    scale: float,
 ) -> tuple[np.ndarray, tuple[int, int, int], np.ndarray]:
     """Container-fill peel (#1674): when >50% of content is one flat fill
     colour AND inner pixels deviate strictly farther from `bg` than
     `fill + CONTENT_FLOOR`, peel the container fill into `bg` so inner
     glyph strokes (e.g. inside surface-raised icon tiles) are judged
-    against their true container surface."""
+    against their true container surface. Container-scale precondition
+    (#2327): the fill must span >= PEEL_FILL_MIN_SIDE_LOGICAL × scale
+    min-side — a glyph's own bar core is never a container, so a
+    sub-container-scale fill leaves the line unpeeled."""
     c_vals, c_cnts = np.unique(content, axis=0, return_counts=True)
     top_idx = int(np.argmax(c_cnts))
     if c_cnts[top_idx] <= 0.5 * len(content):
@@ -1451,6 +1483,16 @@ def _peel_container_fill(
     inner = content[dev > fill_dev + CONTENT_FLOOR]
     if inner.size == 0:
         return content, bg, dev
+    # Container-scale guard (#2327): the bbox is measured from the fill
+    # colour's own pixels (not the whole content bbox); the positions
+    # reconstruct row-major from np.nonzero(boxmask) exactly as
+    # `content = box[boxmask]` flattens them.
+    ys, xs = np.nonzero(boxmask)
+    fill_sel = np.all(content == fill, axis=1)
+    bx, by = xs[fill_sel], ys[fill_sel]
+    bw, bh = int(bx.max() - bx.min() + 1), int(by.max() - by.min() + 1)
+    if min(bw, bh) < PEEL_FILL_MIN_SIDE_LOGICAL * scale:
+        return content, bg, dev  # a glyph's own stroke core, not a container
     peeled_bg = tuple(int(v) for v in fill)
     peeled_dev = np.abs(inner.astype(np.int64) - np.array(peeled_bg)).max(axis=1)
     return inner, peeled_bg, peeled_dev
@@ -1507,7 +1549,9 @@ def _eval_q1_line(
     dev = np.abs(content.astype(np.int64) - np.array(bg)).max(axis=1)
     if int(dev.max()) <= Q1_LOCAL_NOISE_FLOOR:
         return None  # sub-noise rounding fringe against local bg (U-2, #1674)
-    content, bg, dev = _peel_container_fill(content, bg, dev)
+    content, bg, dev = _peel_container_fill(
+        content, bg, dev, mask[py0 : py1 + 1, px0 : px1 + 1], scale
+    )
     extreme = content[dev >= np.percentile(dev, Q1_INK_EXTREME_PERCENTILE)]
     # Swatch-fill guard (#2209): the ink-as-sampled must not be a chip fill.
     if extreme.size:
@@ -1568,7 +1612,9 @@ def detect_q1(
     global corner-sampled background). When a component is a filled
     container tile carrying inner foreground strokes (e.g. a surface-raised
     button tile), the dominant container fill peels into `bg` so the inner
-    ink is judged against its true container surface.
+    ink is judged against its true container surface — only on a
+    container-scale fill (PEEL_FILL_MIN_SIDE_LOGICAL): a glyph's own bar
+    core never peels (#2327).
     Returns (findings, skip_note) — below Q1_SUBSCALE_MIN_SCALE the
     sampler is out of its calibrated domain, judges nothing, and returns
     the honest per-golden skip note instead (#2288; the T1 suppression
@@ -3981,6 +4027,58 @@ def self_test() -> bool:
     check(
         "Q1 sub-scale posture: a scale-0.5 golden with no in-scope line still records its skip note (n=0)",
         any(s.startswith("Q1:") and "n=0" in s for s in sk0),
+    )
+
+    # --- Q1 container-fill peel guard (#2327) -------------------------------
+    # A multi-level AA glyph (a plus cross): the glyph's own bar core is the
+    # padded box's majority content colour and the double-covered junction
+    # level deviates strictly farther from the local background, so the
+    # container-fill peel's two conditions hold on ONE glyph's internal
+    # levels — it peels the glyph's own core into `bg` and reports the
+    # glyph's INTERNAL AA levels (junction vs core, measured 1.9:1) instead
+    # of glyph-vs-surface (4.5:1). The guard: the peel's fill must be
+    # container-scale (PEEL_FILL_MIN_SIDE_LOGICAL) — the corpus's artefact
+    # fills top out at 8.0 logical min-side, the smallest live container
+    # fill measures 12.0. The line tuple hand-raises ncomp to 2 so the
+    # seam's admission gate passes (the #2281 T1 pins and the #2310
+    # instrument establish direct-seam calls as house style); the same
+    # fixture and tuple serve both scales — the ×scale conversion must
+    # bite at each.
+    def q1_peel_cross_fixture() -> Image.Image:
+        im = _canvas(24, 24, bg=(20, 22, 28))
+        _rect(im, 11, 8, 11, 15, color=(125, 127, 133))   # vertical bar (1 px)
+        _rect(im, 8, 11, 15, 11, color=(125, 127, 133))   # horizontal bar (1 px)
+        _rect(im, 11, 11, 12, 12, color=(178, 180, 186))  # double-covered junction
+        return im
+
+    _rgb_cross = np.asarray(q1_peel_cross_fixture(), dtype=np.int16)
+    _mask_cross, _gbg_cross = content_mask(_rgb_cross)
+    _gbg_cross_t = tuple(int(v) for v in _gbg_cross)
+    _dark_cross, _light_cross = canvas_scrim_flags(_gbg_cross_t)
+    _line_cross = (8, 8, 15, 15, 2, [(8, 8, 15, 15), (8, 8, 15, 15)])
+    check(
+        "Q1 peel container-fill guard (multi-level AA plus cross) → no finding",
+        _eval_q1_line(
+            _mask_cross,
+            _rgb_cross,
+            _gbg_cross_t,
+            _dark_cross,
+            _light_cross,
+            _line_cross,
+            1.0,
+        ) is None,
+    )
+    check(
+        "Q1 peel container-fill guard (multi-level AA plus cross) → no finding at scale 1.5",
+        _eval_q1_line(
+            _mask_cross,
+            _rgb_cross,
+            _gbg_cross_t,
+            _dark_cross,
+            _light_cross,
+            _line_cross,
+            1.5,
+        ) is None,
     )
 
     print()

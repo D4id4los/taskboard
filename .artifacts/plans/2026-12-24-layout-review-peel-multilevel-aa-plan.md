@@ -159,6 +159,16 @@ Rejected designs (each measured, recorded so nobody re-derives them):
   discipline as the #2209 constant's 24.0 (text ≤ fill 0.28 vs swatch 0.98
   split, min-side 24). The exact-equality case (a 12.0-logical fill at a
   12.0 floor) has zero margin and is rejected for that reason.
+  (Corrected at review 2026-12-24: the review's pre-guard peel instrument
+  over the #2310 forced census measured the artefact fills' FILL-COLOUR
+  bboxes at 6.0–9.0 logical min-side across 34 blocked rows — plus crosses
+  6.0 / 6.67 (glyph boxes 8×8 px @1.0 / 12×12 px @1.5; the "8.0" above is
+  the glyph-box size, not the fill bbox), the labels-overlay dark X 6.0,
+  the tightest artefact 9.0 (habit-history (135,472)) — so against the
+  tightest artefact the floor 10.0 holds only ~1.11×; the "≥ 1.2× on both
+  sides" claim holds container-side (12.0/10.0) and against the 8.0
+  glyph-box ceiling (10.0/8.0), not against the tightest artefact. Floor
+  and every verdict unchanged.)
 - **D4 — Required `boxmask`/`scale` parameters, no None-default.** The peel
   has exactly one caller (`:1510`); an optional-None spelling would create a
   silent unguarded path for future callers. The scratch instruments that
