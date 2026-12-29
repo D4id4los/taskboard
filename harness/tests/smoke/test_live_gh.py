@@ -24,7 +24,28 @@ def _seams() -> Seams:
     return Seams(runner=RealRunner(), env=os.environ, isatty=False)
 
 
+def test_live_issue_sync_then_rank(capsys: pytest.CaptureFixture[str]) -> None:
+    # The acceptance's live smoke: sync the real repository, then rank.
+    code = main(["--json", "issue", "sync"], seams=_seams())
+    captured = capsys.readouterr()
+    document = json.loads(captured.out)
+    assert document["schema"] == "harness/issue/sync"
+    assert document["v"] == 1
+    assert code == 0
+    code = main(["--json", "issue", "rank", "--top", "20"], seams=_seams())
+    captured = capsys.readouterr()
+    document = json.loads(captured.out)
+    assert document["schema"] == "harness/issue/rank"
+    assert document["v"] == 1
+    assert code == 0
+
+
 def test_live_issue_search_returns_rows(capsys: pytest.CaptureFixture[str]) -> None:
+    # Store-backed search needs a seeded store: sync first (B10), then
+    # the search itself stays in the {0, 1} window.
+    code = main(["--json", "issue", "sync"], seams=_seams())
+    capsys.readouterr()
+    assert code == 0
     code = main(["--json", "issue", "search", "worktree"], seams=_seams())
     captured = capsys.readouterr()
     document = json.loads(captured.out)

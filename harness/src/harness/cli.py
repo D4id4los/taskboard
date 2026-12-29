@@ -12,9 +12,12 @@ import argparse
 import dataclasses
 import json
 import os
+import sqlite3
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import closing
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn
 
@@ -32,24 +35,15 @@ from harness.commitlint.lint import (
     lint_commit_message,
 )
 from harness.commitlint.range import RangeFindings, lint_range
-from harness.config import harness_home, version_info
+from harness.config import MILESTONE_ORDER, harness_home, issues_db_path, version_info
 from harness.errors import ExitCode, HarnessError, Tooling, Usage, exit_code_for
 from harness.gh.client import GhClient
 from harness.gh.issues import (
     LINK_KINDS,
     Issue,
-    issue_close,
-    issue_comment,
     issue_create,
-    issue_edit,
     issue_get,
-    issue_link,
-    issue_reopen,
-    issue_search,
     issues_labels_scan,
-    label_add,
-    label_remove,
-    label_set,
 )
 from harness.gh.labels import validate_labels
 from harness.gh.milestones import (
@@ -60,6 +54,12 @@ from harness.gh.milestones import (
     milestone_edit,
     milestone_list,
 )
+from harness.issues import due as issues_due
+from harness.issues import outbox as issues_outbox
+from harness.issues import rank as issues_rank
+from harness.issues import store as issues_store
+from harness.issues import sync as issues_sync
+from harness.issues.store import NotCached, StoredIssue
 from harness.logstore import Event, EventStore, event_document, show_events, tail_events
 from harness.output import (
     colour_enabled,
@@ -360,6 +360,30 @@ def _gh_client(seams: Seams) -> GhClient:
     )
 
 
+def _store(seams: Seams) -> sqlite3.Connection:
+    """The per-verb store connection: opened migrated, closed by the
+    handler's ``closing`` block (D3.1's connections are per-verb)."""
+    conn = issues_store.connect(issues_db_path(seams.env))
+    issues_store.migrate(conn)
+    return conn
+
+
+def _now_instant(seams: Seams, flags: Mapping[str, object]) -> datetime:
+    """The verb's instant: the injected clock, or the parsed ``--now``
+    (for tests and reports — design §8); naive input reads as UTC,
+    unparsable input is usage (exit 4)."""
+    raw = _optional_str(flags, "now")
+    if raw is None:
+        return seams.clock.now()
+    try:
+        instant = datetime.fromisoformat(raw)
+    except ValueError as error:
+        raise Usage from error
+    if instant.tzinfo is None:
+        return instant.replace(tzinfo=UTC)
+    return instant
+
+
 def _required_str(flags: Mapping[str, object], key: str) -> str:
     value = flags.get(key)
     if isinstance(value, str) and value:
@@ -426,30 +450,249 @@ def _milestone_document(milestone: Milestone) -> dict[str, object]:
     }
 
 
+def _stored_issue_document(issue: StoredIssue) -> dict[str, object]:
+    """The cached row's document: exactly what the store caches, plus
+    nothing (GitHub stays authoritative — P6)."""
+    return {
+        "number": issue.number,
+        "title": issue.title,
+        "state": issue.state,
+        "created_at": issue.created_at,
+        "updated_at": issue.updated_at,
+        "closed_at": issue.closed_at,
+        "labels": list(issue.labels),
+        "milestone": issue.milestone,
+        "body": issue.body,
+    }
+
+
 def _run_issue_search(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    """Cache-aware search (design §8): the store is read, ``gh`` is not
+    called; an empty result is data, not a failure."""
+    query = _required_str(flags, "query")
     limit_value = flags.get("limit")
     limit = limit_value if isinstance(limit_value, int) else 30
-    issues = issue_search(_gh_client(seams), _required_str(flags, "query"), limit=limit)
+    with closing(_store(seams)) as conn:
+        rows = issues_store.search_issues(conn, query, limit=limit)
+    fetched_at = max((row.fetched_at for row in rows), default=None)
     return VerbOutput(
-        json_payload={"count": len(issues), "issues": [_issue_document(i) for i in issues]},
+        json_payload={
+            "count": len(rows),
+            "fetched_at": fetched_at,
+            "issues": [_stored_issue_document(row) for row in rows],
+        },
         headers=("number", "title", "state"),
-        rows=tuple((str(i.number), i.title, i.state) for i in issues),
+        rows=tuple((str(row.number), row.title, row.state) for row in rows),
     )
 
 
 def _run_issue_show(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
-    issue = issue_get(_gh_client(seams), _required_int(flags, "number"))
+    """Cache-aware show; ``--refresh`` runs a sync first (design §8's
+    literal wording). A missing row is typed NotCached (exit 3)."""
+    number = _required_int(flags, "number")
+    client = _gh_client(seams)
+    with closing(_store(seams)) as conn:
+        if flags.get("refresh") is True:
+            issues_sync.sync(client, conn, seams.clock)
+        stored = issues_store.get_issue(conn, number)
+    if stored is None:
+        raise NotCached(f"issue {number} is not cached; run issue sync or --refresh first")
     return VerbOutput(
-        json_payload={"issue": _issue_document(issue)},
+        json_payload={
+            "issue": _stored_issue_document(stored),
+            "fetched_at": stored.fetched_at,
+        },
         headers=("field", "value"),
         rows=(
-            ("number", str(issue.number)),
-            ("title", issue.title),
-            ("state", issue.state),
-            ("labels", ",".join(issue.labels)),
-            ("milestone", issue.milestone or ""),
-            ("url", issue.url or ""),
+            ("number", str(stored.number)),
+            ("title", stored.title),
+            ("state", stored.state),
+            ("labels", ",".join(stored.labels)),
+            ("milestone", stored.milestone or ""),
+            ("fetched-at", stored.fetched_at),
         ),
+    )
+
+
+def _run_issue_sync(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    """The sync verb: full dump, then incremental (design §8)."""
+    since = _optional_str(flags, "since")
+    client = _gh_client(seams)
+    with closing(_store(seams)) as conn:
+        report = issues_sync.sync(client, conn, seams.clock, since=since)
+    return VerbOutput(
+        json_payload={
+            "mode": report.mode,
+            "upserted": report.upserted,
+            "cursor_before": report.cursor_before,
+            "cursor_after": report.cursor_after,
+            "fetched_at": report.fetched_at,
+        },
+        headers=("mode", "upserted", "cursor"),
+        rows=((report.mode, str(report.upserted), report.cursor_after or ""),),
+    )
+
+
+def _rank_rows(conn: sqlite3.Connection) -> tuple[issues_rank.RankRow, ...]:
+    """The rank input: every cached row (rank filters closed itself)."""
+    return tuple(
+        issues_rank.RankRow(
+            number=stored.number,
+            title=stored.title,
+            state=stored.state,
+            labels=stored.labels,
+            milestone=stored.milestone,
+            created_at=stored.created_at or "",
+            next_look_at=next_look_at,
+            fetched_at=stored.fetched_at,
+        )
+        for stored, next_look_at in issues_store.open_issues_with_look(conn)
+    )
+
+
+def _rank_entry_document(entry: issues_rank.RankEntry) -> dict[str, object]:
+    return {
+        "number": entry.number,
+        "title": entry.title,
+        "tier": entry.tier,
+        "milestone": entry.milestone,
+        "priority": entry.priority,
+        "effort": entry.effort,
+        "created_at": entry.created_at,
+        "due": entry.due,
+        "fetched_at": entry.fetched_at,
+    }
+
+
+def _run_issue_rank(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    now = _now_instant(seams, flags)
+    top_value = flags.get("top")
+    top = top_value if isinstance(top_value, int) and not isinstance(top_value, bool) else None
+    with closing(_store(seams)) as conn:
+        entries = issues_rank.rank(_rank_rows(conn), now=now, milestone_order=MILESTONE_ORDER)
+    if top is not None:
+        entries = entries[:top]
+    return VerbOutput(
+        json_payload={
+            "count": len(entries),
+            "now": now.isoformat(),
+            "entries": [_rank_entry_document(entry) for entry in entries],
+        },
+        headers=("number", "tier", "milestone", "priority", "effort"),
+        rows=tuple(
+            (
+                str(entry.number),
+                entry.tier,
+                entry.milestone or "",
+                entry.priority or "",
+                entry.effort or "",
+            )
+            for entry in entries
+        ),
+    )
+
+
+def _run_issue_due(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    now = _now_instant(seams, flags)
+    with closing(_store(seams)) as conn:
+        entries = issues_due.due_rows(conn, now=now)
+    documents = [
+        {
+            "number": entry.number,
+            "title": entry.title,
+            "reason": entry.reason,
+            "next_look_at": entry.next_look_at,
+            "fetched_at": entry.fetched_at,
+        }
+        for entry in entries
+    ]
+    return VerbOutput(
+        json_payload={"count": len(entries), "now": now.isoformat(), "entries": documents},
+        headers=("number", "reason"),
+        rows=tuple((str(entry.number), entry.reason) for entry in entries),
+    )
+
+
+def _enrichment_document(enrichment: issues_store.Enrichment) -> dict[str, object]:
+    return {
+        "number": enrichment.number,
+        "next_look_at": enrichment.next_look_at,
+        "upstream_last_checked_at": enrichment.upstream_last_checked_at,
+        "upstream_note": enrichment.upstream_note,
+    }
+
+
+def _run_issue_snooze(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    number = _required_int(flags, "number")
+    until = _required_str(flags, "until")
+    reason = _optional_str(flags, "reason")
+    with closing(_store(seams)) as conn:
+        enrichment = issues_due.snooze(conn, number, until=until, reason=reason, clock=seams.clock)
+    return VerbOutput(
+        json_payload={"enrichment": _enrichment_document(enrichment)},
+        headers=("number", "next-look-at"),
+        rows=((str(enrichment.number), enrichment.next_look_at or ""),),
+    )
+
+
+def _run_issue_look(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    number = _required_int(flags, "number")
+    found = _optional_str(flags, "found")
+    until = _optional_str(flags, "until")
+    with closing(_store(seams)) as conn:
+        enrichment = issues_due.look(conn, number, found=found, until=until, clock=seams.clock)
+    return VerbOutput(
+        json_payload={"enrichment": _enrichment_document(enrichment)},
+        headers=("number", "next-look-at"),
+        rows=((str(enrichment.number), enrichment.next_look_at or ""),),
+    )
+
+
+def _outbox_entry_document(entry: issues_outbox.OutboxEntry) -> dict[str, object]:
+    return {
+        "id": entry.id,
+        "verb": entry.verb,
+        "state": entry.state,
+        "attempts": entry.attempts,
+        "created_at": entry.created_at,
+        "sent_at": entry.sent_at,
+        "last_error": entry.last_error,
+    }
+
+
+def _run_issue_outbox_list(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    with closing(_store(seams)) as conn:
+        entries = issues_outbox.list_entries(conn)
+    return VerbOutput(
+        json_payload={
+            "count": len(entries),
+            "entries": [_outbox_entry_document(entry) for entry in entries],
+        },
+        headers=("id", "verb", "state", "attempts"),
+        rows=tuple(
+            (str(entry.id), entry.verb, entry.state, str(entry.attempts)) for entry in entries
+        ),
+    )
+
+
+def _run_issue_outbox_retry(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    client = _gh_client(seams)
+    with closing(_store(seams)) as conn:
+        report = issues_outbox.retry(client, conn, seams.clock)
+    return VerbOutput(
+        json_payload={
+            "resolved": report.resolved,
+            "failed": report.failed,
+            "outcomes": [
+                {"outbox_id": outcome.outbox_id, "verb": outcome.verb, "sent": outcome.sent}
+                for outcome in report.outcomes
+            ],
+        },
+        headers=("id", "verb", "sent"),
+        rows=tuple(
+            (str(outcome.outbox_id), outcome.verb, str(outcome.sent)) for outcome in report.outcomes
+        ),
+        exit_code=int(ExitCode.OK) if report.failed == 0 else int(ExitCode.TOOLING),
     )
 
 
@@ -508,11 +751,15 @@ def _run_issue_create(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
 
 
 def _run_issue_close(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
-    ref = issue_close(
-        _gh_client(seams),
-        _required_int(flags, "number"),
-        _required_file_text(flags, "evidence_file"),
-    )
+    client = _gh_client(seams)
+    with closing(_store(seams)) as conn:
+        ref = issues_store.close_cached(
+            client,
+            conn,
+            _required_int(flags, "number"),
+            _required_file_text(flags, "evidence_file"),
+            clock=seams.clock,
+        )
     return VerbOutput(
         json_payload={"comment_id": ref.id, "url": ref.url},
         headers=("comment-id", "url"),
@@ -521,9 +768,15 @@ def _run_issue_close(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
 
 
 def _run_issue_reopen(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
-    ref = issue_reopen(
-        _gh_client(seams), _required_int(flags, "number"), _required_str(flags, "new_information")
-    )
+    client = _gh_client(seams)
+    with closing(_store(seams)) as conn:
+        ref = issues_store.reopen_cached(
+            client,
+            conn,
+            _required_int(flags, "number"),
+            _required_str(flags, "new_information"),
+            clock=seams.clock,
+        )
     return VerbOutput(
         json_payload={"comment_id": ref.id, "url": ref.url},
         headers=("comment-id", "url"),
@@ -532,9 +785,15 @@ def _run_issue_reopen(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
 
 
 def _run_issue_comment(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
-    ref = issue_comment(
-        _gh_client(seams), _required_int(flags, "number"), _required_file_text(flags, "body_file")
-    )
+    client = _gh_client(seams)
+    with closing(_store(seams)) as conn:
+        ref = issues_store.comment_cached(
+            client,
+            conn,
+            _required_int(flags, "number"),
+            _required_file_text(flags, "body_file"),
+            clock=seams.clock,
+        )
     return VerbOutput(
         json_payload={"comment_id": ref.id, "url": ref.url},
         headers=("comment-id", "url"),
@@ -548,7 +807,16 @@ def _run_issue_edit(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
     if title is None and body_file is None:
         raise Usage
     body = None if body_file is None else _required_file_text(flags, "body_file")
-    issue = issue_edit(_gh_client(seams), _required_int(flags, "number"), title=title, body=body)
+    client = _gh_client(seams)
+    with closing(_store(seams)) as conn:
+        issue = issues_store.edit_cached(
+            client,
+            conn,
+            _required_int(flags, "number"),
+            title=title,
+            body=body,
+            clock=seams.clock,
+        )
     return VerbOutput(
         json_payload={"issue": _issue_document(issue)},
         headers=("number", "title"),
@@ -557,7 +825,11 @@ def _run_issue_edit(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
 
 
 def _run_label_add(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
-    labels = label_add(_gh_client(seams), _required_int(flags, "number"), _label_values(flags))
+    client = _gh_client(seams)
+    with closing(_store(seams)) as conn:
+        labels = issues_store.label_add_cached(
+            client, conn, _required_int(flags, "number"), _label_values(flags), clock=seams.clock
+        )
     return VerbOutput(
         json_payload={"labels": [label.name for label in labels]},
         headers=("label",),
@@ -566,7 +838,11 @@ def _run_label_add(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
 
 
 def _run_label_remove(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
-    labels = label_remove(_gh_client(seams), _required_int(flags, "number"), _label_values(flags))
+    client = _gh_client(seams)
+    with closing(_store(seams)) as conn:
+        labels = issues_store.label_remove_cached(
+            client, conn, _required_int(flags, "number"), _label_values(flags), clock=seams.clock
+        )
     return VerbOutput(
         json_payload={"labels": [label.name for label in labels]},
         headers=("label",),
@@ -575,7 +851,11 @@ def _run_label_remove(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
 
 
 def _run_label_set(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
-    labels = label_set(_gh_client(seams), _required_int(flags, "number"), _label_values(flags))
+    client = _gh_client(seams)
+    with closing(_store(seams)) as conn:
+        labels = issues_store.label_set_cached(
+            client, conn, _required_int(flags, "number"), _label_values(flags), clock=seams.clock
+        )
     return VerbOutput(
         json_payload={"labels": [label.name for label in labels]},
         headers=("label",),
@@ -587,9 +867,16 @@ def _run_issue_link(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
     kind = _required_str(flags, "kind")
     if kind not in LINK_KINDS:
         raise Usage
-    ref = issue_link(
-        _gh_client(seams), _required_int(flags, "a"), _required_int(flags, "b"), kind=kind
-    )
+    client = _gh_client(seams)
+    with closing(_store(seams)) as conn:
+        ref = issues_store.link_cached(
+            client,
+            conn,
+            _required_int(flags, "a"),
+            _required_int(flags, "b"),
+            kind=kind,
+            clock=seams.clock,
+        )
     return VerbOutput(
         json_payload={"comment_id": ref.id, "url": ref.url},
         headers=("comment-id", "url"),
@@ -683,6 +970,13 @@ _ISSUE_FLAGS_CREATE = (
 _LABEL_FLAGS = (FlagSpec(name="--label", dest="label", action="append"),)
 
 VERBS_GH: dict[tuple[str, str], VerbSpec] = {
+    ("issue", "sync"): VerbSpec(
+        noun="issue",
+        verb="sync",
+        schema="harness/issue/sync",
+        flags=(FlagSpec(name="--since", dest="since"),),
+        run=_run_issue_sync,
+    ),
     ("issue", "search"): VerbSpec(
         noun="issue",
         verb="search",
@@ -695,9 +989,62 @@ VERBS_GH: dict[tuple[str, str], VerbSpec] = {
         noun="issue",
         verb="show",
         schema="harness/issue/show",
-        flags=(),
+        flags=(FlagSpec(name="--refresh", dest="refresh", action="store_true", default=False),),
         run=_run_issue_show,
         positionals=(PositionalSpec(name="number", type=int),),
+    ),
+    ("issue", "rank"): VerbSpec(
+        noun="issue",
+        verb="rank",
+        schema="harness/issue/rank",
+        flags=(
+            FlagSpec(name="--top", dest="top", type=int),
+            FlagSpec(name="--now", dest="now"),
+        ),
+        run=_run_issue_rank,
+    ),
+    ("issue", "due"): VerbSpec(
+        noun="issue",
+        verb="due",
+        schema="harness/issue/due",
+        flags=(FlagSpec(name="--now", dest="now"),),
+        run=_run_issue_due,
+    ),
+    ("issue", "snooze"): VerbSpec(
+        noun="issue",
+        verb="snooze",
+        schema="harness/issue/snooze",
+        flags=(
+            FlagSpec(name="--until", dest="until"),
+            FlagSpec(name="--reason", dest="reason"),
+        ),
+        run=_run_issue_snooze,
+        positionals=(PositionalSpec(name="number", type=int),),
+    ),
+    ("issue", "look"): VerbSpec(
+        noun="issue",
+        verb="look",
+        schema="harness/issue/look",
+        flags=(
+            FlagSpec(name="--found", dest="found"),
+            FlagSpec(name="--until", dest="until"),
+        ),
+        run=_run_issue_look,
+        positionals=(PositionalSpec(name="number", type=int),),
+    ),
+    ("issue", "outbox-list"): VerbSpec(
+        noun="issue",
+        verb="outbox-list",
+        schema="harness/issue/outbox-list",
+        flags=(),
+        run=_run_issue_outbox_list,
+    ),
+    ("issue", "outbox-retry"): VerbSpec(
+        noun="issue",
+        verb="outbox-retry",
+        schema="harness/issue/outbox-retry",
+        flags=(),
+        run=_run_issue_outbox_retry,
     ),
     ("issue", "labels-check"): VerbSpec(
         noun="issue",

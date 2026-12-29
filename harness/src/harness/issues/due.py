@@ -52,11 +52,16 @@ def is_due(state: str, labels: Iterable[str], next_look_at: str | None, *, now: 
 
 def parse_instant(value: str) -> datetime | None:
     """An ISO instant reader for store-written timestamps; ``None`` when
-    unparsable (the caller decides loud vs lenient)."""
+    unparsable (the caller decides loud vs lenient). A stamp without a
+    UTC offset reads as unparsable too — gh delivers Zulu and every
+    in-package writer stamps aware, so an offset-less value is local
+    corruption, and returning it would raise on the naive/aware
+    comparison downstream."""
     try:
-        return datetime.fromisoformat(value)
+        instant = datetime.fromisoformat(value)
     except ValueError:
         return None
+    return instant if instant.tzinfo is not None else None
 
 
 def parse_until(text: str, *, now: datetime) -> datetime:

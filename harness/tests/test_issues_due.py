@@ -17,6 +17,7 @@ from harness.issues.due import (
     due_rows,
     is_due,
     look,
+    parse_instant,
     snooze,
 )
 from harness.issues.store import NotCached, upsert_issues
@@ -64,8 +65,19 @@ def test_due_predicate_overdue_boundary() -> None:
 def test_due_excludes_future_and_unsnoozed_plain_rows() -> None:
     assert is_due("OPEN", (), (NOW + timedelta(days=1)).isoformat(), now=NOW) is False
     assert is_due("OPEN", (), None, now=NOW) is False
-    assert is_due("OPEN", ("bug",), "not an instant", now=NOW) is False
+    assert is_due("OPEN", (), "not an instant", now=NOW) is False
     assert is_due("CLOSED", (), NOW.isoformat(), now=NOW) is False
+
+
+def test_naive_stamp_reads_as_absent_not_a_crash() -> None:
+    # The leniency contract (parse_instant/due_reason's docstrings): local
+    # corruption reads as absent. A parsable-but-naive stamp (no UTC
+    # offset) is corruption too — gh delivers Zulu and every in-package
+    # writer stamps aware — and must not raise on the naive/aware
+    # comparison downstream.
+    assert parse_instant("2026-06-01T12:00:00") is None
+    assert due_reason("OPEN", (), "2026-06-01T12:00:00", now=NOW) is None
+    assert is_due("OPEN", (), "2026-06-01T12:00:00", now=NOW) is False
 
 
 def test_due_includes_unsnoozed_blocked_upstream() -> None:

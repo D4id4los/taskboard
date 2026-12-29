@@ -128,12 +128,14 @@ def rank(
 
 
 def sort_key(entry: RankEntry, *, milestone_order: Sequence[str]) -> tuple[object, ...]:
-    """The documented within-tier key: milestone (configured order,
-    then unknown alphabetical, then none), priority, effort, created
-    (oldest first), number. The order is a parameter — reading it from
-    the config would import the runner seam and break this module's
-    purity (D3.8)."""
+    """The documented order: the tier (design §8's tier list, in
+    precedence order), then the within-tier key — milestone (configured
+    order, then unknown alphabetical, then none), priority, effort,
+    created (oldest first), number. The order is a parameter — reading
+    it from the config would import the runner seam and break this
+    module's purity (D3.8)."""
     return (
+        TIER_ORDER.index(entry.tier),
         _milestone_key(entry.milestone, milestone_order),
         _PRIORITY_RANKS.get(entry.priority or "", 3),
         _EFFORT_RANKS.get(entry.effort or "", 3),
