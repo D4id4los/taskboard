@@ -90,13 +90,14 @@ def commit(repo: Path, message: str, files: dict[str, str] | None = None) -> str
     return git_out("rev-parse", "HEAD", cwd=repo)
 
 
-def make_repo_pair(tmp_path: Path, *, doctor_exit: int = 0) -> tuple[Path, Path]:
+def make_repo_pair(tmp_path: Path, *, doctor_exit: int | None = 0) -> tuple[Path, Path]:
     """``(upstream, main)`` — a repo pair whose ``origin/main`` moves
     independently of the clone's local ``main`` ref.
 
     ``origin`` is a local path remote (``git push`` works). The upstream
     carries ``scripts/worktree-doctor.sh`` whose body exits
-    ``doctor_exit`` (the fake doctor) and the real
+    ``doctor_exit`` (the fake doctor; ``None`` plants no doctor file at
+    all — the seam's show-failure case) and the real
     ``target-dir-for-branch.sh`` copied in verbatim.
     """
     upstream = tmp_path / "upstream"
@@ -110,10 +111,11 @@ def make_repo_pair(tmp_path: Path, *, doctor_exit: int = 0) -> tuple[Path, Path]
     git("config", "receive.denyCurrentBranch", "ignore", cwd=upstream)
     scripts = upstream / "scripts"
     scripts.mkdir()
-    (scripts / "worktree-doctor.sh").write_text(
-        f"#!/usr/bin/env bash\nexit {doctor_exit}\n", encoding="utf-8"
-    )
-    (scripts / "worktree-doctor.sh").chmod(0o755)
+    if doctor_exit is not None:
+        (scripts / "worktree-doctor.sh").write_text(
+            f"#!/usr/bin/env bash\nexit {doctor_exit}\n", encoding="utf-8"
+        )
+        (scripts / "worktree-doctor.sh").chmod(0o755)
     helper_source = Path(__file__).resolve().parents[3] / "scripts" / "target-dir-for-branch.sh"
     if helper_source.exists():
         helper_target = scripts / "target-dir-for-branch.sh"

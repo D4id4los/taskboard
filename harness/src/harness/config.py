@@ -32,6 +32,35 @@ MILESTONE_ORDER: tuple[str, ...] = ("pipeline-harness", "v0.2", "nextcloud-files
 #: is absent (design §8's "now + 30 d (config)").
 DEFAULT_LOOK_CADENCE_DAYS = 30
 
+# --- the chunk-4 path/constant facts (D12): named, cross-referenced,
+# --- never re-derived from the scripts they belong to (P2: the floors,
+# --- budgets and eviction rules live in the scripts alone). ---
+
+#: The doctor seam's scratch root (D6): the fetched doctor copy is
+#: written here — under /var/tmp, never /tmp (the #1043 tmpfs law).
+#: Tests inject their own scratch dir; this is the production default.
+DOCTOR_SCRATCH_DIR = Path("/var/tmp/taskboard-harness")
+
+#: The scheme-D target root (D12): the helper's own default
+#: (target-dir-for-branch.sh:32) and the doctor's audit root
+#: (worktree-doctor.sh:137). The helper resolves per-branch dirs from
+#: it; the harness never computes one itself.
+TARGET_ROOT = Path("/var/tmp/taskboard-target")
+
+#: The worktree grace window (D12): the doctor's
+#: ``WORKTREE_DOCTOR_GRACE_HOURS`` default (worktree-doctor.sh:264).
+#: classify() takes it as an argument; the doctor's own knob stays the
+#: doctor's.
+WORKTREE_GRACE_HOURS = 2
+
+#: The prewarm harness-side budget (D8/D12): cross-referenced with the
+#: memory gate's own MEMORY_GATE_TIMEOUT (3600) — the gate holds the
+#: run; this bound is the verb's elapsed-time verdict.
+PREWARM_TIMEOUT_SECONDS = 3600
+
+#: The ``wt status --watch`` refresh interval (D18).
+STATUS_WATCH_SECONDS = 30
+
 
 @dataclass(frozen=True)
 class VersionInfo:
