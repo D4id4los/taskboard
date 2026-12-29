@@ -40,10 +40,54 @@ def _run_and_capture(argv: list[str], seams: Seams, capsys: pytest.CaptureFixtur
     return capsys.readouterr().out
 
 
-def test_verb_table_covers_the_three_foundation_verbs() -> None:
-    assert set(VERBS) == {("version", ""), ("log", "show"), ("log", "tail")}
+def test_verb_table_covers_foundation_and_chunk2_verbs() -> None:
+    # The exact-set pin (D2.16): extended in place for chunk 2 — the
+    # assertion stays exact-set, strictly stronger than the chunk-1 pin.
+    assert set(VERBS) == {
+        ("version", ""),
+        ("log", "show"),
+        ("log", "tail"),
+        ("issue", "search"),
+        ("issue", "show"),
+        ("issue", "labels-check"),
+        ("issue", "create"),
+        ("issue", "close"),
+        ("issue", "reopen"),
+        ("issue", "comment"),
+        ("issue", "edit"),
+        ("issue", "label-add"),
+        ("issue", "label-remove"),
+        ("issue", "label-set"),
+        ("issue", "link"),
+        ("issue", "milestone-set"),
+        ("milestone", "list"),
+        ("milestone", "create"),
+        ("milestone", "edit"),
+        ("milestone", "close"),
+    }
     schemas = {spec.schema for spec in VERBS.values()}
-    assert schemas == {"harness/version", "harness/log/show", "harness/log/tail"}
+    assert schemas == {
+        "harness/version",
+        "harness/log/show",
+        "harness/log/tail",
+        "harness/issue/search",
+        "harness/issue/show",
+        "harness/issue/labels-check",
+        "harness/issue/create",
+        "harness/issue/close",
+        "harness/issue/reopen",
+        "harness/issue/comment",
+        "harness/issue/edit",
+        "harness/issue/label-add",
+        "harness/issue/label-remove",
+        "harness/issue/label-set",
+        "harness/issue/link",
+        "harness/issue/milestone-set",
+        "harness/milestone/list",
+        "harness/milestone/create",
+        "harness/milestone/edit",
+        "harness/milestone/close",
+    }
 
 
 def test_unknown_verb_is_usage_exit_4() -> None:

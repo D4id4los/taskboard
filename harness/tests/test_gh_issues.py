@@ -43,6 +43,7 @@ from harness.gh.issues import (
     issue_list,
     issue_reopen,
     issue_search,
+    issues_labels_scan,
     label_add,
     label_list,
     label_remove,
@@ -217,6 +218,19 @@ def test_label_list_returns_typed_labels(
     assert labels == (Label(name="bug", color="d73a4a", description=None, is_default=False),)
     argv = fake_runner.calls[0]
     assert argv[:5] == ["gh", "label", "list", "--repo", "D4id4los/taskboard"]
+
+
+def test_labels_scan_corpus_cap_is_typed_tooling(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock, sleeper_recorder: RecordingSleeper
+) -> None:
+    rows = [issue_cli_json(number=n, title=f"t{n}") for n in range(2)]
+    fake_runner._scripted = [_cli_result(rows)]
+    client = _client(
+        fake_runner, tmp_path, fake_clock, sleeper_recorder, policy=GhPolicy(corpus_limit=2)
+    )
+    with pytest.raises(Tooling):
+        issues_labels_scan(client)
+    assert len(fake_runner.calls) == 1  # the corpus read; never a silent partial green
 
 
 # --- Part 2 (T-3.7-3.23): guarded writes, markers, similarity ---
