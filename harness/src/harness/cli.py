@@ -1,23 +1,53 @@
 """The CLI: argument parsing and rendering, nothing else (the module law).
 
 The verb table is declarative data (D4): each :class:`VerbSpec` carries
-its parser-construction flags and the handler wiring over the injected
-seams; the domain handlers live in :mod:`harness.config` and
-:mod:`harness.logstore`. This module never imports a subprocess — the
-AST scan in ``tests/test_cli.py`` pins that line as a fact.
+its parser-construction flags/positionals and the handler wiring over
+the injected seams; the domain handlers live in :mod:`harness.config`,
+:mod:`harness.logstore` and :mod:`harness.gh`. This module never
+imports a subprocess — the AST scan in ``tests/test_cli.py`` pins that
+line as a fact.
 """
 
 import argparse
+import dataclasses
 import json
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import NoReturn
 
+from harness.clock import Clock, SystemClock
 from harness.config import harness_home, version_info
 from harness.errors import ExitCode, HarnessError, Usage, exit_code_for
-from harness.logstore import Event, event_document, show_events, tail_events
+from harness.gh.client import GhClient
+from harness.gh.issues import (
+    LINK_KINDS,
+    Issue,
+    issue_close,
+    issue_comment,
+    issue_create,
+    issue_edit,
+    issue_get,
+    issue_link,
+    issue_reopen,
+    issue_search,
+    issues_labels_scan,
+    label_add,
+    label_remove,
+    label_set,
+)
+from harness.gh.labels import validate_labels
+from harness.gh.milestones import (
+    Milestone,
+    issue_milestone_set,
+    milestone_close,
+    milestone_create,
+    milestone_edit,
+    milestone_list,
+)
+from harness.logstore import Event, EventStore, event_document, show_events, tail_events
 from harness.output import (
     colour_enabled,
     error_document,
@@ -25,6 +55,7 @@ from harness.output import (
     render_table,
 )
 from harness.runner import RealRunner, SubprocessRunner
+from harness.sleep import Sleeper, SystemSleeper
 
 #: ``harness log tail``'s default depth, overridable with ``--count``.
 TAIL_DEFAULT_COUNT = 20
@@ -32,20 +63,27 @@ TAIL_DEFAULT_COUNT = 20
 
 @dataclass(frozen=True)
 class Seams:
-    """The seams ``main`` wires: the runner, the environment, the TTY."""
+    """The seams ``main`` wires: the runner, the environment, the TTY,
+    the clock and the sleeper (D2.10 — defaulted so chunk-1 keyword
+    constructions keep working)."""
 
     runner: SubprocessRunner
     env: Mapping[str, str]
     isatty: bool
+    clock: Clock = field(default_factory=SystemClock)
+    sleeper: Sleeper = field(default_factory=SystemSleeper)
 
 
 @dataclass(frozen=True)
 class VerbOutput:
-    """What a verb renders: its JSON payload and its human table."""
+    """What a verb renders: its JSON payload, its human table, and the
+    contract exit code (check verbs carry 0/1; action verbs the
+    default 0)."""
 
     json_payload: Mapping[str, object]
     headers: tuple[str, ...]
     rows: tuple[tuple[str, ...], ...]
+    exit_code: int = int(ExitCode.OK)
 
 
 @dataclass(frozen=True)
@@ -56,17 +94,29 @@ class FlagSpec:
     dest: str
     default: object = None
     type: type[str] | type[int] = str
+    action: str | None = None  # "append" / "store_true"
+
+
+@dataclass(frozen=True)
+class PositionalSpec:
+    """One verb positional's parser-construction data (D2.10)."""
+
+    name: str
+    type: type[str] | type[int] = str
+    optional: bool = False  # nargs="?", default None
 
 
 @dataclass(frozen=True)
 class VerbSpec:
-    """One verb of the surface: its key, schema, flags and wiring."""
+    """One verb of the surface: its key, schema, flags, positionals and
+    wiring."""
 
     noun: str
     verb: str  # "" for the noun-less ``harness version``
     schema: str
     flags: tuple[FlagSpec, ...]
     run: Callable[[Seams, Mapping[str, object]], VerbOutput]
+    positionals: tuple[PositionalSpec, ...] = ()
 
 
 def _run_version(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
@@ -126,8 +176,488 @@ def _run_log_tail(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
 _RUN_FLAG = FlagSpec(name="--run", dest="run")
 _COUNT_FLAG = FlagSpec(name="--count", dest="count", default=TAIL_DEFAULT_COUNT, type=int)
 
+
+# --- gh verb wiring (D2.10): construct the client from the seams, call
+# --- the library verb, map the typed result to a VerbOutput. ---
+
+
+def _gh_client(seams: Seams) -> GhClient:
+    return GhClient(
+        runner=seams.runner,
+        clock=seams.clock,
+        sleeper=seams.sleeper,
+        store=EventStore(home=harness_home(seams.env)),
+    )
+
+
+def _required_str(flags: Mapping[str, object], key: str) -> str:
+    value = flags.get(key)
+    if isinstance(value, str) and value:
+        return value
+    raise Usage
+
+
+def _required_int(flags: Mapping[str, object], key: str) -> int:
+    value = flags.get(key)
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    raise Usage
+
+
+def _optional_str(flags: Mapping[str, object], key: str) -> str | None:
+    value = flags.get(key)
+    return value if isinstance(value, str) else None
+
+
+def _label_values(flags: Mapping[str, object]) -> tuple[str, ...]:
+    value = flags.get("label")
+    if isinstance(value, list):
+        return tuple(item for item in value if isinstance(item, str))
+    return ()
+
+
+def _required_file_text(flags: Mapping[str, object], key: str) -> str:
+    """Bodies come from files, never inline strings (design §7)."""
+    path_value = _required_str(flags, key)
+    try:
+        return Path(path_value).read_text(encoding="utf-8")
+    except OSError as error:
+        raise Usage from error
+
+
+def _issue_document(issue: Issue) -> dict[str, object]:
+    return {
+        "number": issue.number,
+        "title": issue.title,
+        "state": issue.state,
+        "created_at": issue.created_at,
+        "updated_at": issue.updated_at,
+        "closed_at": issue.closed_at,
+        "labels": list(issue.labels),
+        "milestone": issue.milestone,
+        "body": issue.body,
+        "state_reason": issue.state_reason,
+        "url": issue.url,
+    }
+
+
+def _milestone_document(milestone: Milestone) -> dict[str, object]:
+    return {
+        "number": milestone.number,
+        "title": milestone.title,
+        "description": milestone.description,
+        "state": milestone.state,
+        "due_on": milestone.due_on,
+        "open_issues": milestone.open_issues,
+        "closed_issues": milestone.closed_issues,
+    }
+
+
+def _run_issue_search(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    limit_value = flags.get("limit")
+    limit = limit_value if isinstance(limit_value, int) else 30
+    issues = issue_search(_gh_client(seams), _required_str(flags, "query"), limit=limit)
+    return VerbOutput(
+        json_payload={"count": len(issues), "issues": [_issue_document(i) for i in issues]},
+        headers=("number", "title", "state"),
+        rows=tuple((str(i.number), i.title, i.state) for i in issues),
+    )
+
+
+def _run_issue_show(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    issue = issue_get(_gh_client(seams), _required_int(flags, "number"))
+    return VerbOutput(
+        json_payload={"issue": _issue_document(issue)},
+        headers=("field", "value"),
+        rows=(
+            ("number", str(issue.number)),
+            ("title", issue.title),
+            ("state", issue.state),
+            ("labels", ",".join(issue.labels)),
+            ("milestone", issue.milestone or ""),
+            ("url", issue.url or ""),
+        ),
+    )
+
+
+def _validate_issue_labels(issue: Issue) -> list[dict[str, object]]:
+    """One typed document per violation of the issue's label set."""
+    documents: list[dict[str, object]] = []
+    for violation in validate_labels(issue.labels):
+        document: dict[str, object] = {"kind": type(violation).__name__}
+        document.update(dataclasses.asdict(violation))
+        documents.append(document)
+    return documents
+
+
+def _run_labels_check(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    number = flags.get("number")
+    check_all = flags.get("all") is True
+    client = _gh_client(seams)
+    if check_all:
+        issues = issues_labels_scan(client)
+    elif isinstance(number, int):
+        issues = (issue_get(client, number),)
+    else:
+        raise Usage
+    checked = 0
+    violations: list[dict[str, object]] = []
+    rows: list[tuple[str, ...]] = []
+    for issue in issues:
+        checked += 1
+        findings = _validate_issue_labels(issue)
+        if findings:
+            violations.append({"number": issue.number, "violations": findings})
+            rows.extend((str(issue.number), str(f["kind"])) for f in findings)
+        else:
+            rows.append((str(issue.number), "ok"))
+    return VerbOutput(
+        json_payload={"checked": checked, "violations": violations},
+        headers=("number", "violation"),
+        rows=tuple(rows),
+        exit_code=int(ExitCode.RED) if violations else int(ExitCode.OK),
+    )
+
+
+def _run_issue_create(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    ref = issue_create(
+        _gh_client(seams),
+        title=_required_str(flags, "title"),
+        body=_required_file_text(flags, "body_file"),
+        labels=_label_values(flags),
+        confirm_not_duplicate=flags.get("confirm_not_duplicate") is True,
+    )
+    return VerbOutput(
+        json_payload={"number": ref.number, "url": ref.url},
+        headers=("number", "url"),
+        rows=((str(ref.number), ref.url or ""),),
+    )
+
+
+def _run_issue_close(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    ref = issue_close(
+        _gh_client(seams),
+        _required_int(flags, "number"),
+        _required_file_text(flags, "evidence_file"),
+    )
+    return VerbOutput(
+        json_payload={"comment_id": ref.id, "url": ref.url},
+        headers=("comment-id", "url"),
+        rows=((str(ref.id), ref.url or ""),),
+    )
+
+
+def _run_issue_reopen(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    ref = issue_reopen(
+        _gh_client(seams), _required_int(flags, "number"), _required_str(flags, "new_information")
+    )
+    return VerbOutput(
+        json_payload={"comment_id": ref.id, "url": ref.url},
+        headers=("comment-id", "url"),
+        rows=((str(ref.id), ref.url or ""),),
+    )
+
+
+def _run_issue_comment(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    ref = issue_comment(
+        _gh_client(seams), _required_int(flags, "number"), _required_file_text(flags, "body_file")
+    )
+    return VerbOutput(
+        json_payload={"comment_id": ref.id, "url": ref.url},
+        headers=("comment-id", "url"),
+        rows=((str(ref.id), ref.url or ""),),
+    )
+
+
+def _run_issue_edit(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    title = _optional_str(flags, "title")
+    body_file = _optional_str(flags, "body_file")
+    if title is None and body_file is None:
+        raise Usage
+    body = None if body_file is None else _required_file_text(flags, "body_file")
+    issue = issue_edit(_gh_client(seams), _required_int(flags, "number"), title=title, body=body)
+    return VerbOutput(
+        json_payload={"issue": _issue_document(issue)},
+        headers=("number", "title"),
+        rows=((str(issue.number), issue.title),),
+    )
+
+
+def _run_label_add(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    labels = label_add(_gh_client(seams), _required_int(flags, "number"), _label_values(flags))
+    return VerbOutput(
+        json_payload={"labels": [label.name for label in labels]},
+        headers=("label",),
+        rows=tuple((label.name,) for label in labels),
+    )
+
+
+def _run_label_remove(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    labels = label_remove(_gh_client(seams), _required_int(flags, "number"), _label_values(flags))
+    return VerbOutput(
+        json_payload={"labels": [label.name for label in labels]},
+        headers=("label",),
+        rows=tuple((label.name,) for label in labels),
+    )
+
+
+def _run_label_set(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    labels = label_set(_gh_client(seams), _required_int(flags, "number"), _label_values(flags))
+    return VerbOutput(
+        json_payload={"labels": [label.name for label in labels]},
+        headers=("label",),
+        rows=tuple((label.name,) for label in labels),
+    )
+
+
+def _run_issue_link(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    kind = _required_str(flags, "kind")
+    if kind not in LINK_KINDS:
+        raise Usage
+    ref = issue_link(
+        _gh_client(seams), _required_int(flags, "a"), _required_int(flags, "b"), kind=kind
+    )
+    return VerbOutput(
+        json_payload={"comment_id": ref.id, "url": ref.url},
+        headers=("comment-id", "url"),
+        rows=((str(ref.id), ref.url or ""),),
+    )
+
+
+def _run_issue_milestone_set(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    milestone_name = _required_str(flags, "milestone")
+    number = _required_int(flags, "number")
+    resolved: str | None = None if milestone_name == "none" else milestone_name
+    issue_milestone_set(_gh_client(seams), number, resolved)
+    return VerbOutput(
+        json_payload={"issue": number, "milestone": resolved},
+        headers=("issue", "milestone"),
+        rows=((str(number), resolved or "cleared"),),
+    )
+
+
+def _run_milestone_list(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    state = _optional_str(flags, "state") or "open"
+    milestones = milestone_list(_gh_client(seams), state=state)
+    return VerbOutput(
+        json_payload={
+            "count": len(milestones),
+            "milestones": [_milestone_document(m) for m in milestones],
+        },
+        headers=("number", "title", "state", "open", "closed"),
+        rows=tuple(
+            (str(m.number), m.title, m.state, str(m.open_issues), str(m.closed_issues))
+            for m in milestones
+        ),
+    )
+
+
+def _run_milestone_create(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    milestone = milestone_create(
+        _gh_client(seams),
+        _required_str(flags, "title"),
+        description=_optional_str(flags, "description"),
+        due_on=_optional_str(flags, "due_on"),
+    )
+    return VerbOutput(
+        json_payload={"milestone": _milestone_document(milestone)},
+        headers=("number", "title", "state"),
+        rows=((str(milestone.number), milestone.title, milestone.state),),
+    )
+
+
+def _run_milestone_edit(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    title = _optional_str(flags, "title")
+    description = _optional_str(flags, "description")
+    due_on = _optional_str(flags, "due_on")
+    if title is None and description is None and due_on is None:
+        raise Usage
+    milestone = milestone_edit(
+        _gh_client(seams),
+        _required_int(flags, "number"),
+        title=title,
+        description=description,
+        due_on=due_on,
+    )
+    return VerbOutput(
+        json_payload={"milestone": _milestone_document(milestone)},
+        headers=("number", "title", "state"),
+        rows=((str(milestone.number), milestone.title, milestone.state),),
+    )
+
+
+def _run_milestone_close(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    milestone = milestone_close(_gh_client(seams), _required_int(flags, "number"))
+    return VerbOutput(
+        json_payload={"milestone": _milestone_document(milestone)},
+        headers=("number", "title", "state"),
+        rows=((str(milestone.number), milestone.title, milestone.state),),
+    )
+
+
+#: The chunk-2 verbs (D2.10's wiring table).
+_ISSUE_FLAGS_CREATE = (
+    FlagSpec(name="--title", dest="title"),
+    FlagSpec(name="--body-file", dest="body_file"),
+    FlagSpec(name="--label", dest="label", action="append"),
+    FlagSpec(
+        name="--confirm-not-duplicate",
+        dest="confirm_not_duplicate",
+        action="store_true",
+        default=False,
+    ),
+)
+_LABEL_FLAGS = (FlagSpec(name="--label", dest="label", action="append"),)
+
+VERBS_GH: dict[tuple[str, str], VerbSpec] = {
+    ("issue", "search"): VerbSpec(
+        noun="issue",
+        verb="search",
+        schema="harness/issue/search",
+        flags=(FlagSpec(name="--limit", dest="limit", default=30, type=int),),
+        run=_run_issue_search,
+        positionals=(PositionalSpec(name="query"),),
+    ),
+    ("issue", "show"): VerbSpec(
+        noun="issue",
+        verb="show",
+        schema="harness/issue/show",
+        flags=(),
+        run=_run_issue_show,
+        positionals=(PositionalSpec(name="number", type=int),),
+    ),
+    ("issue", "labels-check"): VerbSpec(
+        noun="issue",
+        verb="labels-check",
+        schema="harness/issue/labels-check",
+        flags=(FlagSpec(name="--all", dest="all", action="store_true", default=False),),
+        run=_run_labels_check,
+        positionals=(PositionalSpec(name="number", type=int, optional=True),),
+    ),
+    ("issue", "create"): VerbSpec(
+        noun="issue",
+        verb="create",
+        schema="harness/issue/create",
+        flags=_ISSUE_FLAGS_CREATE,
+        run=_run_issue_create,
+    ),
+    ("issue", "close"): VerbSpec(
+        noun="issue",
+        verb="close",
+        schema="harness/issue/close",
+        flags=(FlagSpec(name="--evidence-file", dest="evidence_file"),),
+        run=_run_issue_close,
+        positionals=(PositionalSpec(name="number", type=int),),
+    ),
+    ("issue", "reopen"): VerbSpec(
+        noun="issue",
+        verb="reopen",
+        schema="harness/issue/reopen",
+        flags=(FlagSpec(name="--new-information", dest="new_information"),),
+        run=_run_issue_reopen,
+        positionals=(PositionalSpec(name="number", type=int),),
+    ),
+    ("issue", "comment"): VerbSpec(
+        noun="issue",
+        verb="comment",
+        schema="harness/issue/comment",
+        flags=(FlagSpec(name="--body-file", dest="body_file"),),
+        run=_run_issue_comment,
+        positionals=(PositionalSpec(name="number", type=int),),
+    ),
+    ("issue", "edit"): VerbSpec(
+        noun="issue",
+        verb="edit",
+        schema="harness/issue/edit",
+        flags=(
+            FlagSpec(name="--title", dest="title"),
+            FlagSpec(name="--body-file", dest="body_file"),
+        ),
+        run=_run_issue_edit,
+        positionals=(PositionalSpec(name="number", type=int),),
+    ),
+    ("issue", "label-add"): VerbSpec(
+        noun="issue",
+        verb="label-add",
+        schema="harness/issue/label-add",
+        flags=_LABEL_FLAGS,
+        run=_run_label_add,
+        positionals=(PositionalSpec(name="number", type=int),),
+    ),
+    ("issue", "label-remove"): VerbSpec(
+        noun="issue",
+        verb="label-remove",
+        schema="harness/issue/label-remove",
+        flags=_LABEL_FLAGS,
+        run=_run_label_remove,
+        positionals=(PositionalSpec(name="number", type=int),),
+    ),
+    ("issue", "label-set"): VerbSpec(
+        noun="issue",
+        verb="label-set",
+        schema="harness/issue/label-set",
+        flags=_LABEL_FLAGS,
+        run=_run_label_set,
+        positionals=(PositionalSpec(name="number", type=int),),
+    ),
+    ("issue", "link"): VerbSpec(
+        noun="issue",
+        verb="link",
+        schema="harness/issue/link",
+        flags=(FlagSpec(name="--kind", dest="kind"),),
+        run=_run_issue_link,
+        positionals=(PositionalSpec(name="a", type=int), PositionalSpec(name="b", type=int)),
+    ),
+    ("issue", "milestone-set"): VerbSpec(
+        noun="issue",
+        verb="milestone-set",
+        schema="harness/issue/milestone-set",
+        flags=(),
+        run=_run_issue_milestone_set,
+        positionals=(PositionalSpec(name="number", type=int), PositionalSpec(name="milestone")),
+    ),
+    ("milestone", "list"): VerbSpec(
+        noun="milestone",
+        verb="list",
+        schema="harness/milestone/list",
+        flags=(FlagSpec(name="--state", dest="state", default="open"),),
+        run=_run_milestone_list,
+    ),
+    ("milestone", "create"): VerbSpec(
+        noun="milestone",
+        verb="create",
+        schema="harness/milestone/create",
+        flags=(
+            FlagSpec(name="--title", dest="title"),
+            FlagSpec(name="--description", dest="description"),
+            FlagSpec(name="--due-on", dest="due_on"),
+        ),
+        run=_run_milestone_create,
+    ),
+    ("milestone", "edit"): VerbSpec(
+        noun="milestone",
+        verb="edit",
+        schema="harness/milestone/edit",
+        flags=(
+            FlagSpec(name="--title", dest="title"),
+            FlagSpec(name="--description", dest="description"),
+            FlagSpec(name="--due-on", dest="due_on"),
+        ),
+        run=_run_milestone_edit,
+        positionals=(PositionalSpec(name="number", type=int),),
+    ),
+    ("milestone", "close"): VerbSpec(
+        noun="milestone",
+        verb="close",
+        schema="harness/milestone/close",
+        flags=(),
+        run=_run_milestone_close,
+        positionals=(PositionalSpec(name="number", type=int),),
+    ),
+}
+
 #: The declarative verb table (D4) — chunk 1's three foundation verbs.
-VERBS: dict[tuple[str, str], VerbSpec] = {
+_VERBS_FOUNDATION: dict[tuple[str, str], VerbSpec] = {
     ("version", ""): VerbSpec(
         noun="version",
         verb="",
@@ -150,6 +680,9 @@ VERBS: dict[tuple[str, str], VerbSpec] = {
         run=_run_log_tail,
     ),
 }
+
+#: The whole surface: foundation plus the chunk-2 gh verbs.
+VERBS: dict[tuple[str, str], VerbSpec] = {**_VERBS_FOUNDATION, **VERBS_GH}
 
 
 class _Parser(argparse.ArgumentParser):
@@ -184,9 +717,24 @@ def _build_parser() -> _Parser:
             for spec in specs:
                 verb_parser = verb_subparsers.add_parser(spec.verb)
                 for flag in spec.flags:
-                    verb_parser.add_argument(
-                        flag.name, dest=flag.dest, default=flag.default, type=flag.type
-                    )
+                    if flag.action is None:
+                        verb_parser.add_argument(
+                            flag.name, dest=flag.dest, default=flag.default, type=flag.type
+                        )
+                    else:
+                        verb_parser.add_argument(
+                            flag.name,
+                            dest=flag.dest,
+                            action=flag.action,
+                            default=flag.default,
+                        )
+                for positional in spec.positionals:
+                    if positional.optional:
+                        verb_parser.add_argument(
+                            positional.name, type=positional.type, nargs="?", default=None
+                        )
+                    else:
+                        verb_parser.add_argument(positional.name, type=positional.type)
     return parser
 
 
@@ -219,7 +767,7 @@ def _emit(output: VerbOutput, schema: str, options: Options) -> int:
                 colour=options.colour,
             )
         )
-    return int(ExitCode.OK)
+    return output.exit_code
 
 
 def _emit_error(schema: str, error: HarnessError, options: Options) -> int:
@@ -247,6 +795,8 @@ def main(argv: Sequence[str] | None = None, *, seams: Seams | None = None) -> in
         flags: dict[str, object] = {
             flag.dest: getattr(args, flag.dest, flag.default) for flag in spec.flags
         }
+        for positional in spec.positionals:
+            flags[positional.name] = getattr(args, positional.name, None)
         output = spec.run(resolved, flags)
     except HarnessError as error:
         return _emit_error(schema, error, options)

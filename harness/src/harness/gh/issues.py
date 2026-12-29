@@ -296,6 +296,17 @@ def label_list(client: GhClient) -> tuple[Label, ...]:
     return tuple(Label.from_cli_json(row) for row in rows)
 
 
+def issues_labels_scan(client: GhClient) -> tuple[Issue, ...]:
+    """``issue labels check --all``'s corpus: the open issues at the
+    configured cap. Hitting the cap means the scan would be partial —
+    typed Tooling (exit 5), never a silent partial green (D2.5's floor
+    law; the lane-watch could-not-check)."""
+    issues = issue_list(client, state="open", limit=client.policy.corpus_limit)
+    if len(issues) >= client.policy.corpus_limit:
+        raise Tooling("open-issue corpus hit the limit; the labels scan would be partial")
+    return issues
+
+
 # --- write-verb argv builders (pure; D2.1's carrier table) ---
 
 
