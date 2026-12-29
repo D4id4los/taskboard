@@ -8,6 +8,7 @@ are injected; nothing touches the network and nothing sleeps.
 import inspect
 import json
 import string
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -22,8 +23,25 @@ from harness.clock import Clock
 from harness.config import REPOSITORY_SLUG
 from harness.gh import WRITE_ARGV_BUILDERS
 from harness.gh.client import GhClient, GhPolicy, HttpError, RateLimited, Transport, marker_key
-from harness.gh.issues import issue_comment_argv
-from harness.gh.milestones import milestone_create_argv
+from harness.gh.issues import (
+    issue_close,
+    issue_comment,
+    issue_comment_argv,
+    issue_create,
+    issue_edit,
+    issue_link,
+    issue_reopen,
+    label_add,
+    label_remove,
+    label_set,
+)
+from harness.gh.milestones import (
+    issue_milestone_set,
+    milestone_close,
+    milestone_create,
+    milestone_create_argv,
+    milestone_edit,
+)
 from harness.logstore import EventKind, EventStore, show_events
 from harness.runner import FakeRunner
 from harness.sleep import Sleeper
@@ -248,3 +266,26 @@ def test_body_content_never_appears_in_argv(tmp_path: Path) -> None:
     argv = issue_comment_argv(7, body_path)
     assert all(token not in element for element in argv)
     assert str(body_path) in argv
+
+
+def test_no_guarded_write_verb_has_a_repository_parameter() -> None:
+    # The other half of T-1.13's "both sides" (D2.1): the guarded write
+    # verbs themselves, not only their argv builders.
+    guarded: list[Callable[..., object]] = [
+        issue_create,
+        issue_comment,
+        issue_close,
+        issue_reopen,
+        issue_edit,
+        label_add,
+        label_remove,
+        label_set,
+        issue_link,
+        issue_milestone_set,
+        milestone_create,
+        milestone_edit,
+        milestone_close,
+    ]
+    for verb in guarded:
+        parameters = inspect.signature(verb).parameters
+        assert not ({"repo", "repository"} & set(parameters)), verb.__name__
