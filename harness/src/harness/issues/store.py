@@ -25,6 +25,10 @@ from harness.issues.markers import ParsedLink, parse_link_markers
 #: open (D3.3).
 SCHEMA_VERSION = 1
 
+#: The verbatim gh CLI spelling of an open row (D3.2: sync is the only
+#: writer, nothing translates); rank/due compare against this constant.
+OPEN_STATE = "OPEN"
+
 #: The connection type the store hands out (the pragmas are the point;
 #: the alias keeps callers' annotations short).
 Connection = sqlite3.Connection
@@ -353,6 +357,22 @@ def put_cursor(conn: sqlite3.Connection, key: str, value: str, *, updated_at: st
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
             (key, value, updated_at),
         )
+
+
+def open_issues_with_look(conn: sqlite3.Connection) -> Iterator[tuple[StoredIssue, str | None]]:
+    """Every open cached row joined with its scheduled look, in number
+    order — the ``issue due`` listing's reader."""
+    rows = conn.execute(
+        "SELECT issue.number, issue.title, issue.body, issue.state, issue.labels_json, "
+        "issue.milestone, issue.created_at, issue.updated_at, issue.closed_at, "
+        "issue.fetched_at, enrichment.next_look_at "
+        "FROM issue LEFT JOIN enrichment ON issue.number = enrichment.number "
+        "WHERE issue.state = ? ORDER BY issue.number",
+        (OPEN_STATE,),
+    ).fetchall()
+    for row in rows:
+        cells = tuple(row)
+        yield _stored_issue(cells[:10]), _optional_text(cells[10])
 
 
 # --- private cell narrowers (the store's wire-drift discipline: the
