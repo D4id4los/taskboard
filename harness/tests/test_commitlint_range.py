@@ -8,11 +8,11 @@ errors against real git. The CLI exit codes are the verb's layer
 (test_cli_commit.py).
 """
 
-import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+from fixtures.git_repo import commit_file, init_repo, run_git
 
 from harness.commitlint.lint import BadType, DuplicateSubject, MissingSpdx
 from harness.commitlint.range import lint_range
@@ -107,43 +107,14 @@ def test_non_rs_added_files_are_never_fetched() -> None:
 # --- B7: range behaviour on real fixture repositories ---
 
 
-def _run_git(args: Sequence[str], cwd: Path) -> str:
-    completed = subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
-    return completed.stdout
-
-
-def _init_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    _run_git(["init", "-b", "main"], cwd=repo)
-    _run_git(["config", "user.email", "agent@example.invalid"], cwd=repo)
-    _run_git(["config", "user.name", "Agent"], cwd=repo)
-    _run_git(["config", "commit.gpgsign", "false"], cwd=repo)
-    monkeypatch.chdir(repo)
-    return repo
-
-
-def _commit_file(repo: Path, tmp_path: Path, subject: str, body: str, filename: str) -> str:
-    message = tmp_path / "commit-msg.txt"
-    message.write_text(f"{subject}\n\n{body}\n", encoding="utf-8")
-    target = repo / filename
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text("content\n", encoding="utf-8")
-    _run_git(["add", "--", filename], cwd=repo)
-    _run_git(["commit", "-F", str(message)], cwd=repo)
-    return _run_git(["rev-parse", "HEAD"], cwd=repo).strip()
-
-
 def test_range_lints_each_commit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    repo = _init_repo(tmp_path, monkeypatch)
+    repo = init_repo(tmp_path, monkeypatch)
     # A root commit the range's base sits behind: `base..HEAD` excludes
     # the base itself, so the two linted commits are the good one and
     # the bad one.
-    _commit_file(repo, tmp_path, "chore(repo): the root commit", "Why.", "docs/0.org")
-    base = _commit_file(
-        repo, tmp_path, "fix(ui): Tab walks into the calendar", "Why.", "docs/a.org"
-    )
-    bad = _commit_file(repo, tmp_path, "build(deps): bump notify to 7", "Bump.", "docs/b.org")
+    commit_file(repo, tmp_path, "chore(repo): the root commit", "Why.", "docs/0.org")
+    base = commit_file(repo, tmp_path, "fix(ui): Tab walks into the calendar", "Why.", "docs/a.org")
+    bad = commit_file(repo, tmp_path, "build(deps): bump notify to 7", "Bump.", "docs/b.org")
     findings = lint_range(RealRunner(), f"{base}..HEAD")
     assert [finding.sha for finding in findings.commits] == [bad]
     assert findings.commits[0].violations == (BadType(type="build"),)
@@ -157,14 +128,14 @@ def test_range_lints_each_commit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
 
 def test_range_skips_merge_commits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    repo = _init_repo(tmp_path, monkeypatch)
-    _commit_file(repo, tmp_path, "chore(repo): the root commit", "Why.", "docs/0.org")
-    base = _commit_file(repo, tmp_path, "fix(ui): the base commit", "Why.", "docs/a.org")
-    _run_git(["checkout", "-b", "side"], cwd=repo)
-    _commit_file(repo, tmp_path, "build(deps): the side bump", "Bump.", "docs/b.org")
-    _run_git(["checkout", "main"], cwd=repo)
-    _run_git(["merge", "--no-ff", "-m", "Merge branch 'side'", "side"], cwd=repo)
-    merge_sha = _run_git(["rev-parse", "HEAD"], cwd=repo).strip()
+    repo = init_repo(tmp_path, monkeypatch)
+    commit_file(repo, tmp_path, "chore(repo): the root commit", "Why.", "docs/0.org")
+    base = commit_file(repo, tmp_path, "fix(ui): the base commit", "Why.", "docs/a.org")
+    run_git(["checkout", "-b", "side"], cwd=repo)
+    commit_file(repo, tmp_path, "build(deps): the side bump", "Bump.", "docs/b.org")
+    run_git(["checkout", "main"], cwd=repo)
+    run_git(["merge", "--no-ff", "-m", "Merge branch 'side'", "side"], cwd=repo)
+    merge_sha = run_git(["rev-parse", "HEAD"], cwd=repo).strip()
     findings = lint_range(RealRunner(), f"{base}..HEAD")
     assert merge_sha not in [finding.sha for finding in findings.commits]
     assert len(findings.commits) == 1
@@ -174,11 +145,11 @@ def test_range_skips_merge_commits(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 def test_duplicate_subject_reported_once_with_both_shas(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    repo = _init_repo(tmp_path, monkeypatch)
-    _commit_file(repo, tmp_path, "chore(repo): the root commit", "Why.", "docs/0.org")
-    base = _commit_file(repo, tmp_path, "fix(ui): the base", "Why.", "docs/a.org")
-    first = _commit_file(repo, tmp_path, "docs(plan): the same title", "First.", "docs/b.org")
-    second = _commit_file(repo, tmp_path, "docs(plan): the same title", "Second.", "docs/c.org")
+    repo = init_repo(tmp_path, monkeypatch)
+    commit_file(repo, tmp_path, "chore(repo): the root commit", "Why.", "docs/0.org")
+    base = commit_file(repo, tmp_path, "fix(ui): the base", "Why.", "docs/a.org")
+    first = commit_file(repo, tmp_path, "docs(plan): the same title", "First.", "docs/b.org")
+    second = commit_file(repo, tmp_path, "docs(plan): the same title", "Second.", "docs/c.org")
     findings = lint_range(RealRunner(), f"{base}..HEAD")
     assert findings.duplicates == (
         DuplicateSubject(subject="docs(plan): the same title", commits=(first, second)),
@@ -187,8 +158,8 @@ def test_duplicate_subject_reported_once_with_both_shas(
 
 
 def test_unresolvable_range_raises_tooling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    repo = _init_repo(tmp_path, monkeypatch)
-    _commit_file(repo, tmp_path, "fix(ui): the base", "Why.", "docs/a.org")
+    repo = init_repo(tmp_path, monkeypatch)
+    commit_file(repo, tmp_path, "fix(ui): the base", "Why.", "docs/a.org")
     with pytest.raises(Tooling):
         lint_range(RealRunner(), "no-such-ref..HEAD")
 
@@ -200,7 +171,7 @@ def test_missing_binary_raises_tooling(tmp_path: Path, monkeypatch: pytest.Monke
         def run(self, argv: Sequence[str]) -> RunResult:
             raise FileNotFoundError("git")
 
-    repo = _init_repo(tmp_path, monkeypatch)
-    _commit_file(repo, tmp_path, "fix(ui): the base", "Why.", "docs/a.org")
+    repo = init_repo(tmp_path, monkeypatch)
+    commit_file(repo, tmp_path, "fix(ui): the base", "Why.", "docs/a.org")
     with pytest.raises(Tooling):
         lint_range(_AbsentBinaryRunner(), "origin/main..HEAD")
