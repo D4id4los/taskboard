@@ -82,6 +82,32 @@ def test_append_redacts_secrets_before_the_write(tmp_path: Path, fake_clock: Clo
     assert document["data"] == {"token": "ghp_***"}
 
 
+def test_spilled_payload_is_redacted_before_the_write(tmp_path: Path, fake_clock: Clock) -> None:
+    # Design §6's law covers the spill file too: a payload over 4 KiB
+    # carrying a secret is redacted before anything is written, and the
+    # event's bytes/sha256 still describe the file that actually landed.
+    home = tmp_path / "home"
+    payload_dir = tmp_path / "payloads"
+    store = EventStore(home=home)
+    append(
+        store,
+        make_event(
+            EventKind.GH_READ,
+            "harness",
+            {"blob": "x" * 5000, "token": "ghp_" + "a" * 30},
+            clock=fake_clock,
+        ),
+        payload_dir=payload_dir,
+    )
+    raw = next(payload_dir.iterdir()).read_text()
+    assert "ghp_***" in raw
+    assert "ghp_" + "a" * 30 not in raw
+    document = json.loads((home / "logs" / "events-2026-01-01.jsonl").read_text().splitlines()[0])
+    spilled = Path(document["payload_path"])
+    assert document["payload_bytes"] == spilled.stat().st_size
+    assert document["payload_sha256"] == hashlib.sha256(spilled.read_bytes()).hexdigest()
+
+
 @dataclass
 class RecordingLock:
     """The fake flock: serializes writers and logs the acquire/release pairs."""
