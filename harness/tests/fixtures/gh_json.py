@@ -135,7 +135,7 @@ def milestones_json(*rows: dict[str, Any]) -> bytes:
 def milestone_rest_json(
     *,
     number: int,
-    title: str,
+    title: str = "the milestone",
     description: str = "",
     state: str = "open",
     due_on: str | None = None,

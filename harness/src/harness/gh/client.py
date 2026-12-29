@@ -217,6 +217,12 @@ class GhClient:
             raise Transport(f"gh stdout was not JSON: {error.msg}") from error
         return parsed
 
+    def call_ok(self, argv: Sequence[str], *, write: bool) -> None:
+        """The no-output CLI carrier (``gh issue edit --milestone`` —
+        D2.1: "no JSON output; success = exit 0"). A nonzero exit is
+        the bounded-retry Transport, honest could-not-check."""
+        self._retry(argv, write, _classify_cli)
+
     def _log_attempt(
         self,
         argv: Sequence[str],
