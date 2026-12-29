@@ -336,6 +336,57 @@ jobs:
         # run here (#1675).
         run: bash tests/scripts/run-quality-gates-arrival-order-test.sh
 
+      - name: Install uv (pipx)
+        # The harness package's toolchain (#2383): uv is not
+        # preinstalled on the runner image (pipx is — the
+        # pinned-shellcheck step's precedent, #2240). One bounded
+        # retry carries the #1671 discipline over the PyPI fetch; the
+        # version line keeps the resolution loud. The interpreter is
+        # the runner's system python3: uv resolves it against the
+        # package's requires-python floor (>= 3.12) and downloads
+        # nothing.
+        run: |
+          pipx install uv \
+            || { sleep 15; pipx install --force uv; }
+          command -v uv
+          uv --version
+
+      - name: Harness lint
+        # The harness package's own gates (design §4 D2, #2383):
+        # ruff check, ruff format --check and mypy strict, resolved
+        # from the committed uv.lock (uv sync --locked) so CI and dev
+        # boxes run byte-identical tool versions. The python line
+        # prints the interpreter uv resolved — loud, not asserted:
+        # the floor is the contract, not a pin.
+        run: |
+          cd harness
+          uv sync --locked
+          uv run python --version
+          uv run ruff check .
+          uv run ruff format --check .
+          uv run mypy .
+
+      - name: Harness tests
+        # The harness package's pytest suite (#2383): seams and fakes
+        # only — no network, no sleeps (docs/testing_strategy.org
+        # §16). uv sync --locked is idempotent and warm after the
+        # lint step; repeated so the step stays self-contained.
+        run: |
+          cd harness
+          uv sync --locked
+          uv run pytest .
+
+      - name: Pre-Commit Harness Ruff Fixture Test
+        # Pins the pre-commit hook's harness-ruff block (Q10,
+        # #2383): the guard runs only on staged harness/ paths, ruff
+        # check and ruff format --check carry exactly the staged
+        # files, findings abort, and the block skips with zero uv
+        # invocations when nothing lintable is staged or uv is
+        # absent — a stub uv in a throwaway fixture repo (the
+        # pre-commit-shellcheck-test.sh pattern). Every
+        # tests/scripts/*-test.sh must run here (#1675).
+        run: bash tests/scripts/pre-commit-harness-ruff-test.sh
+
   msrv:
     name: MSRV Check
     runs-on: ubuntu-latest
