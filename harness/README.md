@@ -100,6 +100,65 @@ Live reads against the real repository run only with `HARNESS_SMOKE=1`
 HARNESS_SMOKE=1 uv run pytest tests/smoke
 ```
 
+## The commit verbs (chunk 6)
+
+The commit-message and commit-diff lints (design §11) over the
+measured commit grammar — every rule was admitted only at >= 99 %
+conformance over the landed subjects of `origin/main` (the table and
+its outliers live in the chunk plan,
+`.artifacts/plans/2026-12-29-harness-commit-lint-plan.md`). Violations
+and warnings are separate typed channels; **warnings never change an
+exit code**. There is no case rule and no subject-length violation
+(length over 72 warns).
+
+```sh
+cd harness
+uv run harness commit lint --message-file <message-file>   # one message, zero subprocesses
+uv run harness commit lint --range origin/main..HEAD       # a whole branch
+uv run harness commit make --message-file <f> -- <paths…>  # lint, add, commit
+uv run harness commit make --message-file <f> --all        # lint, add --all, commit
+```
+
+Exit codes for both verbs (`<verb>` in the JSON envelope is
+`harness/commit/lint` or `harness/commit/make`):
+
+| Code | `commit lint` | `commit make` |
+|---|---|---|
+| 0 | no violations (warnings allowed) | committed (hooks on) |
+| 1 | at least one violation | — |
+| 3 | — | refused: lint findings (`committed: false` + documents), a nonzero `git add` (`stage: "git-add"`), or a nonzero `git commit` (`stage: "git-commit"`, the hooks' verdict) |
+| 4 | neither or both of `--message-file`/`--range`; unreadable message file | no paths and no `--all`, `--all` with paths, missing/unreadable `--message-file` |
+| 5 | git failed or missing (unresolvable range included) | git failed or missing |
+
+Rule highlights: a new `.rs` file under `crates/taskboard-app/` or
+`crates/taskboard-ui-slint/` carries
+`// SPDX-License-Identifier: AGPL-3.0-only` as its line 1, every other
+crate `// SPDX-License-Identifier: MIT OR Apache-2.0`
+(`MissingSpdx`); a crate root without `#![forbid(unsafe_code)]`
+warns (`taskboard-ui-slint` is carved out). Merge commits are skipped
+by a range lint; a subject carried by more than one commit of the
+range is one `DuplicateSubject` finding naming all its shas.
+
+**Branch-range only.** The `MissingBody` rule (AGENTS §8: subjects
+carry a body) is law-derived, not subject-measured — a full-history
+range run would flood it with historical subject-only plan commits.
+Keep the documented spellings branch-local
+(`origin/main..HEAD`); the orchestrator's `dispatch verify` does the
+same.
+
+The verbs inherit the caller's cwd for git: run them from inside the
+worktree (the agent's normal posture).
+
+### The `commit-msg` hook shim — DISABLED
+
+`harness/hooks/commit-msg` is built and tested but **not installed**:
+ruling Q9 is "not yet", so `.githooks/` is unchanged and the hook does
+not run on commits. Its posture (pinned by the bash fixture test,
+CI's "Commit-Msg Shim Fixture Test" step): a lint finding (exit 1)
+blocks; uv absent or a lint that cannot run skips with a notice and
+never blocks. Cutover — moving it into `.githooks/commit-msg` — is
+chunk 11 (#2395).
+
 ## Development
 
 The dev-side gates, from `harness/` (CI's `Harness lint` / `Harness
