@@ -54,7 +54,10 @@ def test_unknown_verb_is_usage_exit_4() -> None:
 
 def test_cli_module_imports_no_subprocess() -> None:
     # The module-law line "cli.py never imports a subprocess": pinned by
-    # walking the import statements, not by review promise.
+    # walking the import statements, not by review promise. The os route
+    # is pinned at the call site too: cli.py imports os wholesale
+    # (os.environ), so an import-only scan would not see os.system(...)
+    # or os.popen(...).
     tree = ast.parse(_CLI_SOURCE.read_text(encoding="utf-8"))
     imported: set[str] = set()
     for node in ast.walk(tree):
@@ -68,6 +71,8 @@ def test_cli_module_imports_no_subprocess() -> None:
         match node:
             case ast.ImportFrom(module="os", names=names):
                 assert not any(alias.name == "system" for alias in names)
+            case ast.Call(func=ast.Attribute(attr=("system" | "popen"), value=ast.Name(id="os"))):
+                raise AssertionError("cli.py must not spawn processes via os.system/os.popen")
 
 
 def test_version_json_envelope(capsys: pytest.CaptureFixture[str]) -> None:
