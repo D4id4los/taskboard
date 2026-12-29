@@ -150,11 +150,15 @@ def test_rank_is_invariant_under_permutation(data: st.DataObject) -> None:
 # --- §4.3 tier precedence over feature pairs ---
 
 
-def _row_with_features(*features: int) -> RankRow:
+def _row_with_features(
+    number: int, *features: int, priority: str = "p2", effort: str = "effort:low"
+) -> RankRow:
     """The otherwise-actionable base carrying the named features.
     Builder 0 adds ``needs-design``, 1 ``blocked-upstream``, 2 a watch
     label, 3 an incomplete required set, 4 a future look; a builder
-    maps to its tier ``TIER_ORDER[builder + 1]`` when alone."""
+    maps to its tier ``TIER_ORDER[builder + 1]`` when alone. The
+    priority/effort labels swap within their kinds, so they move the
+    within-tier key without moving the tier."""
     labels = set(_COMPLETE)
     look = None
     for feature in features:
@@ -168,7 +172,10 @@ def _row_with_features(*features: int) -> RankRow:
             labels.discard("bug")
         elif feature == 4:
             look = (FROZEN_NOW + timedelta(days=1)).isoformat()
-    return _actionable(1, labels=tuple(sorted(labels)), next_look_at=look)
+    labels.discard("p2")
+    labels.discard("effort:low")
+    labels.update((priority, effort))
+    return _actionable(number, labels=tuple(sorted(labels)), next_look_at=look)
 
 
 @given(
@@ -180,9 +187,24 @@ def test_rank_tier_precedence(pair: list[int]) -> None:
     # One row carrying BOTH features: the cascade must resolve it to
     # the higher-precedence (earlier) tier of the two.
     low, high = pair
-    entries = rank((_row_with_features(low, high),), now=FROZEN_NOW, milestone_order=ORDER)
+    entries = rank((_row_with_features(1, low, high),), now=FROZEN_NOW, milestone_order=ORDER)
     assert len(entries) == 1
     assert entries[0].tier == TIER_ORDER[low + 1]
+    # Cross-tier sort precedence (design §8's tiers order the sort): the
+    # earlier-tier row sorts first even when the later-tier row holds
+    # the strictly better within-tier key — priority/effort/number all
+    # favour it, so the within-tier key alone would order them the other
+    # way. This is the pin that fails if the tier ever leaves sort_key.
+    worse = _row_with_features(2, low, priority="p3", effort="effort:high")
+    better = _row_with_features(1, high, priority="p1", effort="effort:low")
+    ordered = rank((better, worse), now=FROZEN_NOW, milestone_order=ORDER)
+    assert tuple(entry.number for entry in ordered) == (2, 1)
+    # The actionable tier itself precedes every feature tier under the
+    # same inverted-key construction.
+    base = _row_with_features(2, priority="p3", effort="effort:high")
+    decorated = _row_with_features(1, high, priority="p1", effort="effort:low")
+    ordered = rank((decorated, base), now=FROZEN_NOW, milestone_order=ORDER)
+    assert tuple(entry.number for entry in ordered) == (2, 1)
 
 
 def test_base_row_alone_is_actionable() -> None:
@@ -322,19 +344,49 @@ def test_milestone_order_configured_then_unknown_then_none() -> None:
     assert tuple(entry.number for entry in entries) == (5, 4, 3, 2, 1)
 
 
+def test_naive_stamps_read_lenient_not_a_crash() -> None:
+    # rank's leniency contract (_instant_of's docstring): a corrupt stamp
+    # reads as oldest; a corrupt look never snoozes. Both must hold for a
+    # parsable-but-naive string too — returning it aware-vs-naive would
+    # raise mid-sort instead.
+    never_snoozed = _actionable(1, next_look_at="2026-01-01T00:00:00")
+    entries = rank((never_snoozed,), now=FROZEN_NOW, milestone_order=ORDER)
+    assert len(entries) == 1
+    assert entries[0].tier == "actionable"  # a corrupt look is never snoozed
+    corrupt = RankRow(
+        number=2,
+        title="corrupt stamp",
+        state="OPEN",
+        labels=tuple(sorted(_COMPLETE)),
+        milestone=None,
+        created_at="2026-01-01T00:00:00",  # naive: the same instant, no offset
+        next_look_at=None,
+        fetched_at=FROZEN_NOW.isoformat(),
+    )
+    fresh = _actionable(3)
+    entries = rank((fresh, corrupt), now=FROZEN_NOW, milestone_order=ORDER)
+    assert tuple(entry.number for entry in entries) == (2, 3)  # the corrupt stamp reads as oldest
+
+
 def test_missing_priority_and_effort_sort_last() -> None:
+    # One shared tier: without the queue label every row is
+    # needs_triage, so the within-tier key alone decides (a missing
+    # priority/effort would otherwise change the row's tier, and the
+    # tier is the key's primary component).
     rows = (
-        _actionable(1),  # p2 + effort:low (the complete default)
-        _actionable(2, labels=("backlog", "bug", "p2", "scope:existing")),  # no effort
-        _actionable(3, labels=("backlog", "bug", "scope:existing")),  # neither
-        _actionable(4, labels=("backlog", "bug", "p1", "scope:existing")),  # p1, no effort
-        _actionable(5, labels=("backlog", "bug", "effort:high", "scope:existing")),  # no priority
+        _actionable(1, labels=("bug", "p2", "effort:low", "scope:existing")),
+        _actionable(2, labels=("bug", "p2", "scope:existing")),  # no effort
+        _actionable(3, labels=("bug", "scope:existing")),  # neither
+        _actionable(4, labels=("bug", "p1", "scope:existing")),  # p1, no effort
+        _actionable(5, labels=("bug", "effort:high", "scope:existing")),  # no priority
     )
     entries = rank(rows, now=FROZEN_NOW, milestone_order=ORDER)
     # priority outranks effort: #4 (p1, effort missing) first, then #1
-    # (p2+low), #2 (p2, effort missing), #5 (p3+high), #3 (both missing).
+    # (p2+low), #2 (p2, effort missing), #5 (no priority +high), #3
+    # (both missing).
     assert tuple(entry.number for entry in entries) == (4, 1, 2, 5, 3)
     entries_by_number = {entry.number: entry for entry in entries}
+    assert all(entry.tier == "needs_triage" for entry in entries_by_number.values())
     assert entries_by_number[2].priority == "p2"
     assert entries_by_number[2].effort is None
     assert entries_by_number[3].priority is None

@@ -24,6 +24,9 @@ from fixtures.gh_json import (
 
 from harness.cli import Seams, main
 from harness.clock import FrozenClock
+from harness.config import issues_db_path
+from harness.gh.issues import Issue
+from harness.issues import store as issues_store
 from harness.runner import FakeResult, FakeRunner
 
 _FROZEN = FrozenClock(datetime(2026, 1, 1, tzinfo=UTC))
@@ -71,22 +74,31 @@ def _body_file(tmp_path: Path, name: str, text: str) -> str:
     return str(path)
 
 
+def _seed_store(tmp_path: Path, *issues: Issue) -> None:
+    """Seed the tmp store the CLI opens through HARNESS_HOME."""
+    conn = issues_store.connect(issues_db_path({"HARNESS_HOME": str(tmp_path)}))
+    issues_store.migrate(conn)
+    issues_store.upsert_issues(conn, issues, fetched_at="2026-01-01T00:00:00+00:00")
+    conn.close()
+
+
+def _cached_issue(number: int, *, title: str, labels: tuple[str, ...] = ()) -> Issue:
+    return Issue(
+        number=number,
+        title=title,
+        state="OPEN",
+        created_at="2026-01-01T00:00:00Z",
+        updated_at="2026-01-02T00:00:00Z",
+        labels=labels,
+        body="the body",
+    )
+
+
 def test_issue_search_json_envelope_and_rows(
     fake_runner: FakeRunner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    fake_runner._scripted = [
-        FakeResult(
-            returncode=0,
-            stdout=cli_json(
-                {
-                    "number": 7,
-                    "title": "worktree plan",
-                    "state": "OPEN",
-                    "updatedAt": "2026-01-03T00:00:00Z",
-                }
-            ),
-        )
-    ]
+    # Store-backed (design §8): seeded rows, zero gh calls.
+    _seed_store(tmp_path, _cached_issue(7, title="worktree plan"))
     code, document = _run(
         ["--json", "issue", "search", "worktree", "--limit", "5"], fake_runner, tmp_path, capsys
     )
@@ -94,23 +106,19 @@ def test_issue_search_json_envelope_and_rows(
     assert document["schema"] == "harness/issue/search"
     assert document["v"] == 1
     assert document["count"] == 1
-    assert _items(document, "issues")[0]["number"] == 7
-    assert fake_runner.calls[0][:5] == ["gh", "search", "issues", "--repo", "D4id4los/taskboard"]
-    assert "worktree" in fake_runner.calls[0]
-    assert "--limit" in fake_runner.calls[0]
+    row = _items(document, "issues")[0]
+    assert row["number"] == 7
+    assert row["title"] == "worktree plan"
+    assert document["fetched_at"] == "2026-01-01T00:00:00+00:00"
+    assert fake_runner.calls == []
 
 
 def test_issue_search_human_rows_are_structural(
     fake_runner: FakeRunner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # The human table is exercised as structure (D2.17): rows, not bytes.
-    fake_runner._scripted = [
-        FakeResult(
-            returncode=0,
-            stdout=cli_json({"number": 9, "title": "t", "state": "OPEN", "updatedAt": None}),
-        )
-    ]
-    code = main(["issue", "search", "t"], seams=_seams(fake_runner, tmp_path))
+    _seed_store(tmp_path, _cached_issue(9, title="worktree two"))
+    code = main(["issue", "search", "worktree"], seams=_seams(fake_runner, tmp_path))
     captured = capsys.readouterr()
     assert code == 0
     assert "9" in captured.out
@@ -119,15 +127,15 @@ def test_issue_search_human_rows_are_structural(
 def test_issue_show_json_envelope(
     fake_runner: FakeRunner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    fake_runner._scripted = [
-        api_ok(json.dumps(issue_rest_json(number=42, body="the body")).encode())
-    ]
+    _seed_store(tmp_path, _cached_issue(42, title="cached"))
     code, document = _run(["--json", "issue", "show", "42"], fake_runner, tmp_path, capsys)
     assert code == 0
     assert document["schema"] == "harness/issue/show"
     assert document["v"] == 1
     assert _sub(document, "issue")["number"] == 42
     assert _sub(document, "issue")["body"] == "the body"
+    assert document["fetched_at"] == "2026-01-01T00:00:00+00:00"
+    assert fake_runner.calls == []  # the cached read makes no gh call
 
 
 @pytest.mark.parametrize(
@@ -228,6 +236,10 @@ _WRITE_CASES: list[WriteCase] = [
             _body_file(tmp, "ev.md", "evidence"),
         ],
         [
+            # The wrapper's refresh_target (get + comments page) precedes
+            # the verb's own scan/post/patch (D3.14's read-before-write).
+            api_ok(json.dumps(issue_rest_json(number=7)).encode()),
+            api_ok(comments_json()),
             api_ok(comments_json()),
             api_ok(json.dumps({"id": 3, "html_url": "u3"}).encode()),
             api_ok(json.dumps(issue_rest_json(number=7)).encode()),
@@ -238,6 +250,8 @@ _WRITE_CASES: list[WriteCase] = [
         "reopen",
         lambda tmp: ["issue", "reopen", "7", "--new-information", "it moved upstream"],
         [
+            api_ok(json.dumps(issue_rest_json(number=7)).encode()),
+            api_ok(comments_json()),
             api_ok(comments_json()),
             api_ok(json.dumps({"id": 4, "html_url": "u4"}).encode()),
             api_ok(json.dumps(issue_rest_json(number=7)).encode()),
@@ -247,19 +261,30 @@ _WRITE_CASES: list[WriteCase] = [
         "issue",
         "comment",
         lambda tmp: ["issue", "comment", "7", "--body-file", _body_file(tmp, "c.md", "note")],
-        [api_ok(comments_json()), api_ok(json.dumps({"id": 5, "html_url": "u5"}).encode())],
+        [
+            api_ok(json.dumps(issue_rest_json(number=7)).encode()),
+            api_ok(comments_json()),
+            api_ok(comments_json()),
+            api_ok(json.dumps({"id": 5, "html_url": "u5"}).encode()),
+        ],
     ),
     (
         "issue",
         "edit",
         lambda tmp: ["issue", "edit", "7", "--title", "renamed"],
-        [api_ok(json.dumps(issue_rest_json(number=7)).encode())],
+        [
+            api_ok(json.dumps(issue_rest_json(number=7)).encode()),
+            api_ok(comments_json()),
+            api_ok(json.dumps(issue_rest_json(number=7)).encode()),
+        ],
     ),
     (
         "issue",
         "label-add",
         lambda tmp: ["issue", "label-add", "7", "--label", "bug"],
         [
+            api_ok(json.dumps(issue_rest_json(number=7)).encode()),
+            api_ok(comments_json()),
             api_ok(json.dumps(issue_rest_json(number=7, labels=_FULL_LABELS)).encode()),
             api_ok(json.dumps([{"id": 1, "name": name} for name in _FULL_LABELS]).encode()),
         ],
@@ -269,6 +294,8 @@ _WRITE_CASES: list[WriteCase] = [
         "label-remove",
         lambda tmp: ["issue", "label-remove", "7", "--label", "watchlist"],
         [
+            api_ok(json.dumps(issue_rest_json(number=7)).encode()),
+            api_ok(comments_json()),
             api_ok(
                 json.dumps(issue_rest_json(number=7, labels=[*_FULL_LABELS, "watchlist"])).encode()
             ),
@@ -293,13 +320,22 @@ _WRITE_CASES: list[WriteCase] = [
             "--label",
             "scope:existing",
         ],
-        [api_ok(json.dumps([{"id": 1, "name": name} for name in _FULL_LABELS]).encode())],
+        [
+            api_ok(json.dumps(issue_rest_json(number=7)).encode()),
+            api_ok(comments_json()),
+            api_ok(json.dumps([{"id": 1, "name": name} for name in _FULL_LABELS]).encode()),
+        ],
     ),
     (
         "issue",
         "link",
         lambda tmp: ["issue", "link", "3", "7", "--kind", "blocked-by"],
-        [api_ok(comments_json()), api_ok(json.dumps({"id": 6, "html_url": "u6"}).encode())],
+        [
+            api_ok(json.dumps(issue_rest_json(number=3)).encode()),
+            api_ok(comments_json()),
+            api_ok(comments_json()),
+            api_ok(json.dumps({"id": 6, "html_url": "u6"}).encode()),
+        ],
     ),
     (
         "issue",

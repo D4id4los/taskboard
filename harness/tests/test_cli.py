@@ -41,14 +41,17 @@ def _run_and_capture(argv: list[str], seams: Seams, capsys: pytest.CaptureFixtur
 
 
 def test_verb_table_covers_foundation_and_chunk2_verbs() -> None:
-    # The exact-set pin (D2.16): extended in place per chunk — the
-    # assertion stays exact-set, strictly stronger than the chunk-1 pin.
+    # The exact-set pin (D2.16): extended in place — chunk 2 added the
+    # write verbs, chunk 3 the store verbs, chunk 6 the commit verbs —
+    # the assertion stays exact-set, strictly stronger than the chunk-1
+    # pin.
     assert set(VERBS) == {
         ("version", ""),
         ("log", "show"),
         ("log", "tail"),
         ("commit", "lint"),
         ("commit", "make"),
+        ("issue", "sync"),
         ("issue", "search"),
         ("issue", "show"),
         ("issue", "labels-check"),
@@ -62,6 +65,12 @@ def test_verb_table_covers_foundation_and_chunk2_verbs() -> None:
         ("issue", "label-set"),
         ("issue", "link"),
         ("issue", "milestone-set"),
+        ("issue", "rank"),
+        ("issue", "due"),
+        ("issue", "snooze"),
+        ("issue", "look"),
+        ("issue", "outbox-list"),
+        ("issue", "outbox-retry"),
         ("milestone", "list"),
         ("milestone", "create"),
         ("milestone", "edit"),
@@ -74,6 +83,7 @@ def test_verb_table_covers_foundation_and_chunk2_verbs() -> None:
         "harness/log/tail",
         "harness/commit/lint",
         "harness/commit/make",
+        "harness/issue/sync",
         "harness/issue/search",
         "harness/issue/show",
         "harness/issue/labels-check",
@@ -87,6 +97,12 @@ def test_verb_table_covers_foundation_and_chunk2_verbs() -> None:
         "harness/issue/label-set",
         "harness/issue/link",
         "harness/issue/milestone-set",
+        "harness/issue/rank",
+        "harness/issue/due",
+        "harness/issue/snooze",
+        "harness/issue/look",
+        "harness/issue/outbox-list",
+        "harness/issue/outbox-retry",
         "harness/milestone/list",
         "harness/milestone/create",
         "harness/milestone/edit",
