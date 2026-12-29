@@ -145,6 +145,34 @@ def test_range_violation_exits_1_with_commit_field(
     assert violation["commit"] == bad
 
 
+def test_duplicate_subject_document_exits_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The range verb catches a duplicated subject: exactly one
+    # DuplicateSubject document carrying the subject and both shas in
+    # enumeration order, and no per-commit field (the finding is
+    # range-scoped, D14).
+    repo = init_repo(tmp_path, monkeypatch)
+    commit_file(repo, tmp_path, "chore(repo): the root commit", "Why.", "docs/0.org")
+    base = commit_file(repo, tmp_path, "fix(ui): the base", "Why.", "docs/a.org")
+    first = commit_file(repo, tmp_path, "docs(plan): the same title", "First.", "docs/b.org")
+    second = commit_file(repo, tmp_path, "docs(plan): the same title", "Second.", "docs/c.org")
+    code, document = _run(
+        ["--json", "commit", "lint", "--range", f"{base}..HEAD"],
+        _seams(RealRunner()),
+        capsys,
+    )
+    assert code == 1
+    assert document["violations"] == [
+        {
+            "kind": "DuplicateSubject",
+            "subject": "docs(plan): the same title",
+            "commits": [first, second],
+        }
+    ]
+    assert document["warnings"] == []
+
+
 def test_clean_range_exits_0(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
