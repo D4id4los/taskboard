@@ -1,19 +1,24 @@
-"""The pure message lint: the measured subject rules, body rule, length warning.
+"""The pure lints: the measured subject rules, body rule, length warning,
+the SPDX diff rules and the unsafe-root warning.
 
 Every assertion is typed (dataclass variant via ``isinstance`` plus its
 fields); the fixture subject ``fix(ui): Tab walks into the staged
 track-entry calendar (#2277)`` pins the no-case-rule fact. Rule set and
-parse per the stage-1 plan D1/D3/D4 (conformance table §1).
+parse per the stage-1 plan D1/D3/D4/D6/D7 (conformance table §1).
 """
 
 from harness.commitlint.lint import (
+    AddedFile,
     BadType,
     EmptyScope,
     MissingBody,
     MissingScope,
     MissingSeparator,
+    MissingSpdx,
     SubjectTooLong,
+    UnsafeRootMissing,
     WipSubject,
+    lint_commit_diff,
     lint_commit_message,
 )
 
@@ -124,5 +129,165 @@ def test_subject_at_the_limit_does_not_warn() -> None:
 def test_body_length_never_warns() -> None:
     # The length rule is subject-only; a long body line is fine.
     findings = lint_commit_message(f"feat(ui): short\n\n{'y' * 100}\n")
+    assert findings.warnings == ()
+    assert findings.violations == ()
+
+
+# --- B4: the SPDX diff lint (plan D6; the two acceptance cases verbatim) ---
+
+
+def test_new_app_rs_without_header_is_missing_spdx_agpl() -> None:
+    # The acceptance case, isolated: the forbid attribute is present so
+    # the crate-root warning cannot fire — only the SPDX verdict shows.
+    findings = lint_commit_diff(
+        [
+            AddedFile(
+                path="crates/taskboard-app/src/main.rs",
+                content="#![forbid(unsafe_code)]\nfn main() {}\n",
+            )
+        ]
+    )
+    assert findings.violations == (MissingSpdx(crate="taskboard-app", tier="agpl"),)
+    assert findings.warnings == ()
+
+
+def test_new_domain_rs_with_lib_header_is_clean() -> None:
+    findings = lint_commit_diff(
+        [
+            AddedFile(
+                path="crates/taskboard-domain/src/lib.rs",
+                content="// SPDX-License-Identifier: MIT OR Apache-2.0\n#![forbid(unsafe_code)]\n",
+            )
+        ]
+    )
+    assert findings.violations == ()
+    assert findings.warnings == ()
+
+
+def test_ui_slint_maps_to_agpl_tier() -> None:
+    findings = lint_commit_diff(
+        [
+            AddedFile(
+                path="crates/taskboard-ui-slint/src/board.rs",
+                content="// SPDX-License-Identifier: MIT OR Apache-2.0\n",
+            )
+        ]
+    )
+    assert findings.violations == (MissingSpdx(crate="taskboard-ui-slint", tier="agpl"),)
+
+
+def test_wrong_tier_on_lib_crate_reported() -> None:
+    # The crate's OWN tier is required, not any SPDX line.
+    findings = lint_commit_diff(
+        [
+            AddedFile(
+                path="crates/taskboard-domain/src/new_module.rs",
+                content="// SPDX-License-Identifier: AGPL-3.0-only\n",
+            )
+        ]
+    )
+    assert findings.violations == (MissingSpdx(crate="taskboard-domain", tier="lib"),)
+
+
+def test_spdx_must_be_line_one_exact() -> None:
+    # D6: "at the top" reads as line 1, exact bytes — the tree already
+    # satisfies that convention.
+    findings = lint_commit_diff(
+        [
+            AddedFile(
+                path="crates/taskboard-state/src/lib.rs",
+                content="#![forbid(unsafe_code)]\n// SPDX-License-Identifier: MIT OR Apache-2.0\n",
+            )
+        ]
+    )
+    assert findings.violations == (MissingSpdx(crate="taskboard-state", tier="lib"),)
+
+
+def test_non_rs_added_files_are_ignored() -> None:
+    findings = lint_commit_diff([AddedFile(path="docs/x.org", content="no header\n")])
+    assert findings.violations == ()
+    assert findings.warnings == ()
+
+
+def test_rs_outside_crates_is_ignored() -> None:
+    # D6: no crate to derive a tier from outside crates/<crate>/.
+    findings = lint_commit_diff([AddedFile(path="misc/x.rs", content="no header\n")])
+    assert findings.violations == ()
+    assert findings.warnings == ()
+
+
+def test_empty_diff_is_clean() -> None:
+    findings = lint_commit_diff([])
+    assert findings.violations == ()
+    assert findings.warnings == ()
+
+
+# --- B5: the UnsafeRootMissing warning (plan D7) ---
+
+
+def test_lib_root_without_forbid_warns() -> None:
+    findings = lint_commit_diff(
+        [
+            AddedFile(
+                path="crates/taskboard-state/src/lib.rs",
+                content="// SPDX-License-Identifier: MIT OR Apache-2.0\npub mod x;\n",
+            )
+        ]
+    )
+    assert findings.warnings == (UnsafeRootMissing(crate="taskboard-state"),)
+    assert findings.violations == ()
+
+
+def test_lib_root_with_forbid_does_not_warn() -> None:
+    findings = lint_commit_diff(
+        [
+            AddedFile(
+                path="crates/taskboard-sync-files/src/lib.rs",
+                content="// SPDX-License-Identifier: MIT OR Apache-2.0\n#![forbid(unsafe_code)]\n",
+            )
+        ]
+    )
+    assert findings.warnings == ()
+    assert findings.violations == ()
+
+
+def test_ui_slint_root_is_carved_out() -> None:
+    # AGENTS §6: every crate except taskboard-ui-slint forbids unsafe.
+    findings = lint_commit_diff(
+        [
+            AddedFile(
+                path="crates/taskboard-ui-slint/src/lib.rs",
+                content="// SPDX-License-Identifier: AGPL-3.0-only\n",
+            )
+        ]
+    )
+    assert findings.warnings == ()
+    assert findings.violations == ()
+
+
+def test_app_main_root_without_forbid_warns() -> None:
+    # D7: the app crate's root is main.rs and AGENTS §6 covers it.
+    findings = lint_commit_diff(
+        [
+            AddedFile(
+                path="crates/taskboard-app/src/main.rs",
+                content="// SPDX-License-Identifier: AGPL-3.0-only\nfn main() {}\n",
+            )
+        ]
+    )
+    assert findings.warnings == (UnsafeRootMissing(crate="taskboard-app"),)
+    assert findings.violations == ()
+
+
+def test_non_root_rs_without_forbid_never_warns() -> None:
+    # The warning is crate-root-scoped; an ordinary module never warns.
+    findings = lint_commit_diff(
+        [
+            AddedFile(
+                path="crates/taskboard-state/src/actor.rs",
+                content="// SPDX-License-Identifier: MIT OR Apache-2.0\npub struct S;\n",
+            )
+        ]
+    )
     assert findings.warnings == ()
     assert findings.violations == ()

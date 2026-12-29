@@ -14,6 +14,7 @@ may join without a new measurement.
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 #: The seven commit types (docs/coding_guidelines.org §7). Exact-case
@@ -24,6 +25,20 @@ COMMIT_TYPES: frozenset[str] = frozenset({"feat", "fix", "refactor", "test", "do
 #: A subject over this length warns but never violates (design §11: a
 #: violation would reject over a third of real history).
 SUBJECT_LENGTH_WARNING = 72
+
+#: The two exact SPDX header lines (AGENTS §6, plan D6): AGPL for the
+#: app and UI crates, MIT OR Apache-2.0 for every other crate. The
+#: header must be the file's line 1, exact bytes — the tree's existing
+#: convention.
+SPDX_AGPL_LINE = "// SPDX-License-Identifier: AGPL-3.0-only"
+SPDX_LIB_LINE = "// SPDX-License-Identifier: MIT OR Apache-2.0"
+
+#: The AGPL tier's crates; every other ``taskboard-*`` crate is lib-tier.
+AGPL_CRATES: frozenset[str] = frozenset({"taskboard-app", "taskboard-ui-slint"})
+
+#: The attribute every crate root except ``taskboard-ui-slint`` must
+#: carry (AGENTS §6); warning-scoped here (design §11).
+FORBID_ATTR = "#![forbid(unsafe_code)]"
 
 _SEPARATOR = ": "
 _WIP_TOKEN = re.compile(r"\bwip\b", re.IGNORECASE)
@@ -132,6 +147,16 @@ class DiffFindings:
     warnings: tuple[CommitWarning, ...]
 
 
+@dataclass(frozen=True)
+class AddedFile:
+    """One ADDED file of a commit: its repo-relative path and its full
+    content as fetched (``git show <sha>:<path>``). The diff lint's
+    input; a pre-existing file is never this lint's business."""
+
+    path: str
+    content: str
+
+
 def _type_verdict(type_token: str) -> CommitViolation | None:
     """The type check's verdict (plan D3): a token outside the seven is
     always ``BadType``, whatever the scope shape."""
@@ -193,3 +218,49 @@ def lint_commit_message(text: str) -> MessageFindings:
     if len(subject) > SUBJECT_LENGTH_WARNING:
         warnings.append(SubjectTooLong(len(subject)))
     return MessageFindings(violations=tuple(violations), warnings=tuple(warnings))
+
+
+def _crate_of(path: str) -> str | None:
+    """The ``taskboard-*`` crate a ``crates/<crate>/…`` path belongs to;
+    ``None`` (nothing to lint) outside that shape — no crate, no tier."""
+    parts = path.split("/")
+    if len(parts) < 3 or parts[0] != "crates" or not parts[1].startswith("taskboard-"):
+        return None
+    return parts[1]
+
+
+def _spdx_line_for(crate: str) -> str:
+    return SPDX_AGPL_LINE if crate in AGPL_CRATES else SPDX_LIB_LINE
+
+
+def _is_crate_root(path: str) -> bool:
+    parts = path.split("/")
+    return parts[-2] == "src" and parts[-1] in ("lib.rs", "main.rs")
+
+
+def lint_commit_diff(files: Sequence[AddedFile]) -> DiffFindings:
+    """The diff lint over a commit's ADDED files (design §11): each new
+    ``.rs`` under ``crates/<crate>/`` carries its crate tier's SPDX line
+    as line 1 (else ``MissingSpdx``), and a crate root of any crate but
+    ``taskboard-ui-slint`` carries ``#![forbid(unsafe_code)]`` (else the
+    ``UnsafeRootMissing`` warning). Non-``.rs`` and out-of-``crates/``
+    files are skipped.
+    """
+    violations: list[CommitViolation] = []
+    warnings: list[CommitWarning] = []
+    for added in files:
+        crate = _crate_of(added.path)
+        if crate is None or not added.path.endswith(".rs"):
+            continue
+        first_line = added.content.split("\n", 1)[0]
+        if first_line != _spdx_line_for(crate):
+            violations.append(
+                MissingSpdx(crate=crate, tier="agpl" if crate in AGPL_CRATES else "lib")
+            )
+        if (
+            crate != "taskboard-ui-slint"
+            and _is_crate_root(added.path)
+            and FORBID_ATTR not in added.content.splitlines()
+        ):
+            warnings.append(UnsafeRootMissing(crate=crate))
+    return DiffFindings(violations=tuple(violations), warnings=tuple(warnings))
