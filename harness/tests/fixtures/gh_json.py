@@ -1,0 +1,194 @@
+"""Canned ``gh`` wire shapes and JSON builders (D2.8).
+
+The builders reproduce the measured layouts of the stage-1 plan §1
+(F1-F8) exactly — one place that would break loudly if gh's wire layout
+ever changed and the client's parser with it:
+
+- F3 transport failure: exit 1, stdout empty, stderr human text.
+- F4 HTTP error via ``--include``: exit 1, stdout = status line +
+  header block + blank line + JSON error body.
+- F5 success via ``--include``: exit 0, stdout = status line + header
+  block + blank line + JSON body.
+- F1/F6 JSON field sets per carrier.
+"""
+
+import json
+from collections.abc import Mapping
+from typing import Any
+
+from harness.runner import FakeResult
+
+
+def api_ok(body: bytes, headers: Mapping[str, str] | None = None) -> FakeResult:
+    """F5: a successful ``gh api --include`` response."""
+    header_block = "".join(f"{name}: {value}\n" for name, value in (headers or {}).items())
+    stdout = f"HTTP/2.0 200 OK\n{header_block}\n".encode() + body
+    return FakeResult(returncode=0, stdout=stdout, stderr=b"")
+
+
+def api_error(status: int, headers: Mapping[str, str] | None = None) -> FakeResult:
+    """F4: a failed ``gh api --include`` response (exit 1)."""
+    header_block = "".join(f"{name}: {value}\n" for name, value in (headers or {}).items())
+    body = json.dumps({"message": f"HTTP {status}"}).encode()
+    stdout = f"HTTP/2.0 {status} Error\n{header_block}\n".encode() + body
+    return FakeResult(returncode=1, stdout=stdout, stderr=b"gh: HTTP error")
+
+
+def transport_failure() -> FakeResult:
+    """F3: no structured artifact — stdout empty, stderr human text."""
+    return FakeResult(returncode=1, stdout=b"", stderr=b"gh: dial tcp: connection refused")
+
+
+def failures(count: int, factory: Any) -> list[Any]:
+    """``count`` identical scripted failures before the success the
+    caller appends."""
+    return [factory() for _ in range(count)]
+
+
+def issue_cli_json(
+    *,
+    number: int,
+    title: str,
+    state: str = "OPEN",
+    created_at: str = "2026-01-01T00:00:00Z",
+    updated_at: str = "2026-01-02T00:00:00Z",
+    closed_at: str | None = None,
+    labels: list[str] | None = None,
+    milestone: str | None = None,
+) -> dict[str, Any]:
+    """F1: the ``gh issue list --json`` row shape (labels/milestone are
+    gh's typed objects, not plain strings)."""
+    return {
+        "number": number,
+        "title": title,
+        "state": state,
+        "createdAt": created_at,
+        "updatedAt": updated_at,
+        "closedAt": closed_at,
+        "labels": [{"name": name} for name in (labels or [])],
+        "milestone": {"title": milestone} if milestone else None,
+    }
+
+
+def issue_rest_json(
+    *,
+    number: int,
+    title: str,
+    state: str = "open",
+    created_at: str = "2026-01-01T00:00:00Z",
+    updated_at: str = "2026-01-02T00:00:00Z",
+    closed_at: str | None = None,
+    labels: list[str] | None = None,
+    milestone: str | None = None,
+    body: str | None = None,
+    state_reason: str | None = None,
+) -> dict[str, Any]:
+    """F6: the REST ``/issues/<n>`` shape (html_url is the browsable
+    URL; snake_case field names)."""
+    return {
+        "number": number,
+        "title": title,
+        "state": state,
+        "created_at": created_at,
+        "updated_at": updated_at,
+        "closed_at": closed_at,
+        "labels": [{"name": name} for name in (labels or [])],
+        "milestone": {"title": milestone} if milestone else None,
+        "body": body,
+        "state_reason": state_reason,
+        "html_url": f"https://github.com/D4id4los/taskboard/issues/{number}",
+    }
+
+
+def search_json(*rows: dict[str, Any]) -> bytes:
+    """F1: a ``gh search issues --json`` stdout body."""
+    return json.dumps(list(rows)).encode()
+
+
+def comments_json(*bodies: str, start_id: int = 1) -> bytes:
+    """F8: a REST ``/issues/<n>/comments`` page (array of comment
+    objects with ``body`` and ``html_url``)."""
+    url_prefix = "https://github.com/D4id4los/taskboard/issues/1#comment-"
+    return json.dumps(
+        [
+            {
+                "id": start_id + index,
+                "body": body,
+                "html_url": f"{url_prefix}{start_id + index}",
+            }
+            for index, body in enumerate(bodies)
+        ]
+    ).encode()
+
+
+def milestones_json(*rows: dict[str, Any]) -> bytes:
+    """F6: a REST ``/milestones`` page."""
+    return json.dumps(list(rows)).encode()
+
+
+def milestone_rest_json(
+    *,
+    number: int,
+    title: str,
+    description: str = "",
+    state: str = "open",
+    due_on: str | None = None,
+    open_issues: int = 0,
+    closed_issues: int = 0,
+) -> dict[str, Any]:
+    """F6: one REST milestone object."""
+    return {
+        "number": number,
+        "title": title,
+        "description": description,
+        "state": state,
+        "due_on": due_on,
+        "open_issues": open_issues,
+        "closed_issues": closed_issues,
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-02T00:00:00Z",
+    }
+
+
+def label_list_json(*names: str) -> bytes:
+    """F1: a ``gh label list --json`` stdout body."""
+    return json.dumps(
+        [{"name": name, "color": "000000", "description": None} for name in names]
+    ).encode()
+
+
+def pr_view_json(
+    *,
+    number: int,
+    title: str = "the title",
+    state: str = "OPEN",
+    head_ref_name: str = "feat/branch",
+    base_ref_name: str = "main",
+    head_ref_oid: str = "a" * 40,
+    merge_state_status: str = "CLEAN",
+    mergeable: str = "MERGEABLE",
+) -> bytes:
+    """``gh pr view --json`` with pr-watch.sh's field set (D2.1)."""
+    return json.dumps(
+        {
+            "number": number,
+            "title": title,
+            "state": state,
+            "headRefName": head_ref_name,
+            "baseRefName": base_ref_name,
+            "headRefOid": head_ref_oid,
+            "mergeStateStatus": merge_state_status,
+            "mergeable": mergeable,
+            "url": f"https://github.com/D4id4los/taskboard/pull/{number}",
+        }
+    ).encode()
+
+
+def pr_checks_json(*names: str) -> bytes:
+    """``gh pr checks --json`` with pr-watch.sh's field set (D2.1)."""
+    return json.dumps(
+        [
+            {"name": name, "state": "SUCCESS", "link": None, "startedAt": None, "completedAt": None}
+            for name in names
+        ]
+    ).encode()
