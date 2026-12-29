@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Protocol
 
 from harness.clock import Clock
+from harness.errors import Usage
 from harness.output import ENVELOPE_VERSION, redact
 
 #: A data payload above this many bytes is written to a file, never
@@ -249,5 +250,11 @@ def show_events(home: Path, *, run_id: str | None = None) -> list[Event]:
 
 
 def tail_events(home: Path, count: int) -> list[Event]:
-    """The last ``count`` events in write order."""
+    """The last ``count`` events in write order.
+
+    A non-positive count is verb misuse (the contract's usage slot): the
+    slice quirk ``seq[-0:]`` would otherwise return the whole log.
+    """
+    if count <= 0:
+        raise Usage
     return _read_all(home / "logs")[-count:]

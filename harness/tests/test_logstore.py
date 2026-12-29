@@ -6,7 +6,10 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import pytest
+
 from harness.clock import Clock
+from harness.errors import Usage
 from harness.logstore import (
     EventKind,
     EventStore,
@@ -201,3 +204,13 @@ def test_tail_returns_last_n_events(tmp_path: Path, fake_clock: Clock) -> None:
         append(store, make_event(EventKind.NOTE, "harness", {"i": i}, clock=fake_clock))
     events = tail_events(home, 2)
     assert [event.data["i"] for event in events] == [3, 4]
+
+
+def test_tail_refuses_a_non_positive_count(tmp_path: Path) -> None:
+    # The Python slice quirk makes seq[-0:] the WHOLE sequence, and a
+    # negative count misbehaves too; a non-positive depth is verb misuse,
+    # not a request for everything — the contract's usage slot.
+    with pytest.raises(Usage):
+        tail_events(tmp_path / "home", 0)
+    with pytest.raises(Usage):
+        tail_events(tmp_path / "home", -1)
