@@ -55,13 +55,26 @@ class Usage(HarnessError):
 
 
 class Refused(HarnessError):
-    """A precondition or guard did not hold; nothing changed (exit 3)."""
+    """A precondition or guard did not hold; nothing changed (exit 3).
+
+    ``reason`` is the typed variant name (``"DoctorFloor"``, a guard's
+    name). ``stdout`` carries the doctor seam's captured output (D6):
+    the doctor-copy run's stdout, so the refusal event can log it and
+    ``detail()`` can project it — the error document's kind stays
+    ``Refused``.
+    """
 
     exit_code = ExitCode.REFUSED
 
-    def __init__(self, reason: str) -> None:
+    def __init__(self, reason: str, *, stdout: str | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.stdout = stdout
+
+    def detail(self) -> dict[str, object]:
+        if self.stdout is None:
+            return {}
+        return {"stdout": self.stdout}
 
 
 class Tooling(HarnessError):
