@@ -73,7 +73,7 @@ def issue_cli_json(
 def issue_rest_json(
     *,
     number: int,
-    title: str,
+    title: str = "the title",
     state: str = "open",
     created_at: str = "2026-01-01T00:00:00Z",
     updated_at: str = "2026-01-02T00:00:00Z",

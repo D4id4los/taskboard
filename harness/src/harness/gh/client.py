@@ -9,12 +9,14 @@ other 4xx are typed and never retried. Every attempt logs one
 ``gh.read``/``gh.write`` event (D2.12).
 """
 
+import contextlib
 import json
 import re
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 
 from harness.clock import Clock
 from harness.errors import ExitCode, HarnessError
@@ -239,6 +241,19 @@ class GhClient:
         )
         append(self.store, event)
 
+    def log_refusal(self, verb: str, reason_kind: str, detail: Mapping[str, object]) -> None:
+        """One ``refusal`` event for a guard that stopped a write before
+        any ``gh`` call (D2.12): no argv, no payload — the typed detail
+        only."""
+        event = make_event(
+            EventKind.REFUSAL,
+            "harness",
+            {"verb": verb, "reason_kind": reason_kind, **detail},
+            clock=self.clock,
+            run_id=self.run_id,
+        )
+        append(self.store, event)
+
     def _retry(
         self,
         argv: Sequence[str],
@@ -266,3 +281,70 @@ class GhClient:
                 self.sleeper.sleep(self.policy.base_seconds * 2 ** (attempt - 1))
         cause = _outcome_name(last_error)
         raise Transport(f"retries exhausted after {self.policy.max_attempts} attempts ({cause})")
+
+
+# --- wire-row primitives (D2.15: the gh field spellings never leak
+# --- past this package; identity fields fail loudly on wire drift) ---
+
+
+def optional_str(row: Mapping[str, object], key: str) -> str | None:
+    value = row.get(key)
+    return value if isinstance(value, str) else None
+
+
+def optional_bool(row: Mapping[str, object], key: str) -> bool | None:
+    value = row.get(key)
+    return value if isinstance(value, bool) else None
+
+
+def optional_int(row: Mapping[str, object], key: str) -> int:
+    """Lenient count extraction: absent or non-integer reads as 0."""
+    value = row.get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def required_int(row: Mapping[str, object], key: str) -> int:
+    value = row.get(key)
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    raise Transport(f"gh row field {key!r} is not an integer")
+
+
+def required_str(row: Mapping[str, object], key: str) -> str:
+    value = row.get(key)
+    if isinstance(value, str):
+        return value
+    raise Transport(f"gh row field {key!r} is not a string")
+
+
+def rows_of(payload: object, cause: str) -> list[dict[str, object]]:
+    """The object rows of a CLI ``--json`` array, failing loudly on wire drift."""
+    if not isinstance(payload, list):
+        raise Transport(cause)
+    rows: list[dict[str, object]] = []
+    for row in payload:
+        if not isinstance(row, dict):
+            raise Transport(cause)
+        rows.append(row)
+    return rows
+
+
+# --- request files (D2.19): the payload carrier of every ``--input`` write ---
+
+
+def request_file(client: GhClient, payload: Mapping[str, object]) -> Path:
+    """One canonical-JSON request file under ``<harness_home>/tmp/``:
+    outside the checkout, unlinked best-effort after the call. The
+    logged argv carries the exact path, so the log line names its
+    payload."""
+    tmp_dir = client.store.home / "tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    path = tmp_dir / f"{uuid.uuid4().hex}.json"
+    path.write_text(canonical_payload(payload), encoding="utf-8")
+    return path
+
+
+def unlink_quietly(path: Path) -> None:
+    """Best-effort unlink of a consumed request file (D2.19)."""
+    with contextlib.suppress(OSError):
+        path.unlink()
