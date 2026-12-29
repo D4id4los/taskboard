@@ -313,9 +313,18 @@ implementation specs into the root directory or source folders.
 - **`main` is branch-protected on GitHub**: every change enters
   `main` through a GitHub PR that must pass its required CI checks —
   local merges into `main` are not available. Agents therefore hand
-  off at "PR open + `gh pr checks` green"; the user performs the
-  merge on GitHub. A failing required check is never bypassed or
-  force-past — it is diagnosed and fixed on the branch.
+  off at "PR open + `gh pr checks` green". **Merge on green (operator
+  ruling 2026-12-29)**: once every required check is green and
+  `mergeStateStatus` is `CLEAN`, the dispatcher — and, once the
+  pipeline harness exists, its merge verb — merges the PR itself
+  (`gh pr merge --rebase`, the repository's only allowed method),
+  then performs the teardown and the at-merge issue closures; the
+  operator's oversight sits in the acceptance gates before dispatch
+  (design, UX journey, rulings), not in the merge click. A failing or
+  pending required check is never bypassed or force-past — it is
+  diagnosed and fixed on the branch. Design:
+  `.artifacts/plans/2026-12-29-pipeline-harness-design-plan.md` §10,
+  §13.
 - **Never push to a remote** without an explicit instruction from the user.
 - **No actions on other repositories (2026-11-30, #778)**: agents of this
   project never take GitHub actions on repositories other than
@@ -329,7 +338,8 @@ implementation specs into the root directory or source folders.
   standing authorization).
 - **Never merge a feature branch into `main`** (double-rebase style) without
   an explicit order from the user; the user reviews changes before they
-  enter `main`.
+  enter `main`. (This is the local-merge rule; a PR merge on GitHub is
+  governed by the merge-on-green ruling above.)
 - Do create a feature branch for every code change:
   `<category>/<workspace-scope>-<short-description>` (categories: `feat/`,
   `fix/`, `refactor/`, `test/`, `docs/`, `ci/`, `chore/`).

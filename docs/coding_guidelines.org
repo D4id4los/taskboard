@@ -269,8 +269,10 @@ describe is no longer performable by anyone.
 
 The flow: commits land on the feature branch (freely; house subject
 format above) → push only on explicit instruction → open the PR →
-=gh pr checks= green → hand off. /The user performs the merge on
-GitHub/ (rebase-merge), so no merge commit ever enters =main= either.
+=gh pr checks= green → the dispatcher merges on green (operator ruling
+2026-12-29; =gh pr merge --rebase=, the repository's only allowed
+method — never past a failing or pending required check), so no merge
+commit ever enters =main= either.
 
 Rebase-merge consequence: commits land on =main= verbatim — every
 commit must stand alone (correct build, meaningful subject, no WIP or
@@ -286,7 +288,9 @@ it.
 ** Git Usage Policy (for agents)
 
 - Never push to a remote without explicit direction from the user.
-- Never merge a feature branch into =main= without explicit user approval.
+- Never merge a feature branch into =main= locally; a PR merge happens
+  only on green — every required check passed — by the dispatcher
+  (=AGENTS.md= §8, operator ruling 2026-12-29).
 - Do create feature branches for code changes; do commit freely to them.
 - Do not work on or commit to =main=. (Exception: the initial repository
   bootstrap commits.)
