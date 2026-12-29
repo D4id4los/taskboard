@@ -1,0 +1,52 @@
+[project]
+name = "taskboard-harness"
+version = "0.1.0"
+description = "The taskboard pipeline harness: typed seams, tri-mode output, the JSONL log store, and the scripted dispatch verbs."
+requires-python = ">=3.12"
+# Runtime dependencies stay empty by law (design D2) until chunk 7 adds
+# the package's single one (PyYAML).
+dependencies = []
+
+[project.scripts]
+harness = "harness.cli:main"
+
+[dependency-groups]
+dev = [
+    # Pins per the stage-1 plan D14: the dev box's verified versions;
+    # exact pins so uv.lock is reproducible across dev box and CI.
+    "ruff==0.15.19",
+    "mypy==2.5.0",
+    "pytest==9.0.2",
+    "hypothesis==6.148.2",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+respect-gitignore = true
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+# src-layout import resolution: `uv run mypy .` checks src/harness AND
+# tests together, so the gate spelling stays verbatim.
+mypy_path = "src"
+warn_unreachable = true
+# Belt-and-braces beside mypy's hidden-dir crawl skip: the gate is
+# `uv run mypy .`, so the config must make `.` correct.
+exclude = '(^|/)(\.venv|\.mypy_cache|\.pytest_cache|\.ruff_cache)/'
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.hatch.build.targets.wheel]
+# The import package is `harness`, not the normalized project name:
+# hatchling's auto-detection cannot find src/harness on its own.
+packages = ["src/harness"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
