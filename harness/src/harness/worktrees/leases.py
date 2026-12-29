@@ -9,7 +9,6 @@ A missing, corrupt, mismatched or identity-unreadable lease is stale —
 a stale lease never blocks teardown and never errors status.
 """
 
-import contextlib
 import json
 import os
 from dataclasses import asdict, dataclass
@@ -166,10 +165,3 @@ def lease_is_live(path: Path, proc_root: Path) -> bool:
     if lease is None:
         return False
     return is_live(lease, proc_root)
-
-
-def unlink_lease(path: Path) -> None:
-    """Best-effort removal of a consumed lease file — a file the harness
-    itself wrote (D7's named-unlink inventory)."""
-    with contextlib.suppress(OSError):
-        path.unlink()
