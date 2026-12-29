@@ -19,6 +19,19 @@ from pathlib import Path
 from typing import NoReturn
 
 from harness.clock import Clock, SystemClock
+from harness.commitlint.lint import (
+    BadType,
+    CommitViolation,
+    CommitWarning,
+    DuplicateSubject,
+    EmptyScope,
+    MissingScope,
+    MissingSpdx,
+    SubjectTooLong,
+    UnsafeRootMissing,
+    lint_commit_message,
+)
+from harness.commitlint.range import RangeFindings, lint_range
 from harness.config import harness_home, version_info
 from harness.errors import ExitCode, HarnessError, Usage, exit_code_for
 from harness.gh.client import GhClient
@@ -175,6 +188,89 @@ def _run_log_tail(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
 
 _RUN_FLAG = FlagSpec(name="--run", dest="run")
 _COUNT_FLAG = FlagSpec(name="--count", dest="count", default=TAIL_DEFAULT_COUNT, type=int)
+
+
+# --- commit verb wiring (design §11, D14): the pure lints over the
+# --- seams' runner; the CLI parses flags and renders findings only. ---
+
+
+def _finding_document(
+    finding: CommitViolation | CommitWarning, commit: str | None
+) -> dict[str, object]:
+    """One typed document per finding: ``kind`` plus every dataclass
+    field; range-mode findings from a commit additionally carry the
+    commit's sha."""
+    document: dict[str, object] = {"kind": type(finding).__name__}
+    document.update(dataclasses.asdict(finding))
+    if commit is not None:
+        document["commit"] = commit
+    return document
+
+
+def _finding_detail(finding: CommitViolation | CommitWarning) -> str:
+    """The human table's detail cell: the fields a human acts on."""
+    match finding:
+        case BadType(type=token) | MissingScope(type=token) | EmptyScope(type=token):
+            return token
+        case MissingSpdx(crate=crate, tier=tier):
+            return f"{crate} ({tier})"
+        case UnsafeRootMissing(crate=crate):
+            return crate
+        case SubjectTooLong(length=length):
+            return str(length)
+        case DuplicateSubject(commits=commits):
+            return f"{len(commits)} commits"
+        case _:
+            return ""
+
+
+def _run_commit_lint(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    message_file = _optional_str(flags, "message_file")
+    range_spec = _optional_str(flags, "range")
+    if (message_file is None) == (range_spec is None):
+        # Exactly one mode is required (D10).
+        raise Usage
+    if range_spec is not None:
+        return _commit_range_output(lint_range(seams.runner, range_spec))
+    findings = lint_commit_message(_required_file_text(flags, "message_file"))
+    return VerbOutput(
+        json_payload={
+            "violations": [_finding_document(v, None) for v in findings.violations],
+            "warnings": [_finding_document(w, None) for w in findings.warnings],
+        },
+        headers=("channel", "kind", "detail"),
+        rows=tuple(
+            [("violation", type(v).__name__, _finding_detail(v)) for v in findings.violations]
+            + [("warning", type(w).__name__, _finding_detail(w)) for w in findings.warnings]
+        ),
+        # Warnings never change the exit code (design §11).
+        exit_code=int(ExitCode.RED) if findings.violations else int(ExitCode.OK),
+    )
+
+
+def _commit_range_output(findings: RangeFindings) -> VerbOutput:
+    violations: list[dict[str, object]] = []
+    warnings: list[dict[str, object]] = []
+    rows: list[tuple[str, ...]] = []
+    for commit in findings.commits:
+        for violation in commit.violations:
+            violations.append(_finding_document(violation, commit=commit.sha))
+            rows.append(
+                ("violation", commit.sha, type(violation).__name__, _finding_detail(violation))
+            )
+        for warning in commit.warnings:
+            warnings.append(_finding_document(warning, commit=commit.sha))
+            rows.append(("warning", commit.sha, type(warning).__name__, _finding_detail(warning)))
+    for duplicate in findings.duplicates:
+        # Range-scoped: no single commit to name.
+        violations.append(_finding_document(duplicate, commit=None))
+        rows.append(("violation", "", type(duplicate).__name__, _finding_detail(duplicate)))
+    return VerbOutput(
+        json_payload={"violations": violations, "warnings": warnings},
+        headers=("channel", "commit", "kind", "detail"),
+        rows=tuple(rows),
+        exit_code=int(ExitCode.RED) if violations else int(ExitCode.OK),
+    )
 
 
 # --- gh verb wiring (D2.10): construct the client from the seams, call
@@ -681,8 +777,23 @@ _VERBS_FOUNDATION: dict[tuple[str, str], VerbSpec] = {
     ),
 }
 
-#: The whole surface: foundation plus the chunk-2 gh verbs.
-VERBS: dict[tuple[str, str], VerbSpec] = {**_VERBS_FOUNDATION, **VERBS_GH}
+#: The chunk-6 commit verbs (D14's wiring table).
+VERBS_COMMIT: dict[tuple[str, str], VerbSpec] = {
+    ("commit", "lint"): VerbSpec(
+        noun="commit",
+        verb="lint",
+        schema="harness/commit/lint",
+        flags=(
+            FlagSpec(name="--message-file", dest="message_file"),
+            FlagSpec(name="--range", dest="range"),
+        ),
+        run=_run_commit_lint,
+    ),
+}
+
+#: The whole surface: foundation plus the chunk-2 gh verbs and the
+#: chunk-6 commit verbs.
+VERBS: dict[tuple[str, str], VerbSpec] = {**_VERBS_FOUNDATION, **VERBS_GH, **VERBS_COMMIT}
 
 
 class _Parser(argparse.ArgumentParser):
