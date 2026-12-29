@@ -407,6 +407,7 @@ harness/
 │   ├── cache/            status.py target_dir.py                        §9
 │   ├── gates/            memory_gate.py quality.py status.py            thin wrappers (§9, §13)
 │   ├── pr/               watch.py open.py bundle.py merge_watch.py merge.py   §10
+│   ├── git/              stack.py                                            §10
 │   ├── commitlint/       lint.py range.py                                §11
 │   ├── llm/              providers.py runner_backend.py http_backend.py structured.py   §12
 │   ├── planning/         proposal.py propose.py                          §12
@@ -432,6 +433,7 @@ Actor: **agent** = read-only, safe to expose in a stage prompt;
 
 | Verb | Does | Writes to | Actor |
 |---|---|---|---|
+| `harness version` | the package version and the resolved config seam (repository slug, main checkout, `HARNESS_HOME`) — the smoke verb in all three modes | — | agent, operator |
 | `harness log show --run <id>` · `tail` | read the event log | — | agent |
 | `harness issue sync [--since <date>]` | refresh the cache | local store | harness, operator |
 | `harness issue search <q>` · `show <n>` | read issues (cache-aware, `fetched_at` shown) | — | agent |
@@ -441,6 +443,7 @@ Actor: **agent** = read-only, safe to expose in a stage prompt;
 | `harness issue snooze <n> --until <date\|+Nd> --reason <t>` | set next look | local enrichment | operator |
 | `harness issue look <n> [--found <note>] [--until <t>]` | record an upstream check | local enrichment | operator, harness |
 | `harness issue create · close · reopen · comment · edit · label-add · label-remove · label-set · link` | the scripted `gh` surface | GitHub | harness; agents during the transition (Q5) |
+| `harness issue flaky-record --test "<id>" [--observation-file <f>]` | append an observation to the test's `flaky-test` issue, or file it (§7) | GitHub | harness; agents during the transition (Q5) |
 | `harness issue outbox list · retry` | replay queued writes | GitHub | harness, operator |
 | `harness wt status [--watch]` | the worktree table | — | agent |
 | `harness wt create --branch <b>` | doctor check → worktree → lease | git, local | harness |
@@ -458,8 +461,10 @@ Actor: **agent** = read-only, safe to expose in a stage prompt;
 | `harness status` | the one-screen project state | — | operator, agent |
 | `harness usage report [--since <t>]` | tokens and retries per chunk, stage, model | — | operator |
 | `harness milestone list · create · edit · close` | milestones (repo-pinned REST; §7) | GitHub | harness, operator |
+| `harness milestone progress` | each milestone's open and closed issue counts, typed rows from the cache (§8) | — | operator, agent |
 | `harness issue milestone-set <n> <title\|none>` | assign or clear an issue's milestone | GitHub | harness, operator |
 | `harness pr merge <pr>` | the guarded merge on green (§10) | GitHub | harness |
+| `harness git rebase-stack --landed <tip> --branch <b> [--worktree <w>]` | the stacked-PR rebase dance of AGENTS §8 as one verb (§10) | git | harness, operator |
 | `harness llm probe` | the capability probe's report (§12) | a file under `.artifacts/reports/` | operator |
 | `harness enforce check` | the `PreToolUse` decision: stdin payload → allow or deny (§14) | — | the zcode hook |
 
@@ -529,6 +534,13 @@ Actor: **agent** = read-only, safe to expose in a stage prompt;
   `issue_link(a, b, kind)` with `kind ∈ {related, blocked-by, blocks}`
   posts one structured comment line on `a` (`Blocked by: #b`) that the
   store parses back (fact 20's fallback).
+  `issue_flaky_record(test_id, observation | observation_file)` —
+  search-first over the `flaky-test` issues, then one comment on the
+  existing one or exactly one new issue with exactly
+  `{flaky-test, watchlist, testing}` (the validator's exception set)
+  under the house title convention `flaky-test: <binary> <test name>
+  (<context>)` (`.artifacts/templates/reviews/watchlist-flaky-pass.md`,
+  step 7; AGENTS §7). It records, it never fixes.
 - **Templates.** `templates/gh/`: issue body (Summary / Proposed
   change / Origin), evidence comment, at-merge closure comment. Bodies
   are files, never inline shell strings.
@@ -711,6 +723,20 @@ check state.
   `MERGED` and records the merge commit. A refusal from GitHub is the
   typed `MergeRefused(reason)`; a strict-policy refusal means `main`
   moved, and the caller rebases and re-enters at `watching`.
+- `git rebase-stack --landed <tip> --branch <b> [--worktree <w>]` —
+  the stacked-PR rebase dance of AGENTS §8 as one verb (chunk 10). It
+  is not `pr rebase`: that brings one PR's branch up to date; this
+  one moves a branch stacked behind a just-landed PR past the landed
+  `<tip>` so the duplicate commits drop — `git fetch origin --prune`,
+  `git rebase --onto origin/main <tip> <branch>`. Because sequencer
+  replays skip the pre-commit hook (#1796), the post-rebase
+  verification pair — `cargo fmt --all -- --check` and clippy through
+  `scripts/memory-gate.sh` — runs at the rewritten tip, then
+  `git push --force-with-lease`, and only when history was rewritten.
+  A `<tip>` that is not an ancestor of `origin/main` is a typed
+  refusal. A conflict is the typed `RebaseConflict`: no push, the
+  branch restored to its pre-rebase state, a human takes over. No
+  automatic conflict resolution, never a plain `--force`.
 
 ## 11. Commit lint (D11)
 
@@ -1048,7 +1074,7 @@ None is visible to a user of the app.
 | Q4 | Which headless runner and roster drives harness-dispatched stages? | "I accept your recommendations. You are allowed to create agent config files for opencode/zcode to this end in the project to support such a split, if some or any of them are missing." | Runners: opencode `run` (fact 5) and zcode-cli (fact 6) are both candidates; spikes S1 and S2 decide the default on this box. Roster files may be committed — `.opencode/agents/harness-*.md` (fact 23) beside the existing `.zcode/agents/tb-*.md`. Default `--max-parallel 2`; planner and reviewer on GLM-5.4 (high), implementer on GLM-5.3-Flash (high). |
 | Q5 | May stage agents keep calling `gh` directly? | They may "until the harness is fully implemented. Then we will switch this authorisation off (explicitly forbid gh commands if possible) and see if everything still works." | New **chunk 11 — cutover** (§18): the `PreToolUse` hook, the re-rule of `AGENTS.md` §7, and a trial run under enforcement. #2395 is that chunk and is no longer `needs-design`. |
 | Q6 | Mutable state outside the checkout? | "Yes, as recommended." | D4 as designed. |
-| Q7 | May a `pipeline-harness` milestone be created? | "Yes, a milestone may be created. I have noted down that this functionality should also become part of the harness script collection." | The milestone exists and holds the chunk issues. Milestone verbs join chunk 2, plan-level assignment joins chunk 8, progress joins chunk 9 (§7, §13). |
+| Q7 | May a `pipeline-harness` milestone be created? | "Yes, a milestone may be created. I have noted down that this functionality should also become part of the harness script collection." | The milestone exists and holds the chunk issues. Milestone verbs join chunk 2, plan-level assignment joins chunk 8, progress joins chunk 9 (§5, §7, §13). |
 | Q8 | `dx/` branches? | "As recommended." | `dx/harness-…`; `dx/` joins the guideline list in chunk 1. |
 | Q9 | Does a `commit-msg` hook reject commits? | "We enable it once the whole harness has been implemented to test its full functionality." | The shim is built disabled in chunk 6 and switched on in chunk 11. |
 | Q10 | ruff in the pre-commit hook? | "Yes." | From chunk 1. |
@@ -1075,8 +1101,8 @@ chunk 9.
 | 6 Commit lint | §11 (the shim disabled — Q9) | 1 | S | 1–2 |
 | 7 LLM, proposals, prompts, hand-off block | §12 under P10 (+ S3) | 3 | L | 4–5 |
 | 8 Dispatch orchestrator | §13 (+ S1, S2), the `merging` state, `--milestone`, `--no-merge` | 4, 5, 6, 7 | L | 5–7 |
-| 9 Scheduling, status, usage, skill, compressed mode | `--max-parallel`, `harness status` with milestone progress, `harness usage report`, §14 skill, unattended merging on | 8 | M | 2–3 |
-| 10 Git utilities | stacked-PR rebase dance; flaky-test bookkeeping | 2, 5 | S | 1–2 |
+| 9 Scheduling, status, usage, skill, compressed mode | `--max-parallel`, `harness status` with `harness milestone progress`, `harness usage report`, §14 skill, unattended merging on | 8 | M | 2–3 |
+| 10 Git utilities | `git rebase-stack` (the stacked-PR rebase dance); `issue flaky-record` (flaky-test bookkeeping) | 2, 5 | S | 1–2 |
 | 11 Cutover | §14 enforcement, the `commit-msg` hook on (Q9), the `AGENTS.md` §7 re-rule, the trial run | 8, 9, 10 | M | 2–3 |
 
 Chunks 2 and 6 may run in parallel off `main` after chunk 1, and

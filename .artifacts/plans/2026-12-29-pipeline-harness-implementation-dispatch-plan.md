@@ -42,7 +42,7 @@
 | 6 (#2388) | §11; Q9 | `dx/harness-commit-lint` | commit-message and diff lint, range lint, `commit make`, the disabled hook shim | no UX plan in origin | S |
 | 7 (#2389) | §12, spike S3; Q3 | `dx/harness-llm-prompts` | LLM client, validated structured calls, capability probe, proposal loop, prompt assembly, hand-off block | no UX plan in origin | L |
 | 8 (#2390) | §13, spikes S1 and S2; Q4 | `dx/harness-dispatch` | ledger, admission, headless agents and roster files, stage verification, the loop, fixup loop, the `merging` state (`--no-merge` parks), `--milestone`, at-merge closures | no UX plan in origin | L |
-| 9 (#2391) | §5, §14, §18, §20 | `dx/harness-scheduling-status` | `--max-parallel`, `harness status` with milestone progress, `harness usage report`, the read skill, `--compressed`, unattended merging on, law retirement | no UX plan in origin | M |
+| 9 (#2391) | §5, §14, §18, §20 | `dx/harness-scheduling-status` | `--max-parallel`, `harness status` with `harness milestone progress`, `harness usage report`, the read skill, `--compressed`, unattended merging on, law retirement | no UX plan in origin | M |
 | 10 (#2392) | §18 | `dx/harness-git-utils` | stacked-PR rebase dance, flaky-test bookkeeping | no UX plan in origin | S |
 | 11 (#2395) | §14, §16, §20; Q5, Q9 | `dx/harness-cutover` | `commit-msg` hook on, the `PreToolUse` enforcement and its opencode counterpart, the `AGENTS.md` §7 re-rule, the trial run under enforcement | no UX plan in origin | M |
 
