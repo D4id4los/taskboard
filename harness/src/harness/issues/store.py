@@ -10,15 +10,37 @@ path — nothing in the package edits them locally (P6).
 
 import json
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from harness.clock import Clock
-from harness.errors import ExitCode, HarnessError, Tooling
+from harness.errors import ExitCode, HarnessError, Tooling, Usage
 from harness.gh.client import GhClient, Transport
-from harness.gh.issues import Issue, comments_page_argv, issue_get
+from harness.gh.issues import (
+    LINK_KINDS,
+    CommentRef,
+    Issue,
+    Label,
+    comments_page_argv,
+    issue_close,
+    issue_comment,
+    issue_edit,
+    issue_get,
+    issue_link,
+    issue_reopen,
+    label_add,
+    label_remove,
+    label_set,
+)
+from harness.gh.labels import (
+    LABEL_KINDS,
+    OPTIONAL_LABELS,
+    LabelSchemaViolation,
+    UnknownLabel,
+    validate_labels,
+)
 from harness.issues.markers import ParsedLink, parse_link_markers
 
 #: The current schema version; a store file below it migrates forward on
@@ -127,6 +149,20 @@ class NotCached(HarnessError):
     """The requested issue is not in the cache (exit 3)."""
 
     exit_code = ExitCode.REFUSED
+
+
+class Queued(HarnessError):
+    """The verb's write failed on transport and was queued in the outbox
+    (exit 3 — design §8's "the verb exits 3 with the outbox id";
+    D3.15). Replay runs through ``issue outbox retry``."""
+
+    exit_code = ExitCode.REFUSED
+
+    def __init__(self, outbox_id: int, *, verb: str) -> None:
+        super().__init__(f"write queued in the outbox as entry {outbox_id}")
+        self.outbox_id = outbox_id
+        self.verb = verb
+        self.detail = {"outbox_id": outbox_id, "verb": verb}
 
 
 @dataclass(frozen=True)
@@ -373,6 +409,178 @@ def open_issues_with_look(conn: sqlite3.Connection) -> Iterator[tuple[StoredIssu
     for row in rows:
         cells = tuple(row)
         yield _stored_issue(cells[:10]), _optional_text(cells[10])
+
+
+# --- the acting wrappers (D3.14/D3.16): pure guards first, then
+# --- refresh_target, then the chunk-2 gh verb unchanged. issues/
+# --- imports gh/, never the reverse. ---
+
+
+def comment_cached(
+    client: GhClient, conn: Connection, number: int, body: str, *, clock: Clock
+) -> CommentRef:
+    return _queued_act(
+        client,
+        conn,
+        verb="issue_comment",
+        number=number,
+        payload={"body": body},
+        clock=clock,
+        act=lambda: issue_comment(client, number, body),
+    )
+
+
+def close_cached(
+    client: GhClient, conn: Connection, number: int, evidence: str, *, clock: Clock
+) -> CommentRef:
+    return _queued_act(
+        client,
+        conn,
+        verb="issue_close",
+        number=number,
+        payload={"evidence": evidence},
+        clock=clock,
+        act=lambda: issue_close(client, number, evidence),
+    )
+
+
+def reopen_cached(
+    client: GhClient, conn: Connection, number: int, new_information: str, *, clock: Clock
+) -> CommentRef:
+    if not new_information.strip():
+        raise Usage("issue reopen requires new information")
+    return _queued_act(
+        client,
+        conn,
+        verb="issue_reopen",
+        number=number,
+        payload={"new_information": new_information},
+        clock=clock,
+        act=lambda: issue_reopen(client, number, new_information),
+    )
+
+
+def edit_cached(
+    client: GhClient,
+    conn: Connection,
+    number: int,
+    *,
+    title: str | None,
+    body: str | None,
+    clock: Clock,
+) -> Issue:
+    if title is None and body is None:
+        raise Usage("issue edit requires a title or a body")
+    payload: dict[str, object] = {}
+    if title is not None:
+        payload["title"] = title
+    if body is not None:
+        payload["body"] = body
+    return _queued_act(
+        client,
+        conn,
+        verb="issue_edit",
+        number=number,
+        payload=payload,
+        clock=clock,
+        act=lambda: issue_edit(client, number, title=title, body=body),
+    )
+
+
+def link_cached(
+    client: GhClient, conn: Connection, a: int, b: int, *, kind: str, clock: Clock
+) -> CommentRef:
+    if kind not in LINK_KINDS:
+        raise Usage("issue link kind must be related, blocked-by, or blocks")
+    return _queued_act(
+        client,
+        conn,
+        verb="issue_link",
+        number=a,
+        payload={"kind": kind, "target": b},
+        clock=clock,
+        act=lambda: issue_link(client, a, b, kind=kind),
+    )
+
+
+def label_add_cached(
+    client: GhClient, conn: Connection, number: int, labels: Iterable[str], *, clock: Clock
+) -> tuple[Label, ...]:
+    given = tuple(labels)
+    _require_known_labels(client, "label_add", given)  # pure guard first
+    refresh_target(client, conn, number, clock=clock)
+    return label_add(client, number, given)
+
+
+def label_remove_cached(
+    client: GhClient, conn: Connection, number: int, labels: Iterable[str], *, clock: Clock
+) -> tuple[Label, ...]:
+    given = tuple(labels)
+    _require_known_labels(client, "label_remove", given)  # pure guard first
+    refresh_target(client, conn, number, clock=clock)
+    return label_remove(client, number, given)
+
+
+def label_set_cached(
+    client: GhClient, conn: Connection, number: int, labels: Iterable[str], *, clock: Clock
+) -> tuple[Label, ...]:
+    given = tuple(labels)
+    _require_valid_set(client, "label_set", given)  # pure guard first
+    refresh_target(client, conn, number, clock=clock)
+    return label_set(client, number, given)
+
+
+def _queued_act[T](
+    client: GhClient,
+    conn: Connection,
+    *,
+    verb: str,
+    number: int,
+    payload: Mapping[str, object],
+    clock: Clock,
+    act: Callable[[], T],
+) -> T:
+    """Refresh first (P6), then the chunk-2 verb. A transport failure
+    of the write queues exactly one outbox row and raises
+    :class:`Queued` (D3.15); a refresh failure stays a transport error —
+    nothing was written, so there is nothing to queue."""
+    refresh_target(client, conn, number, clock=clock)
+    try:
+        return act()
+    except Transport as error:
+        # Deferred: harness.issues.outbox imports this module back.
+        from harness.issues import outbox
+
+        outbox_id = outbox.enqueue(conn, verb=verb, number=number, payload=payload, clock=clock)
+        raise Queued(outbox_id, verb=verb) from error
+
+
+def _require_known_labels(client: GhClient, verb: str, labels: tuple[str, ...]) -> None:
+    """The chunk-2 delta guard, run before the refresh so a violation
+    stays a zero-call refusal (D3.14); the refusal event is logged the
+    way chunk 2's own guard logged it."""
+    if _labels_known(labels):
+        return
+    client.log_refusal(verb, "LabelSchemaViolation", {"labels": sorted(labels)})
+    raise LabelSchemaViolation(
+        (UnknownLabel(next(label for label in labels if not _labels_known((label,)))),)
+    )
+
+
+def _require_valid_set(client: GhClient, verb: str, labels: tuple[str, ...]) -> None:
+    """The chunk-2 target-set validator, before the refresh, for the
+    same zero-call guarantee."""
+    violations = validate_labels(labels)
+    if violations:
+        client.log_refusal(verb, "LabelSchemaViolation", {"labels": sorted(labels)})
+        raise LabelSchemaViolation(tuple(violations))
+
+
+def _labels_known(labels: Iterable[str]) -> bool:
+    """The known-label predicate of ``gh.issues`` — mirrored here so the
+    wrapper's guard needs no private import."""
+    known = OPTIONAL_LABELS | frozenset().union(*LABEL_KINDS.values())
+    return all(label in known for label in labels)
 
 
 # --- private cell narrowers (the store's wire-drift discipline: the

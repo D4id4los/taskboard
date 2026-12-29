@@ -42,9 +42,15 @@ def render_json(schema: str, payload: Mapping[str, object]) -> str:
 
 
 def error_document(schema: str, error: HarnessError) -> dict[str, object]:
-    """The JSON error document: envelope plus the typed error kind."""
+    """The JSON error document: envelope plus the typed error kind, with
+    the error's structured ``detail`` merged after it (D3.17) —
+    detail-less errors render byte-identically to before."""
     document = envelope(schema)
-    document["error"] = {"kind": type(error).__name__}
+    error_object: dict[str, object] = {"kind": type(error).__name__}
+    for key, value in error.detail.items():
+        if key != "kind":
+            error_object[key] = value
+    document["error"] = error_object
     return document
 
 

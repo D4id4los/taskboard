@@ -8,6 +8,7 @@ conflated.
 """
 
 import enum
+from collections.abc import Mapping
 
 
 class ExitCode(enum.IntEnum):
@@ -33,10 +34,18 @@ class HarnessError(Exception):
     """Base class of every typed verb error.
 
     The base maps conservatively to TOOLING: an unmapped error means
-    "could not check", never "red".
+    "could not check", never "red". ``detail`` carries structured
+    fields (D3.17) that ``output.error_document`` merges into the JSON
+    error object after ``kind`` — empty by default, so existing
+    documents stay byte-identical.
     """
 
     exit_code: ExitCode = ExitCode.TOOLING
+    detail: Mapping[str, object]
+
+    def __init__(self, *args: object) -> None:
+        super().__init__(*args)
+        self.detail: Mapping[str, object] = {}
 
 
 class Usage(HarnessError):
