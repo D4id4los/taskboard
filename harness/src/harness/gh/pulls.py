@@ -1,0 +1,124 @@
+"""The pull read verbs: the two typed reads chunk 5 builds on (D2.14).
+
+Both ride the plain CLI ``--json`` carriers with pr-watch.sh's field
+sets. A read failure is the bounded-retry Transport — never
+pr-watch.sh's treat-failure-as-empty conflation
+(scripts/pr-watch.sh:104-106): the harness reports could-not-check
+instead of an empty check set, per the lane-watch law.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from harness.config import REPOSITORY_SLUG
+from harness.gh.client import (
+    GhClient,
+    Transport,
+    optional_str,
+    required_int,
+    required_str,
+    rows_of,
+)
+
+_PULL_VIEW_FIELDS = (
+    "number,title,state,headRefName,baseRefName,headRefOid,mergeStateStatus,mergeable,url"
+)
+_PULL_CHECKS_FIELDS = "name,state,link,startedAt,completedAt"
+
+
+def pull_get_argv(number: int) -> list[str]:
+    return [
+        "gh",
+        "pr",
+        "view",
+        str(number),
+        "--repo",
+        REPOSITORY_SLUG,
+        "--json",
+        _PULL_VIEW_FIELDS,
+    ]
+
+
+def pull_checks_argv(number: int) -> list[str]:
+    return [
+        "gh",
+        "pr",
+        "checks",
+        str(number),
+        "--repo",
+        REPOSITORY_SLUG,
+        "--json",
+        _PULL_CHECKS_FIELDS,
+    ]
+
+
+@dataclass(frozen=True)
+class Pull:
+    """One pull request row (pr-watch.sh:101-102's field set)."""
+
+    number: int
+    title: str
+    state: str
+    head_ref_name: str
+    base_ref_name: str
+    head_ref_oid: str
+    merge_state_status: str
+    mergeable: str
+    url: str | None = None
+
+    @classmethod
+    def from_cli_json(cls, row: Mapping[str, object]) -> Pull:
+        """Identity fields required (loud Transport on wire drift,
+        D2.15's law); the ref/status fields are lenient — gh legitimately
+        reports null while a merge is undecided."""
+        return cls(
+            number=required_int(row, "number"),
+            title=required_str(row, "title"),
+            state=optional_str(row, "state") or "",
+            head_ref_name=optional_str(row, "headRefName") or "",
+            base_ref_name=optional_str(row, "baseRefName") or "",
+            head_ref_oid=optional_str(row, "headRefOid") or "",
+            merge_state_status=optional_str(row, "mergeStateStatus") or "",
+            mergeable=optional_str(row, "mergeable") or "",
+            url=optional_str(row, "url"),
+        )
+
+
+@dataclass(frozen=True)
+class Check:
+    """One required-check row (pr-watch.sh:104-106's field set)."""
+
+    name: str
+    state: str
+    link: str | None = None
+    started_at: str | None = None
+    completed_at: str | None = None
+
+    @classmethod
+    def from_cli_json(cls, row: Mapping[str, object]) -> Check:
+        """Name and state required (loud Transport on wire drift); the
+        timestamps and link are lenient."""
+        return cls(
+            name=required_str(row, "name"),
+            state=required_str(row, "state"),
+            link=optional_str(row, "link"),
+            started_at=optional_str(row, "startedAt"),
+            completed_at=optional_str(row, "completedAt"),
+        )
+
+
+def pull_get(client: GhClient, number: int) -> Pull:
+    payload = client.call_json(pull_get_argv(number), write=False)
+    if not isinstance(payload, dict):
+        raise Transport("gh pr view stdout was not a JSON object")
+    return Pull.from_cli_json(payload)
+
+
+def pull_checks(client: GhClient, number: int) -> tuple[Check, ...]:
+    rows = rows_of(
+        client.call_json(pull_checks_argv(number), write=False),
+        "gh pr checks stdout was not a JSON array of objects",
+    )
+    return tuple(Check.from_cli_json(row) for row in rows)
