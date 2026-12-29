@@ -23,18 +23,23 @@
   off `origin/main` @ `6f993e7f7`.
 - **Goal**: one decision-ready design for a deterministic harness that
   takes over work selection support, worktree and cache preparation,
-  the three-stage dispatch loop's mechanics, PR watching and issue
-  bookkeeping — leaving to LLM agents only the bounded judgement work
-  (plan, implement, review, propose a chunking) and to the operator
-  every human gate.
-- **Status**: DRAFT FOR REVIEW — implementation is gated on the
-  operator's acceptance of this document and on the ten rulings
-  requested in §17. The dispatch plan that chunks it is drafted
-  alongside (same commit) and is dispatchable the moment this is
-  accepted.
+  the three-stage dispatch loop's mechanics, PR watching, the merge
+  on green and issue bookkeeping — leaving to LLM agents only the
+  bounded judgement work (plan, implement, review, propose a chunking)
+  and to the operator the acceptance gates (design, UX journey,
+  rulings, the choice of milestone).
+- **Status**: ACCEPTED 2026-12-29 (operator review). All ten rulings
+  of §17 are answered there, with three amendments the operator made
+  at acceptance: **the harness merges on green** (§10, §13),
+  **milestone management joins the scope** (§7), and — after a
+  documentation check the operator asked for — **every GLM call stays
+  inside an officially supported tool** (§12, P10). The dispatch plan
+  that chunks it (§18) is READY.
 - **Does a user see it**: no. **Does any option change what CI or a
-  hook rejects**: yes in two places, both raised as rulings — Q9
-  (a `commit-msg` hook) and Q10 (ruff in the pre-commit hook).
+  hook rejects**: yes, at the chunk that earns it — Q10 (ruff in the
+  pre-commit hook, chunk 1), Q9 (the `commit-msg` hook, switched on at
+  the cutover chunk 11 together with the scripted-surface
+  enforcement, Q5).
 
 ## 0. Summary
 
@@ -60,16 +65,24 @@ makes the composition deterministic:
   checked, when to look again), never a mirror. State lives outside
   the checkout.
 - **LLMs do bounded work only.** Bounded calls (a chunking proposal, a
-  failure summary) are plain API calls with local validation and a
-  bounded retry. Coding agents run inside the installed harnesses,
-  driven headlessly; the agent loop is not re-implemented.
-- **Human gates are enforced, never substituted.** Plan acceptance,
-  design and UX rulings, milestone assignment and the merge click stay
-  with the operator; the harness refuses to proceed without them.
+  failure summary) are one bounded request with local validation and
+  a bounded retry. Coding agents run inside the installed harnesses,
+  driven headlessly; the agent loop is not re-implemented. Every GLM
+  call happens inside an officially supported tool — z.ai's published
+  terms limit the Coding Plan to those (§1 fact 22, P10); the local
+  LMStudio server is called directly.
+- **The operator's gates are acceptance gates, enforced and never
+  substituted** — plan acceptance, design and UX rulings, the choice
+  of milestone. The merge is not a gate (operator ruling 2026-12-29):
+  on a fully verified run with every required check green the harness
+  merges, then tears down and closes issues.
+- **Milestones are harness-managed** (operator amendment 2026-12-29):
+  creating a milestone, assigning issues to it and reporting its
+  progress are verbs, not hand edits (§7).
 
-Ten chunks, about 28–41 focused days (the report's §6 estimate). The
-first three utility chunks are useful on the day they land, before any
-dispatch is automated.
+Eleven chunks, about 31–45 focused days (the report's §6 estimate,
+revised). The first utility chunks are useful on the day they land,
+before any dispatch is automated.
 
 ## 1. Context & verified facts (anchored, do not re-derive)
 
@@ -107,12 +120,25 @@ says otherwise. Line numbers are read on that tree.
    --help`, v1.18.32): positional message; `--agent`, `--model
    provider/model`, `--variant`, `--format json`, `--session <id>`,
    `--continue`, `--fork`, `--title`, `--file`, `--dir`, `--auto`.
-6. **zcode's headless invocation is NOT verified.** Its PATH binary is
-   the AppImage launcher (`/tmp/.mount_ZCode-*/zcode`); `--version`
-   from a sandboxed shell aborts on the `chrome-sandbox` SUID check.
-   The desktop app's session tools (`CompatListSessions`,
-   `CompatReadSession`) exist but are not a CLI contract. → spike S1
-   (§13).
+6. **zcode's headless contract is documented in its source.** The
+   AppImage is `/home/viktoria/bin/ZCode-4.2.1-linux-x64.appimage`
+   (running as `… --no-sandbox`; a bare `--version` from a sandboxed
+   shell aborts on the `chrome-sandbox` SUID check), and it spawns a
+   `zcode-cli` child whose executable is the mount's `zcode` invoked
+   under that argv[0]. The source checkout `~/src/ZCode`
+   (`zai-org/ZCode`, v3.18.2; `apps/zcode-cli` v0.17.1) documents the
+   non-interactive mode in
+   `apps/zcode-cli/docs/usage/13-automation.md`: `--prompt <text>
+   --cwd <dir> --mode yolo --disallowed-tools "<list>"
+   --output-format json|stream-json --no-color`, `--resume <session>`
+   for an explicit session (never a shared `--continue`), an isolated
+   data directory per run (`HOME`, `USERPROFILE`,
+   `ZCODE_DATA_BASE_DIR`) with an environment whitelist that does not
+   inherit personal credentials, and the records to keep (`sessionId`,
+   `traceId`, `turnId`, exit code, signal). That guide was verified
+   against the source on macOS arm64 on 2026-10-14 and says Linux and
+   the SEA targets were not individually accepted → spike S1 (§13)
+   narrows to a Linux verification against the installed AppImage.
 7. **`scripts/pr-watch.sh`** is ~70 % of the PR manager: `status`,
    `wait`, `rebase`; exit contract 0 ok / 1 fail / 2 pending / 3
    behind-or-dirty / 4 usage / 5 rebase-conflict (`:46`); `status
@@ -196,6 +222,63 @@ says otherwise. Line numbers are read on that tree.
     Projects v2 (GraphQL). Whether `gh issue view --json` exposes the
     native blocked-by relation is unverified → the design carries a
     comment-marker fallback (§8).
+21. **Repository merge settings** (`gh repo view`, `gh api
+    …/rulesets/24679930`, 2026-12-29): rebase merges only (merge
+    commits and squash are disabled), branches are deleted on merge,
+    and the operator's token is ADMIN. The ruleset `protect-main`
+    (active, no bypass actors) enforces `pull_request`,
+    `required_status_checks` with
+    `strict_required_status_checks_policy: true`, `deletion` and
+    `non_fast_forward`; the required contexts are **Code Quality &
+    Linting, Security & License Audit, Test Execution, Code Coverage,
+    MSRV Check**. A merge therefore needs all five green and a branch
+    that is up to date with `main`.
+22. **z.ai's published terms keep the Coding Plan inside supported
+    tools.** Usage Policy (`docs.z.ai/devpack/usage-policy`): "GLM
+    Coding Plan may only be used within officially supported tools and
+    products. Use in unsupported tools may result in restricted
+    benefits", and violations "may trigger risk control measures,
+    including rate limiting, account freezing, or other restrictions.
+    Accounts with more than three violations may be banned." FAQ
+    (`docs.z.ai/devpack/faq`): "strictly limited to use within
+    officially supported tools and products. The subscriber shall not
+    use the subscription benefits in any unsupported tools or
+    scenarios." The supported coding-agent tools
+    (`docs.z.ai/devpack/tool/others`): ZCode, Claude Code, Claude for
+    IDE, Codex, OpenCode, Pi, Cursor, Cline, TRAE, Qoder, Droid, Kilo
+    Code, Roo Code, Crush, Goose, Eigent, plus four best-effort
+    general-purpose agents. Coding endpoints: OpenAI Chat Completions
+    `https://api.z.ai/api/coding/paas/v4`, Anthropic Messages
+    `https://api.z.ai/api/anthropic`, OpenAI Responses
+    `https://api.z.ai/api/v1`; the plan's models are GLM-5.4, GLM-5.3
+    and GLM-5.3-Flash. The operator's recollection that the plan
+    permits custom harnesses is not supported by these pages → P10,
+    §12, §17 Q3.
+23. **opencode agent definitions** (`opencode.ai/docs/agents/`):
+    project scope `.opencode/agents/<name>.md`, global
+    `~/.config/opencode/agents/`; frontmatter `description`, `mode`
+    (`primary` | `subagent` | `all`), `model`
+    (`provider/model#variant`), `permissions` (ordered
+    `{action, resource, effect}` rules, last match wins), `steps`;
+    the body is the system prompt. `opencode run --agent <id>` selects
+    one (fact 5). No `.opencode/` exists in the repository yet.
+24. **opencode on this box** (`opencode models`; config file names
+    only): a `lmstudio` provider is configured (for example
+    `lmstudio/qwen/qwen3-coder-30b` is listed); no z.ai provider
+    appears, so the opencode route to GLM needs `opencode auth login`
+    with the Coding Plan — an operator action inside the supported
+    tool.
+25. **ZCode `PreToolUse` hooks** (the `diagnosing-hooks` guide):
+    configuration-file hooks live in `<repo>/.zcode/config.json` under
+    `hooks` with `hooks.enabled: true`; each
+    `hooks.events.PreToolUse[]` entry carries a case-sensitive
+    `matcher` regex over the tool name (`Bash`, `Edit`, …) and a
+    `command` or `process` hook; exit code `2` is a deliberate deny and
+    `0` passes. The hook's stdin payload schema is read from the
+    source at `~/src/ZCode` when chunk 11 is planned.
+26. **Roster files can be committed**: `.zcode/` is gitignored except
+    force-added files (the four `tb-*.md` definitions are), and
+    `.opencode/` is not ignored at all (`.gitignore`) — ruling Q4.
 
 ## 2. Problem statement
 
@@ -220,6 +303,12 @@ says otherwise. Line numbers are read on that tree.
 6. **`gh` is called directly by agents.** Label sets drift from the
    uniform-categorisation ruling; duplicate issues are prevented by
    discipline, not by a check.
+7. **The merge click is a bottleneck.** The operator's words
+   (2026-12-29): long CI waits made manually clicking merge after
+   green "a large burden and limit on progress", while the acceptance
+   gates in front of the work already carry the oversight.
+8. **Milestones are hand-managed.** Creating one and assigning issues
+   to it are manual `gh` calls with no record of who assigned what.
 
 ## 3. Principles (binding on every chunk)
 
@@ -243,9 +332,11 @@ says otherwise. Line numbers are read on that tree.
 - **P6 — GitHub is authoritative; the store is a cache plus private
   enrichment.** Every cached read shows its `fetched_at`; every
   acting verb refreshes its target first.
-- **P7 — Human gates are enforced, never substituted.** The harness
-  checks that an acceptance exists and refuses otherwise; it never
-  supplies one.
+- **P7 — The operator's gates are acceptance gates, enforced and
+  never substituted** — plan acceptance, design and UX rulings, the
+  choice of milestone. The merge is not a gate (operator ruling
+  2026-12-29): on a fully verified run with every required check
+  green, the harness merges, then tears down and closes issues.
 - **P8 — Mechanisms retire laws.** Each landed chunk names the law
   text it makes redundant (§20); retiring the text is part of that
   chunk's bookkeeping, with the operator's ruling where the law is
@@ -253,6 +344,11 @@ says otherwise. Line numbers are read on that tree.
 - **P9 — Typing over text.** Errors are typed variants, never string
   matching; tests assert typed outcomes and structure, never message
   text (`AGENTS.md` §5 applied to Python).
+- **P10 — Supported tools make the GLM calls.** z.ai's terms limit the
+  Coding Plan to officially supported tools (fact 22), so the harness
+  never sends that plan's key to the API itself: every GLM call runs
+  inside zcode or opencode, and the direct HTTP backend serves only
+  the local LMStudio server or a standard pay-as-you-go key.
 
 ## 4. Package layout & toolchain
 
@@ -268,15 +364,15 @@ in exactly one module (`config.py`) and one data table
 **D2 — Toolchain.** `uv` project, `requires-python = ">=3.12"`;
 `uv.lock` committed. Quality gates, all pinned as dev dependencies and
 run from `harness/`: `ruff check`, `ruff format --check`, `mypy`
-(strict), `pytest`. **Runtime dependencies: none** through §11. §12
-adds the OpenAI-compatible client library (Q3). `hypothesis` is a dev
-dependency for the pure-logic property tests (§15). §12 adds the
-package's two runtime dependencies: the
-OpenAI-compatible client library (Q3) and PyYAML (the stage hand-off
-block is YAML; the repository's workflow lint already depends on
-PyYAML). The repository's
-existing Python scripts are untouched by this toolchain (their own
-`--self-test` regime stays).
+(strict), `pytest`. `hypothesis` is a dev dependency for the
+pure-logic property tests (§15). **Runtime dependencies: none**
+through §11; §12 adds the package's single one, PyYAML (the stage
+hand-off block is YAML; the repository's workflow lint already
+depends on PyYAML) — the direct HTTP backend uses the standard
+library (§12). The existing Python scripts are untouched by this
+toolchain (their own `--self-test` regime stays); ruling Q2
+(2026-12-29) allows any package, old or new, to adopt it when it
+profits — #2394 is the vehicle for the old scripts.
 
 **D3 — Output and exit codes.** Every JSON document is an object
 carrying `"schema": "harness/<noun>/<verb>"` and `"v": 1`; consumers
@@ -305,18 +401,19 @@ harness/
 │   ├── runner.py         SubprocessRunner protocol (argv lists, never shell strings); real + fake
 │   ├── output.py         tri-mode rendering; redaction helpers
 │   ├── logstore.py       §6
-│   ├── gh/               client.py labels.py issues.py pulls.py        §7
+│   ├── gh/               client.py labels.py issues.py pulls.py milestones.py   §7
 │   ├── issues/           store.py sync.py rank.py due.py outbox.py      §8
 │   ├── worktrees/        collect.py status.py lifecycle.py leases.py doctor.py  §9
 │   ├── cache/            status.py target_dir.py                        §9
 │   ├── gates/            memory_gate.py quality.py status.py            thin wrappers (§9, §13)
-│   ├── pr/               watch.py open.py bundle.py merge_watch.py      §10
+│   ├── pr/               watch.py open.py bundle.py merge_watch.py merge.py   §10
 │   ├── commitlint/       lint.py range.py                                §11
-│   ├── llm/              providers.py client.py structured.py            §12
+│   ├── llm/              providers.py runner_backend.py http_backend.py structured.py   §12
 │   ├── planning/         proposal.py propose.py                          §12
 │   ├── prompts/          dispatch_plan.py discipline.py assemble.py     §12
 │   ├── dispatch/         report_block.py ledger.py admission.py agents.py verify.py orchestrator.py  §13
 │   ├── status.py         the aggregate view                              §18 chunk 9
+│   ├── enforce.py        the PreToolUse decision (stdin payload → allow or deny)   §18 chunk 11
 │   └── templates/        gh/*.md  pr/*.md  prompts/*.md   (plain files; a drift test pins citations)
 └── tests/                pytest; mirrors src/; fixtures/ (fake gh, fake git, canned JSON)
 ```
@@ -360,6 +457,11 @@ Actor: **agent** = read-only, safe to expose in a stage prompt;
 | `harness dispatch run · status · resume · finish · abort` | §13 | everything below it | operator |
 | `harness status` | the one-screen project state | — | operator, agent |
 | `harness usage report [--since <t>]` | tokens and retries per chunk, stage, model | — | operator |
+| `harness milestone list · create · edit · close` | milestones (repo-pinned REST; §7) | GitHub | harness, operator |
+| `harness issue milestone-set <n> <title\|none>` | assign or clear an issue's milestone | GitHub | harness, operator |
+| `harness pr merge <pr>` | the guarded merge on green (§10) | GitHub | harness |
+| `harness llm probe` | the capability probe's report (§12) | a file under `.artifacts/reports/` | operator |
+| `harness enforce check` | the `PreToolUse` decision: stdin payload → allow or deny (§14) | — | the zcode hook |
 
 ## 6. Logging store (D4)
 
@@ -430,6 +532,14 @@ Actor: **agent** = read-only, safe to expose in a stage prompt;
 - **Templates.** `templates/gh/`: issue body (Summary / Proposed
   change / Origin), evidence comment, at-merge closure comment. Bodies
   are files, never inline shell strings.
+- **Milestone verbs** (operator amendment 2026-12-29):
+  `milestone_list` (`gh api repos/D4id4los/taskboard/milestones`),
+  `milestone_create(title, description, due_on)` — idempotent by
+  title, it returns the existing one — `milestone_edit(number, …)`,
+  `milestone_close(number)`, and `issue_milestone_set(n, title |
+  None)` (`gh issue edit --milestone`). A title that matches no
+  milestone is the typed `MilestoneNotFound`; every write is
+  repo-pinned and logged like the issue verbs.
 
 ## 8. Issue store: cache, enrichment, ranking, due looks (D5, D7, D8)
 
@@ -588,6 +698,19 @@ check state.
 - `watch-merge <pr> [--interval 60s] [--timeout <duration>]`: polls
   until `MERGED` or `CLOSED`; returns `MergeOutcome(merged,
   merge_commit_sha)`. It never merges.
+- `merge <pr>` — the only code that merges (operator ruling
+  2026-12-29). Guards, each a typed refusal, each evaluated
+  immediately before the call: `ChecksPending`, `ChecksFailing(
+  checks)`, `MergeStateNotClean(state)`, `HeadDrifted(expected,
+  actual)` (the PR head is not the SHA stage 3 verified),
+  `BaseNotMain`, `Draft`, `RequiredChecksUnknown`. The required
+  contexts are read from the repository ruleset through the API
+  (fact 21), never hard-coded. On green: `gh pr merge <n> --repo
+  D4id4los/taskboard --rebase` — never `--admin`, never `--auto`,
+  never `--force`, never another method — then `watch-merge` confirms
+  `MERGED` and records the merge commit. A refusal from GitHub is the
+  typed `MergeRefused(reason)`; a strict-policy refusal means `main`
+  moved, and the caller rebases and re-enters at `watching`.
 
 ## 11. Commit lint (D11)
 
@@ -622,13 +745,23 @@ list[CommitViolation]`.
 
 ## 12. LLM layer, proposals, prompt assembly, the hand-off block (D12–D14)
 
-**Providers and client** (`llm/`). Providers are declared in
-`<home>/config.toml` (never committed): `[providers.zai] base_url =
-…, api_key_env = "ZAI_API_KEY"`, `[providers.lmstudio] base_url =
-"http://127.0.0.1:1234/v1"`. Keys come from the environment only.
-`ChatClient.complete(messages, *, model, json_mode: bool) ->
-Completion(text, usage: TokenUsage | None, finish_reason)` with
-bounded backoff on 429/5xx/transport; every call is an `llm.call`
+**Providers and client** (`llm/`). P10 shapes this: the harness never
+holds the Coding Plan key, so there is no z.ai HTTP provider. Two
+backends sit behind one `ChatClient` protocol. `RunnerBackend` — a
+supported tool in its non-interactive mode makes the call (`zcode-cli
+--prompt … --output-format json`, fact 6, or `opencode run --format
+json`, fact 5) and the provider's own credentials stay inside that
+tool. `HttpBackend` — a non-streaming OpenAI-compatible POST with the
+standard library, for the local LMStudio server
+(`http://127.0.0.1:1234/v1`, no key) and, only if the operator
+configures it, a standard pay-as-you-go z.ai key
+(`https://api.z.ai/api/paas/v4`). **The HTTP backend refuses a Coding
+Plan endpoint by construction:** a base URL containing `/api/coding/`
+or `/api/anthropic` is the typed `CodingPlanEndpointRefused`, pinned
+by a test. Providers are declared in `<home>/config.toml` (never
+committed). `ChatClient.complete(messages, *, model, json_mode: bool)
+-> Completion(text, usage: TokenUsage | None, finish_reason)` with
+bounded backoff on transport errors; every call is an `llm.call`
 event with prompt and output files and the usage.
 
 **Structured calls** (`llm/structured.py`): `ask_typed(prompt, type,
@@ -639,14 +772,19 @@ violations and attempts left, retry with the violations rendered as
 feedback. Bounded, logged, never unbounded (a model that cannot meet
 a schema must escalate, not spin).
 
-**Capability probe** (the chunk's first task; spike S3). For every
-configured provider × model, record in a report under
-`.artifacts/reports/`: plain completion; `response_format
-json_object`; `response_format` json_schema; tool-call-forced JSON;
-whether usage fields are returned; latency. The structured layer uses
-the highest verified rung and always validates locally. Without a
-credential the probe returns the typed `NoCredential` and the chunk
-reports an operator action — it never reads a credential store.
+**Capability probe** (`harness llm probe`; the chunk's first task;
+spike S3). For each configured backend × model it records, in a
+report under `.artifacts/reports/`: for the HTTP backend, plain
+completion, `response_format json_object`, `response_format`
+json_schema and tool-call-forced JSON against the local server, with
+latency and whether usage fields are returned; for each runner
+backend, that a JSON-only prompt comes back as extractable JSON and
+which usage fields the tool's output carries. The structured layer
+uses the highest verified rung and always validates locally. An
+unreachable local server, or a runner not yet configured for GLM, is
+the typed `ProviderUnavailable` — reported as an operator action (the
+opencode route needs `opencode auth login` with the Coding Plan,
+fact 24), never worked around with a key.
 
 **The proposal loop** (`planning/`). `ProposedChunk(id, title, kind,
 issues, depends_on, effort, risks, acceptance, ux_journey)` and
@@ -715,10 +853,15 @@ agent_kind, model, session_id, pid, started_at, ended_at, exit_code,
 usage_json, transcript_path, report_path)`; `event` (mirrored into the
 JSONL log). **States:** `admitted → prepared → stage1_running →
 stage1_verified → stage2_running → stage2_verified → stage3_running →
-pr_open → watching → fixup_running → ready_for_merge → merged →
-finishing → done`, plus the terminal `failed(reason)` and `aborted`.
-`ready_for_merge` is a **human gate**: the run parks there and prints
-the PR URL; nothing in the harness ever merges.
+pr_open → watching → fixup_running → ready_for_merge → merging →
+merged → finishing → done`, plus the terminal `failed(reason)` and
+`aborted`. `ready_for_merge` is a **check state**, not a gate
+(operator ruling 2026-12-29): every required check green,
+`mergeStateStatus` `CLEAN`, and the PR head equal to the verified
+HEAD; the run then passes `pr merge`'s guards and goes `merging` →
+`merged`. `--no-merge` parks a run at `ready_for_merge` and prints
+the PR URL for a by-hand `harness pr merge` — the staging of the
+first merge (§17, point B).
 
 **Admission** (`admission.py`): `check() -> AdmissionReport(refusals)`.
 Doctor (current copy) exit 0; `MemAvailable` ≥ the gate's floor; live
@@ -733,17 +876,24 @@ AgentExit(exit_code, final_text, session_id, usage, transcript_path)`,
 `AgentRunner.resume(session_id, message) -> AgentHandle`.
 `OpencodeRunner` uses the verified flags: `opencode run --format json
 --dir <worktree> --agent <a> --model <provider/model> --variant <v>
---title <t>`, `--session <id>` to resume. `ZcodeRunner` exists only
-after **spike S1** (fact 6): determine zcode's non-interactive
-invocation, its session-id capture and its output format; if the
-launcher refuses to start from an agent shell, record that and leave
-the runner to an operator-side run. **Spike S2:** how a multi-KB
+--title <t>`, `--session <id>` to resume. `ZcodeRunner` follows fact 6's
+documented contract; **spike S1** verifies it on this box from the
+installed AppImage — the entry point (the mount's `zcode` under the
+argv[0] `zcode-cli`), where the CLI reads its model credentials, and
+the JSON output's shape — and records the result before the runner is
+written. **Spike S2:** how a multi-KB
 prompt is passed to `opencode run` (positional vs stdin) and which
 fields of its JSON events carry session id, usage and the final text
 — recorded in the chunk plan before the runner is written; a field
 that does not exist is stored as `null` and said so. The roster
 (planner, implementer, reviewer → agent kind, model, variant) is
-configuration (Q4), not code.
+configuration (Q4), not code, and its files are committed (fact 26):
+`.opencode/agents/harness-*.md` (fact 23) beside the existing
+`.zcode/agents/tb-*.md`. `dispatch run --milestone <title>` ensures
+the milestone exists (creating it when missing, logged) and assigns
+it to the chunk's issue when the issue has none — the operator
+chooses the milestone in the plan header; the harness executes
+(operator amendment 2026-12-29).
 
 **Stage verification** (`verify.py`): `verify_stage(run, stage) ->
 Verification(findings)`, typed: `NoCommits`, `DirtyTree(files)`,
@@ -763,8 +913,10 @@ and `deviations`, verbatim (`docs/agent_dispatch.org` §3).
 **The loop.** `dispatch run --plan <p> --chunk <n>` (or
 `--all-ready`): admit → `wt create` + `prewarm` → stage 1 → verify →
 stage 2 → verify → stage 3 → verify → `pr watch` → fixup loop →
-`ready_for_merge`. `dispatch finish --run <id>` runs after the human
-merge: `pr watch-merge` → at-merge closures (every `Closes #N` /
+`ready_for_merge` → `pr merge` (unless `--no-merge`) → `merged`.
+`dispatch finish --run <id>` continues a parked run after a by-hand
+merge, or verifies a merge that already happened: `pr watch-merge` →
+at-merge closures (every `Closes #N` /
 `Fixes #N` in the PR body gets the evidence comment and is closed
 through the wrapper) → `wt teardown` → `done`. `dispatch resume
 <id>` continues from the ledger; a dead session with landed commits is
@@ -803,12 +955,20 @@ An MCP server (`harness mcp serve`, the same read-only functions over
 stdio, registered in `<repo>/.zcode/config.json`) follows only if the
 skill proves insufficient.
 
-**Enforcement** of "agents may only call the script" is a deferred
-item with its own issue and `needs-design`: a workspace `PreToolUse`
-hook can deny a `gh` write call from a stage session mechanically, but
-switching `AGENTS.md` §7's standing authorization from "via `gh`" to
-"via the wrapper" is the operator's ruling (Q5), not an implementation
-detail.
+**Enforcement** of "agents may only call the script" is ruled and
+scheduled (Q5, 2026-12-29): once the harness is complete, stage
+sessions lose `gh`. **Chunk 11 — cutover** installs a workspace
+`PreToolUse` hook (`<repo>/.zcode/config.json`, `hooks.enabled:
+true`, a `Bash` matcher; fact 25) whose `process` hook is `harness
+enforce check`: it reads the tool-call payload on stdin and exits 2
+with a deny reason for a command that invokes `gh`, a bare `cargo`, or
+`git push`, and 0 otherwise. On the opencode side the same policy is
+expressed in that tool's own permission rules where they exist and
+recorded as a limitation where they do not. Out-of-scope findings then
+travel in the hand-off block's `out_of_scope` and the harness files
+them; `AGENTS.md` §7's standing authorization is re-ruled in the same
+chunk; and a trial run under enforcement shows whether everything
+still works.
 
 ## 15. Testing strategy
 
@@ -853,67 +1013,91 @@ detail.
   prune --apply`, `dispatch abort` — each has a named guard list,
   evaluated twice, logged with its values; bulk removal is never
   re-implemented (P2).
-- **Credentials** only from the environment; credential stores are
-  never read; a redactor runs before every log write; agent
-  subprocesses inherit the environment unchanged in v1 (Q5).
-- **The harness never:** merges; force-pushes without a lease; commits
-  with `--no-verify`; runs `cargo mutants`; runs the coverage trio
-  locally (the 2026-12-04 ruling); kills or steals from a live gate
-  holder (#1110); acts on another repository.
+- **Credentials.** The Coding Plan key never reaches the harness
+  (P10). A standard pay-as-you-go key, if the operator configures
+  one, is read from one file outside the checkout —
+  `~/.config/taskboard-harness/secrets.env`, mode 0600 — and only by
+  the LLM client: never exported into the environment, never logged,
+  never inherited by an agent subprocess. LMStudio needs no key.
+  Credential stores are never read; a redactor runs before every log
+  write. Agent subprocesses inherit the environment unchanged until
+  the cutover (Q5, chunk 11).
+- **The harness merges only through `pr merge`'s guards** (§10):
+  every required check green against the ruleset's own list,
+  `mergeStateStatus` `CLEAN`, the verified head SHA, base `main`;
+  `--rebase` only; never `--admin`; never past a failing or pending
+  check.
+- **The harness never:** force-pushes without a lease; commits with
+  `--no-verify`; runs `cargo mutants`; runs the coverage trio locally
+  (the 2026-12-04 ruling); kills or steals from a live gate holder
+  (#1110); acts on another repository; sends the Coding Plan key to
+  the z.ai API itself.
 - **It runs on the dev box**, never in CI, except its own tests.
 
-## 17. Rulings requested (implementation is gated on these)
+## 17. Rulings — answered by the operator on 2026-12-29
 
-Plain-language questions for the operator; each names the
-recommendation. None is visible to a user of the app.
+The ten questions were answered in the operator's review; the answers
+are recorded here in substance, quoted where the words carry a rule.
+None is visible to a user of the app.
 
-| # | Question | Recommendation |
-|---|---|---|
-| Q1 | Where does the harness live — inside this repository as `harness/`, or in a repository of its own? | **Inside** (D1). It wraps this repository's scripts at the same commit; the extraction seam is two files. |
-| Q2 | May the repository gain a Python toolchain — uv, ruff, mypy (strict), pytest, `uv.lock` — for the new package only? | **Yes** (D2). The existing scripts keep their `--self-test` regime untouched. |
-| Q3 | Which LLM credential may the harness use for its bounded calls — the z.ai coding-plan key, or a separate pay-as-you-go z.ai key — and does the subscription's terms permit scripted use? The harness reads the key only from `ZAI_API_KEY`. May the local LMStudio model be used for bulk classification? | Operator-only. Until answered, chunk 7's probe runs in its `NoCredential` mode and the LLM-dependent verbs are not exercised live. |
-| Q4 | Which headless runner and roster drives harness-dispatched stages? | **opencode `run` first** (verified), zcode after spike S1; default `--max-parallel 2` implementers under the unchanged cap of 3 live sessions; roster = planner and reviewer on GLM-5.4 (high), implementer on GLM-5.3-Flash (high), i.e. today's `.zcode/agents` split. |
-| Q5 | While the harness takes over the writes, may stage agents keep calling `gh` directly? | **Keep it in v1** (the standing authorization stays literally true); the `PreToolUse` enforcement is its own later ruling. |
-| Q6 | Does the harness's mutable state live outside the checkout (`~/.local/state/taskboard-harness`)? | **Yes** (D4): the main checkout resolves under a Nextcloud path, where a live SQLite file invites sync conflict copies. |
-| Q7 | May a `pipeline-harness` milestone be created for the chunk issues? | Operator-only; creating a milestone is outside the standing authorization for issues. Say the word and it is assigned. |
-| Q8 | Branch and commit scope for the chunks: `dx/harness-…` (the #2286 lane precedent; `dx/` is not in the coding-guidelines category list) or `feat/`/`chore/`? | **`dx/`**, with the category list in `docs/coding_guidelines.org` §7 gaining `dx/` (developer tooling) in chunk 1's bookkeeping. |
-| Q9 | Does a `commit-msg` hook start rejecting non-conforming commit messages for everyone? | **Not yet.** The chunk builds the hook shim and leaves it disabled; `harness commit lint --range` is the v1 spelling. Re-ruling once the measured conformance rate of landed subjects is known. |
-| Q10 | May the pre-commit hook run ruff (check + format) on staged `harness/` files, skipping with a notice when uv is absent? | **Yes** — fast, memory-trivial, the pinned-shellcheck block's own posture. |
+| # | Question | The operator's answer | What it changes |
+|---|---|---|---|
+| Q1 | In-repo `harness/` or its own repository? | "In this repo is fine, while we implement and tune it. When it is fully implemented and working well, extracting it to its own project should not be a difficult task." | D1 unchanged; the extraction seam stays two files, and extraction is a later round, not a redesign. |
+| Q2 | May the repository gain a Python toolchain, for the new package only? | "The repository may gain a Python toolchain. It may gain it for any package that profits from its introduction, whether old or new." | D2 widened: the existing scripts may adopt it; the gate-port wave (#2394) is their vehicle. |
+| Q3 | Which LLM credential may the harness use, and do the subscription's terms permit scripted use? | The operator is willing to hand over the z.ai coding-plan key under standard secret handling, asked for a documentation check ("As far as I am aware the subscription allows for use of the LLMs in custom harnesses"), and allows the local LMStudio model whenever practical. **The check (fact 22):** z.ai's Usage Policy and FAQ limit the Coding Plan to officially supported tools; a custom harness's own API call is outside that scope, and violations carry risk-control consequences up to a ban. | **P10.** No key handover in v1: every GLM call runs inside zcode or opencode — both on the supported list — and the harness never holds the Coding Plan key. The direct HTTP backend serves LMStudio (no key) and, only if the operator chooses it, a standard pay-as-you-go z.ai key written to `~/.config/taskboard-harness/secrets.env` (mode 0600, never under the synced repository). Open point A below. |
+| Q4 | Which headless runner and roster drives harness-dispatched stages? | "I accept your recommendations. You are allowed to create agent config files for opencode/zcode to this end in the project to support such a split, if some or any of them are missing." | Runners: opencode `run` (fact 5) and zcode-cli (fact 6) are both candidates; spikes S1 and S2 decide the default on this box. Roster files may be committed — `.opencode/agents/harness-*.md` (fact 23) beside the existing `.zcode/agents/tb-*.md`. Default `--max-parallel 2`; planner and reviewer on GLM-5.4 (high), implementer on GLM-5.3-Flash (high). |
+| Q5 | May stage agents keep calling `gh` directly? | They may "until the harness is fully implemented. Then we will switch this authorisation off (explicitly forbid gh commands if possible) and see if everything still works." | New **chunk 11 — cutover** (§18): the `PreToolUse` hook, the re-rule of `AGENTS.md` §7, and a trial run under enforcement. #2395 is that chunk and is no longer `needs-design`. |
+| Q6 | Mutable state outside the checkout? | "Yes, as recommended." | D4 as designed. |
+| Q7 | May a `pipeline-harness` milestone be created? | "Yes, a milestone may be created. I have noted down that this functionality should also become part of the harness script collection." | The milestone exists and holds the chunk issues. Milestone verbs join chunk 2, plan-level assignment joins chunk 8, progress joins chunk 9 (§7, §13). |
+| Q8 | `dx/` branches? | "As recommended." | `dx/harness-…`; `dx/` joins the guideline list in chunk 1. |
+| Q9 | Does a `commit-msg` hook reject commits? | "We enable it once the whole harness has been implemented to test its full functionality." | The shim is built disabled in chunk 6 and switched on in chunk 11. |
+| Q10 | ruff in the pre-commit hook? | "Yes." | From chunk 1. |
+| A1 | *Amendment at acceptance* | "I do want the harness to merge once the pipeline has fully run through all stages and all CI checks are green." | §10 `pr merge`; §13 `merging`. The law text (AGENTS §8, coding guidelines §7, `docs/agent_dispatch.org` §2, the dispatch-plan template) already records merge-on-green, so the dispatcher merges chunks 1–7 the same way. |
+| A2 | *Amendment at acceptance* | Milestone management "should also be a function of the harness script collection." | §7 milestone verbs; chunks 2, 8 and 9. |
+
+**Two points the operator may still want to confirm.** (A) The terms
+reading of Q3 — the design assumes it, and it removes the key handover
+entirely. (B) The first harness-driven merge is staged: chunk 8's
+supervised real run watches its own PR with `--no-merge`, the
+dispatcher performs that first merge by an explicit `harness pr merge`,
+and unattended merging inside `dispatch run` is switched on from
+chunk 9.
 
 ## 18. Implementation slicing (what the dispatch plan chunks)
 
 | Chunk | Covers | Depends on | Size | Days |
 |---|---|---|---|---|
 | 1 Foundation | §4, §5 exit codes, §6, §15 CI steps + policy section; Q8/Q10 bookkeeping | — | M | 2–3 |
-| 2 GitHub layer | §7 | 1 | M | 2–3 |
+| 2 GitHub layer | §7, including the milestone verbs | 1 | M | 2–3 |
 | 3 Issue store | §8 | 2 | M | 3–4 |
 | 4 Worktrees & cache | §9 | 1, 2 | L | 3–4 |
-| 5 PR management | §10 | 1, 2 | M | 2–3 |
-| 6 Commit lint | §11 | 1 | S | 1–2 |
-| 7 LLM, proposals, prompts, hand-off block | §12 (+ S3) | 3 | L | 4–5 |
-| 8 Dispatch orchestrator | §13 (+ S1, S2) | 4, 5, 6, 7 | L | 5–7 |
-| 9 Scheduling, status, usage, skill, compressed mode | `--max-parallel`, `harness status`, `harness usage report`, §14 skill | 8 | M | 2–3 |
+| 5 PR management | §10, including `pr merge` | 1, 2 | M | 2–3 |
+| 6 Commit lint | §11 (the shim disabled — Q9) | 1 | S | 1–2 |
+| 7 LLM, proposals, prompts, hand-off block | §12 under P10 (+ S3) | 3 | L | 4–5 |
+| 8 Dispatch orchestrator | §13 (+ S1, S2), the `merging` state, `--milestone`, `--no-merge` | 4, 5, 6, 7 | L | 5–7 |
+| 9 Scheduling, status, usage, skill, compressed mode | `--max-parallel`, `harness status` with milestone progress, `harness usage report`, §14 skill, unattended merging on | 8 | M | 2–3 |
 | 10 Git utilities | stacked-PR rebase dance; flaky-test bookkeeping | 2, 5 | S | 1–2 |
+| 11 Cutover | §14 enforcement, the `commit-msg` hook on (Q9), the `AGENTS.md` §7 re-rule, the trial run | 8, 9, 10 | M | 2–3 |
 
-Chunks 2 and 6 may run in parallel
-off `main` after chunk 1, and chunk 4 after
-chunk 2; the default order is serial. **Dogfooding:**
+Chunks 2 and 6 may run in parallel off `main` after chunk 1, and
+chunk 4 after chunk 2; the default order is serial. **Dogfooding:**
 from chunk 4's merge the dispatcher prepares lanes with `harness wt
 create` / `prewarm`; from chunk 5's, it watches with `harness pr
-status/wait/bundle`; from chunk 7's, it builds prompts with `harness
-prompt build`; from chunk 8's, `harness dispatch run` drives the
-remaining chunks — the orchestrator's first real assignment is
-watching its own PR (`--from pr_open`).
+status/wait/bundle` and merges with `harness pr merge`; from chunk
+7's, it builds prompts with `harness prompt build`; from chunk 8's,
+`harness dispatch run` drives the remaining chunks — the
+orchestrator's first real assignment is watching its own PR
+(`--from pr_open --no-merge`).
 
 ## 19. Deliberately out of scope, and where each lives
 
-- **The status GUI** — its own issue, `needs-design`; after the JSON
-  layer has been stable for some weeks it is a thin read-only view.
-- **Porting the bash gates into the package** — its own issue; one gate
-  per PR with parity against the existing fixture tests; #1820 and
-  #2125 are settled first or inside it.
-- **Enforcing the wrapper with a `PreToolUse` hook** — its own issue,
-  `needs-design`, gated on Q5.
+- **The status GUI** — #2393, `needs-design`; after the JSON layer
+  has been stable for some weeks it is a thin read-only view.
+- **Porting the bash gates into the package** — #2394; one gate per
+  PR with parity against the existing fixture tests; #1820 and #2125
+  are settled first or inside it. The vehicle for Q2's "old packages".
+- **Extracting the harness to its own project** — Q1: after it is
+  complete and tuned; the seam of D1 makes it a move, not a rewrite.
 - **A second issue-tracker backend** — the seam is §4's `gh/` package
   boundary; no issue is filed until a second project adopts the
   harness.
@@ -926,10 +1110,14 @@ redundant, and binding prose is retired only on the operator's ruling.
 
 | Chunk | Law text it makes redundant | The mechanism |
 |---|---|---|
+| this plan | "the user performs the merge on GitHub" (AGENTS §8, coding guidelines §7, `docs/agent_dispatch.org` §2, the dispatch-plan template) | merge-on-green recorded with this plan (operator ruling 2026-12-29); `pr merge` from chunk 5, the `merging` state from chunk 8 |
+| 2 | Milestone assignment as a hand edit | `milestone` verbs (A2) |
 | 4 | `docs/agent_dispatch.org` §6 "pre-warm before stage 2" as a dispatcher duty; AGENTS §8's "check with a first incremental build rather than assuming" | `wt create` + `prewarm`, warm marks in the ledger |
 | 4 | "run a current copy of the doctor" as an instruction to the dispatcher | `doctor.check()` inside `wt create` |
 | 5 | "the dispatcher owns `gh pr checks --watch`" as a manual duty | `pr wait` / `bundle` |
 | 7 | "stage prompts restate this discipline verbatim (an agent that must find it in another file will not carry it)" | generated prompts from one template |
 | 8 | `docs/agent_dispatch.org` §3 (stage-exit verification) and §4 (resume over redo) as prose | `verify.py`, the ledger's resume branch |
-| 8 | §2's "the dispatcher owns the CI watch and teardown" | the orchestrator's `watching` → `finishing` states |
+| 8 | §2's "the dispatcher owns the CI watch and teardown" | the orchestrator's `watching` → `merging` → `finishing` states |
+| 11 | AGENTS §7's standing authorization phrased as "agents open `backlog:` issues" for stage sessions (Q5) | the hand-off block's `out_of_scope`, filed by the harness; the `PreToolUse` hook |
+| 11 | The disabled `commit-msg` shim (Q9) | switched on |
 | — | The inactivity-cutoff rules (§1, §2) **keep binding agents' own long commands**; they stop binding the waiter, which is now a script | — |

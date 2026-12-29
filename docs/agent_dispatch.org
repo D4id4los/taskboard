@@ -42,7 +42,10 @@ incident — the incident narratives live in
   scope ENDS at PR-open. =gh pr checks --watch= is 7–16 minutes of
   silence — even backgrounded, an agent that runs out of other duties
   goes quiet and is killed at PR-green's worst moment. The dispatcher
-  watches checks, performs teardown, and does at-merge issue closures.
+  watches checks, merges on green (operator ruling 2026-12-29: every
+  required check passed and =mergeStateStatus= =CLEAN=, then =gh pr
+  merge --rebase= — never past a failing or pending check), performs
+  teardown, and does at-merge issue closures.
   The sanctioned spelling for that watch — and for the follow-up
   rebase-and-push — is =scripts/pr-watch.sh= (=wait= polls with a
   progress line per poll instead of a hand-rolled sleep loop; =rebase=

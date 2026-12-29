@@ -207,10 +207,13 @@ observable activity, so long silent commands kill working agents.
    repeat), **the teardown** — from the project root, `git -C
    /home/viktoria/src/taskboard worktree remove --force
    ../taskboard-WT-<branch>` (absolute anchor per AGENTS §8; confirm
-   via `git worktree list`) — and at-merge issue closures. The handoff
-   contract remains "PR open + checks green + merge state `CLEAN` +
-   worktree removed" so the user's merge needs no additional rebase
-   and the chunk leaves no 36–55G of build output behind. When the
+   via `git worktree list`) — and at-merge issue closures. Since the
+   operator ruling 2026-12-29 the dispatcher also merges on green:
+   `gh pr merge --rebase` once every required check is green and
+   `mergeStateStatus` is `CLEAN` — never past a failing or pending
+   check. The handoff contract is "PR open + checks green + merge
+   state `CLEAN` + merged + worktree removed", so the chunk leaves no
+   36–55G of build output behind. When the
    origin cites a UX journey plan, stage 3 additionally carries the
    **UX completeness mandate**: re-run `scripts/ux-coverage.sh <plan>
    --gate`; then execute the walkthrough protocol (docs/ux_planning.org)
@@ -219,8 +222,8 @@ observable activity, so long silent commands kill working agents.
    BLOCKER/MAJOR findings are fixed on the branch, MINOR findings
    become backlog issues. Reports a verdict. Never merges;
    never touches `main`. (<`main` is
-   branch-protected — merges happen on GitHub by the user, after
-   the required checks pass.>)
+   branch-protected — the dispatcher merges on GitHub once the required
+   checks pass; AGENTS §8.>)
 
 **<Code-quality | Evidence & artefact> mandate** (stage 3, every
 chunk — pick per chunk kind):
@@ -301,7 +304,7 @@ You are the stage-3 REVIEW agent for chunk <N> of <dispatch-plan short name> (br
 3. <Code-quality | Evidence & artefact> mandate: <spell out the applicable one in full — copy verbatim from §1 of this dispatch plan.>
 4. Re-run the full gate suite yourself (AGENTS §10); any failure is a finding.
 5. Fix every issue directly on the branch (amend/reword — no duplicate-subject fixups).
-6. Ship: push the branch, open the PR to main with gh, then gh pr checks --watch; any failing check is a finding — diagnose, fix, push --force-with-lease, repeat until all checks are green. <main is protected: never merge; the user merges on GitHub.>
+6. Ship: push the branch, open the PR to main with gh, then gh pr checks --watch; any failing check is a finding — diagnose, fix, push --force-with-lease, repeat until all checks are green. <main is protected: never merge yourself; the dispatcher merges on green (AGENTS §8).>
 7. Backlog issues: open/comment on `backlog:` GitHub issues autonomously for any out-of-scope finding (AGENTS §7 standing authorization) — "no push" never means "no issues"; list the issue numbers in your report.
 8. Teardown: from the project root, git -C /home/viktoria/src/taskboard worktree remove --force ../taskboard-WT-<branch> (everything is pushed; a resuming round starts a fresh <branch>-v2 branch per AGENTS §8 — never recreates on the landed branch). Confirm with git worktree list that the removed path was the intended one.
 

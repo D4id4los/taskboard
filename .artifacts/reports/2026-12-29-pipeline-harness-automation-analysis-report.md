@@ -22,6 +22,20 @@
   sentence says "estimate".
 - **Does a user of the app see any of this**: no. Everything analysed
   is developer tooling.
+- **Addendum — operator rulings of 2026-12-29**, recorded so this
+  report is not read against them. The operator accepted the analysis
+  and the design built on it with three changes. (1) **The merge is
+  automated**: §6's "never automate … the merge click" is superseded —
+  on a fully verified run with every required check green the
+  dispatcher, and then the harness, merges (`AGENTS.md` §8; design
+  §10, §13). (2) **Milestone management joins the harness's scope**
+  (design §7). (3) A documentation check the operator asked for found
+  that z.ai's published terms limit the GLM Coding Plan to officially
+  supported tools, so §5's "plain API calls" are made inside a
+  supported tool and the harness never holds that plan's key (design
+  P10, fact 22). The enforcement of the scripted surface, deferred in
+  §5, is scheduled as the cutover chunk. Effort is 31–45 days for
+  eleven chunks.
 
 ## 1. The framing finding: the deterministic layer already exists
 
