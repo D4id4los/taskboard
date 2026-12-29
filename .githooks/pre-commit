@@ -88,6 +88,39 @@ else
   echo "[pre-commit] uvx not installed — pinned lint skipped (CI runs it)"
 fi
 
+# Q10 (operator ruling 2026-12-29): the harness package's ruff gates
+# run on staged harness/ files. The guard is FIRST and costs one git
+# call: a commit staging nothing under harness/ skips the whole block
+# before any uv probe — commits elsewhere never pay for it (the #2211
+# posture, generalized). Findings abort the commit exactly as CI's
+# "Harness lint" step fails the job; the block skips with a notice
+# only when no lintable file is staged, uv is absent, or the pinned
+# tools cannot resolve (cold venv, no network) — CI is the oracle in
+# every skip case. The probe doubles as the one-time self-provision:
+# `uv run` syncs the pinned venv on first use (the shellcheck block's
+# bootstrap-once posture); a failed sync never blocks the commit.
+# ruff runs with cwd=harness/ so the package's own [tool.ruff]
+# config applies, and --force-exclude keeps excluded files excluded
+# even when named.
+if git diff --cached --name-only --diff-filter=ACMR -- harness/ | grep -q .; then
+  staged_py="$(git diff --cached --name-only --diff-filter=ACMR -- harness/ \
+    | grep -E '\.py$' | sed 's|^harness/||' || true)"
+  if [ -n "$staged_py" ]; then
+    if command -v uv >/dev/null 2>&1; then
+      if (cd harness && uv run ruff --version) >/dev/null 2>&1; then
+        echo "[pre-commit] harness ruff check"
+        (cd harness && printf '%s\n' "$staged_py" | xargs -d '\n' uv run ruff check --force-exclude)
+        echo "[pre-commit] harness ruff format --check"
+        (cd harness && printf '%s\n' "$staged_py" | xargs -d '\n' uv run ruff format --check --force-exclude)
+      else
+        echo "[pre-commit] harness ruff unavailable (the pinned tools did not resolve) — skipped (CI runs it)"
+      fi
+    else
+      echo "[pre-commit] uv not installed — harness ruff skipped (CI runs it)"
+    fi
+  fi
+fi
+
 # Clippy is a real build (memory-heavy on a cold/incremental tree), so it
 # goes through the cross-worktree memory gate: builds take turns and never
 # start below the MemAvailable floor (2026-11-17 OOM incident). fmt and the
