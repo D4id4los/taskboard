@@ -8,13 +8,17 @@ design §15 ``Sleeper`` analogue, test infrastructure only; the production
 ``Sleeper`` lands with the first chunk that needs one).
 """
 
+import sqlite3
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Protocol
 
 import pytest
 
 from harness.clock import FrozenClock
+from harness.issues import store
 from harness.runner import FakeRunner
 
 
@@ -48,3 +52,12 @@ def fake_clock() -> FrozenClock:
 @pytest.fixture
 def sleeper_recorder() -> RecordingSleeper:
     return RecordingSleeper()
+
+
+@pytest.fixture
+def tmp_store(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    """A migrated store connection over a throwaway SQLite file."""
+    conn = store.connect(tmp_path / "issues.db")
+    store.migrate(conn)
+    yield conn
+    conn.close()
