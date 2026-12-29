@@ -1,0 +1,78 @@
+"""Typed errors and the exit-code contract (design §5).
+
+Every verb resolves to exactly one exit code through
+:func:`exit_code_for`: a successful/checked :class:`Outcome` or a typed
+:class:`HarnessError` variant. The codes are law, shared with
+``scripts/lane-watch.sh``: "red" and "could not check" are never
+conflated.
+"""
+
+import enum
+
+
+class ExitCode(enum.IntEnum):
+    """The six-slot contract; every verb maps onto exactly one."""
+
+    OK = 0
+    RED = 1
+    PENDING = 2
+    REFUSED = 3
+    USAGE = 4
+    TOOLING = 5
+
+
+class Outcome(enum.Enum):
+    """The checked-condition verdicts a verb's payload can carry."""
+
+    OK = "ok"
+    RED = "red"
+    PENDING = "pending"
+
+
+class HarnessError(Exception):
+    """Base class of every typed verb error.
+
+    The base maps conservatively to TOOLING: an unmapped error means
+    "could not check", never "red".
+    """
+
+    exit_code: ExitCode = ExitCode.TOOLING
+
+
+class Usage(HarnessError):
+    """The caller misused the verb (exit 4)."""
+
+    exit_code = ExitCode.USAGE
+
+
+class Refused(HarnessError):
+    """A precondition or guard did not hold; nothing changed (exit 3)."""
+
+    exit_code = ExitCode.REFUSED
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class Tooling(HarnessError):
+    """A tooling or transport failure — could not check (exit 5)."""
+
+    exit_code = ExitCode.TOOLING
+
+    def __init__(self, cause: str) -> None:
+        super().__init__(cause)
+        self.cause = cause
+
+
+def exit_code_for(result: Outcome | HarnessError) -> int:
+    """Map a verb's outcome or error onto the contract's exit code."""
+    if isinstance(result, HarnessError):
+        return int(result.exit_code)
+    match result:
+        case Outcome.OK:
+            return int(ExitCode.OK)
+        case Outcome.RED:
+            return int(ExitCode.RED)
+        case Outcome.PENDING:
+            return int(ExitCode.PENDING)
