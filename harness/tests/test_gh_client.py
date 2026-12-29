@@ -5,16 +5,25 @@ canned wire shapes from ``fixtures/gh_json.py``; the clock and sleeper
 are injected; nothing touches the network and nothing sleeps.
 """
 
+import inspect
 import json
+import string
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from conftest import RecordingSleeper
 from fixtures.gh_json import api_error, api_ok, failures, transport_failure
+from hypothesis import example, given
+from hypothesis import strategies as st
+from hypothesis.strategies import DrawFn, SearchStrategy
 
 from harness.clock import Clock
+from harness.config import REPOSITORY_SLUG
+from harness.gh import WRITE_ARGV_BUILDERS
 from harness.gh.client import GhClient, GhPolicy, HttpError, RateLimited, Transport, marker_key
+from harness.gh.issues import issue_comment_argv
+from harness.gh.milestones import milestone_create_argv
 from harness.logstore import EventKind, EventStore, show_events
 from harness.runner import FakeRunner
 from harness.sleep import Sleeper
@@ -183,3 +192,59 @@ def test_marker_key_is_deterministic_uuid5() -> None:
     assert same != marker_key("issue_comment", 8, payload_a)
     assert same != marker_key("issue_create", 7, payload_a)
     assert same != marker_key("issue_comment", 7, {"title": "other"})
+
+
+# --- T-1.12/T-1.13/T-1.14: repository pinning by construction (D2.1) ---
+
+_PATH_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789-_/."
+
+
+def _request_paths() -> SearchStrategy[str]:
+    return st.builds(
+        lambda body: "/var/tmp/harness-tmp/" + body,
+        st.text(alphabet=_PATH_ALPHABET, min_size=5, max_size=30),
+    )
+
+
+_MILESTONE_NAMES = st.text(alphabet=string.ascii_letters + "-_ ", min_size=1, max_size=20)
+
+_WRITE_INPUTS = {
+    "number": st.integers(min_value=1, max_value=10_000),
+    "request_path": _request_paths(),
+    "milestone_name": _MILESTONE_NAMES,
+}
+
+
+@st.composite
+def _write_builder_calls(draw: DrawFn) -> tuple[str, list[str]]:
+    name = draw(st.sampled_from(sorted(WRITE_ARGV_BUILDERS)))
+    builder = WRITE_ARGV_BUILDERS[name]
+    pool = {key: draw(strategy) for key, strategy in _WRITE_INPUTS.items()}
+    kwargs = {parameter: pool[parameter] for parameter in inspect.signature(builder).parameters}
+    return name, builder(**kwargs)
+
+
+@given(_write_builder_calls())
+@example(("milestone_create", milestone_create_argv(request_path=Path("/var/tmp/x.json"))))
+def test_every_write_argv_carries_the_pinned_repository(case: tuple[str, list[str]]) -> None:
+    name, argv = case
+    # The slug rides either as the --repo value (the gh issue edit
+    # carrier) or inside the REST path element (repos/<slug>/...).
+    assert any(REPOSITORY_SLUG in element for element in argv), name
+    alternate = "other-owner/taskboard"
+    assert all(element != alternate for element in argv), name
+
+
+def test_no_write_function_has_a_repository_parameter() -> None:
+    for name, builder in WRITE_ARGV_BUILDERS.items():
+        parameters = inspect.signature(builder).parameters
+        assert not ({"repo", "repository"} & set(parameters)), name
+
+
+def test_body_content_never_appears_in_argv(tmp_path: Path) -> None:
+    token = "unique-body-token-8f3a1"
+    body_path = tmp_path / "body.md"
+    body_path.write_text(f"<!-- harness:key -->\n\nEvidence with {token}\n", encoding="utf-8")
+    argv = issue_comment_argv(7, body_path)
+    assert all(token not in element for element in argv)
+    assert str(body_path) in argv
