@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# The commit-message lint shim (design §11; ruling Q9: built DISABLED —
+# this file moves into .githooks/commit-msg only at cutover, #2395).
+# Posture = the pre-commit hook's pinned-shellcheck block: uv absent
+# skips with a notice and never blocks; a lint finding (exit 1) blocks;
+# a lint that cannot run (any other nonzero exit) skips with a notice
+# and never blocks — "could not check" is never conflated with "red".
+set -euo pipefail
+
+msg_file="${1:?usage: commit-msg <message-file>}"
+
+if ! command -v uv >/dev/null 2>&1; then
+  echo "[commit-msg] uv not installed - commit lint skipped (stage 3 and CI run it)" >&2
+  exit 0
+fi
+
+root="$(git rev-parse --show-toplevel)"
+rc=0
+(cd "$root/harness" && uv run harness commit lint --message-file "$msg_file") || rc=$?
+
+case "$rc" in
+  0) exit 0 ;;
+  1) exit 1 ;;
+  *)
+    echo "[commit-msg] commit lint could not run (exit $rc) - skipped (stage 3 and CI run it)" >&2
+    exit 0
+    ;;
+esac

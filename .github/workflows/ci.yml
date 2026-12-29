@@ -387,6 +387,17 @@ jobs:
         # tests/scripts/*-test.sh must run here (#1675).
         run: bash tests/scripts/pre-commit-harness-ruff-test.sh
 
+      - name: Commit-Msg Shim Fixture Test
+        # Pins the DISABLED commit-message lint shim (#2388, ruling
+        # Q9 "not yet"): with a stub uv it passes the message file
+        # through, blocks exactly on a lint finding (exit 1), skips
+        # with a notice when the lint cannot run or uv is absent
+        # (zero uv invocations), and resolves the repo root so uv
+        # runs from <root>/harness. The shim lives under
+        # harness/hooks/ — cutover into .githooks/ is #2395. Every
+        # tests/scripts/*-test.sh must run here (#1675).
+        run: bash tests/scripts/harness-commit-msg-shim-test.sh
+
   msrv:
     name: MSRV Check
     runs-on: ubuntu-latest
