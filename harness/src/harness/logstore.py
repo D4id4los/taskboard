@@ -164,7 +164,10 @@ def append(
     relocates the default through this seam without an API change).
     """
     document = event_document(event)
-    payload = json.dumps(document["data"]).encode()
+    # The redactor runs before ANYTHING is written (design §6): the spill
+    # file is a write of the payload, so it passes through the table too,
+    # and bytes/sha256 describe the redacted bytes the file carries.
+    payload = redact(json.dumps(document["data"])).encode()
     if len(payload) > PAYLOAD_SPILL_BYTES:
         spill_dir = payload_dir if payload_dir is not None else store.home / "payloads"
         spill_dir.mkdir(parents=True, exist_ok=True)
