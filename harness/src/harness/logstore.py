@@ -125,7 +125,9 @@ class EventStore:
         return self.home / "logs"
 
 
-def _document(event: Event) -> dict[str, object]:
+def event_document(event: Event) -> dict[str, object]:
+    """The JSON document of one event — the write path and the log
+    verbs' ``events`` payload share it, so both sides never drift."""
     document: dict[str, object] = {
         "ts": event.ts,
         "v": event.v,
@@ -161,7 +163,7 @@ def append(
     defaults to ``<home>/payloads/`` (D15: the orchestrator chunk
     relocates the default through this seam without an API change).
     """
-    document = _document(event)
+    document = event_document(event)
     payload = json.dumps(document["data"]).encode()
     if len(payload) > PAYLOAD_SPILL_BYTES:
         spill_dir = payload_dir if payload_dir is not None else store.home / "payloads"
