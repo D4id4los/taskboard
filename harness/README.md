@@ -63,6 +63,43 @@ the write (`ghp_…`, `github_pat_…`, `sk-…`, `Bearer …`). Payloads over
 Mutable state lives outside the checkout by design: it survives
 worktree teardown and a re-clone.
 
+## The GitHub layer (chunk 2)
+
+`harness gh`-backed verbs over the repo-pinned client
+(`src/harness/gh/`). Repository pinning is by construction: **write
+verbs take no repository parameter** — every write argv carries
+`D4id4los/taskboard` (spliced into the REST path or the `--repo`
+value), and a property test plus an `inspect.signature` pin hold that
+line. Errors are typed variants (`Transport`, `HttpError`, `RateLimited`,
+`PossibleDuplicate`, `LabelSchemaViolation`, `MilestoneNotFound`);
+`gh`'s stderr is never parsed — classification reads only `--include`'s
+structured artifacts (status line, header block, first empty line).
+
+Transport failures and 5xx back off with bounded exponential delay
+(five attempts, base 2 s) through the injected sleeper; a rate limit
+(`X-RateLimit-Remaining: 0` → typed `RateLimited(reset_at)`) and other
+4xx never retry. Every attempt logs one `gh.read`/`gh.write` event; a
+guard refusal logs one `refusal` event and makes zero `gh` calls.
+
+Writes are guarded before any call: the label validator (the schema
+table lives in `gh/labels.py`, drift-gated against `AGENTS.md` §7 by a
+test), search-before-create for `issue create` (Jaccard similarity over
+the open-issue corpus, `--confirm-not-duplicate` to proceed), and the
+`<!-- harness:<key> -->` idempotency marker — the replay of a marked
+write is a no-op returning the existing receipt. `issue close` posts
+its evidence comment before the state change; `issue reopen` requires
+new information. Milestones ride the REST carrier (`milestone list ·
+create · edit · close`, create idempotent by title) and assignment
+resolves the name before `gh issue edit --milestone` so an unknown
+title refuses with zero writes.
+
+Live reads against the real repository run only with `HARNESS_SMOKE=1`
+(`tests/smoke/`, never CI):
+
+```sh
+HARNESS_SMOKE=1 uv run pytest tests/smoke
+```
+
 ## Development
 
 The dev-side gates, from `harness/` (CI's `Harness lint` / `Harness
