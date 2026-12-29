@@ -188,14 +188,20 @@ def _header_violations(header: str) -> list[CommitViolation]:
     return [MissingSeparator()]
 
 
+def commit_subject(text: str) -> str:
+    """The subject of a commit message: the first line, stripped. The
+    one definition the message lint and the range's duplicate grouping
+    share."""
+    return text.split("\n", 1)[0].strip()
+
+
 def _split_message(text: str) -> tuple[str, bool]:
-    """The subject (first line, stripped) and whether a body follows
-    (the text after the first blank line, stripped non-empty). The
-    trailing newline of a ``git commit -F`` file is tolerated."""
+    """The subject and whether a body follows (the text after the first
+    blank line, stripped non-empty). The trailing newline of a
+    ``git commit -F`` file is tolerated."""
     lines = text.split("\n")
-    subject = lines[0].strip()
     body = "\n".join(lines[1:]).strip()
-    return subject, bool(body)
+    return commit_subject(text), bool(body)
 
 
 def lint_commit_message(text: str) -> MessageFindings:
