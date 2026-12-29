@@ -100,9 +100,15 @@ def issue_rest_json(
     }
 
 
+def cli_json(*rows: dict[str, Any]) -> bytes:
+    """F1: the pure-JSON stdout of a CLI ``--json`` subcommand (the
+    generic array builder behind the enumeration reads)."""
+    return json.dumps(list(rows)).encode()
+
+
 def search_json(*rows: dict[str, Any]) -> bytes:
     """F1: a ``gh search issues --json`` stdout body."""
-    return json.dumps(list(rows)).encode()
+    return cli_json(*rows)
 
 
 def comments_json(*bodies: str, start_id: int = 1) -> bytes:
