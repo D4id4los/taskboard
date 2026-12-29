@@ -15,12 +15,19 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from harness.clock import Clock
 from harness.errors import ExitCode, HarnessError, Tooling
-from harness.gh.issues import Issue
+from harness.gh.client import GhClient, Transport
+from harness.gh.issues import Issue, comments_page_argv, issue_get
+from harness.issues.markers import ParsedLink, parse_link_markers
 
 #: The current schema version; a store file below it migrates forward on
 #: open (D3.3).
 SCHEMA_VERSION = 1
+
+#: The connection type the store hands out (the pragmas are the point;
+#: the alias keeps callers' annotations short).
+Connection = sqlite3.Connection
 
 #: Ordered, idempotent migrations: every statement is ``IF NOT EXISTS``,
 #: so replaying one is a no-op and a foreign object is never clobbered.
@@ -188,29 +195,86 @@ def migrate(conn: sqlite3.Connection) -> int:
     return final
 
 
-def upsert_issues(conn: sqlite3.Connection, issues: Iterable[Issue], *, fetched_at: str) -> int:
+def upsert_issues(
+    conn: sqlite3.Connection,
+    issues: Iterable[Issue],
+    *,
+    fetched_at: str,
+    cursor: tuple[str, str] | None = None,
+) -> int:
     """Insert-or-overwrite the GitHub-owned fields of each row, stamping
-    ``fetched_at``; rows outside the batch keep their previous stamp."""
+    ``fetched_at``; rows outside the batch keep their previous stamp.
+    When ``cursor`` carries a (key, value) row it is written in the
+    same transaction — one sync batch is all-or-nothing including the
+    cursor (D3.6)."""
     count = 0
     with transaction(conn):
         for issue in issues:
-            conn.execute(
-                _UPSERT_ISSUE,
-                (
-                    issue.number,
-                    issue.title,
-                    issue.body,
-                    issue.state,
-                    json.dumps(sorted(issue.labels), separators=(",", ":")),
-                    issue.milestone,
-                    issue.created_at,
-                    issue.updated_at,
-                    issue.closed_at,
-                    fetched_at,
-                ),
-            )
+            _upsert_issue(conn, issue, fetched_at)
             count += 1
+        if cursor is not None:
+            key, value = cursor
+            conn.execute(
+                "INSERT INTO sync_cursor (key, value, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value, "
+                "updated_at=excluded.updated_at",
+                (key, value, fetched_at),
+            )
     return count
+
+
+def upsert_with_links(
+    conn: sqlite3.Connection, issue: Issue, *, fetched_at: str, links: Iterable[ParsedLink]
+) -> StoredIssue:
+    """One refreshed target: the row upsert and the link-set rewrite
+    (delete-then-insert, set semantics) commit together (D3.14)."""
+    with transaction(conn):
+        _upsert_issue(conn, issue, fetched_at)
+        conn.execute("DELETE FROM issue_link WHERE number = ?", (issue.number,))
+        for link in links:
+            conn.execute(
+                "INSERT OR IGNORE INTO issue_link (number, other, kind) VALUES (?, ?, ?)",
+                (link.number, link.other, link.kind),
+            )
+    stored = get_issue(conn, issue.number)
+    if stored is None:
+        raise Tooling("refreshed issue row vanished from the store")
+    return stored
+
+
+def refresh_target(client: GhClient, conn: Connection, number: int, *, clock: Clock) -> StoredIssue:
+    """The read-before-write helper (D3.14): ``issue_get`` FIRST — the
+    call-order pin every acting verb's test relies on — then the
+    comment pages scanned for link markers, then one transaction
+    committing the fresh row and its link set. P6: the write path
+    never builds a request off a stale cached row."""
+    issue = issue_get(client, number)
+    links = _scan_links(client, number)
+    return upsert_with_links(conn, issue, fetched_at=clock.now().isoformat(), links=links)
+
+
+def _scan_links(client: GhClient, number: int) -> tuple[ParsedLink, ...]:
+    """Every link marker across the issue's comment pages (count-paged
+    per F8); duplicate markers collapse into one link row."""
+    links: dict[tuple[int, int, str], ParsedLink] = {}
+    page = 1
+    while True:
+        response = client.call(
+            comments_page_argv(number, page, per_page=client.policy.per_page), write=False
+        )
+        rows = response.json_body
+        if not isinstance(rows, list):
+            raise Transport("comments page was not a JSON array")
+        for row in rows:
+            if not isinstance(row, dict):
+                raise Transport("comments page row was not a JSON object")
+            body = row.get("body")
+            if isinstance(body, str):
+                for link in parse_link_markers(body, number=number):
+                    links[(link.number, link.other, link.kind)] = link
+        if len(rows) < client.policy.per_page:
+            return tuple(links.values())
+        page += 1
 
 
 def get_issue(conn: sqlite3.Connection, number: int) -> StoredIssue | None:
@@ -293,6 +357,26 @@ def put_cursor(conn: sqlite3.Connection, key: str, value: str, *, updated_at: st
 
 # --- private cell narrowers (the store's wire-drift discipline: the
 # --- identity columns we wrote must read back typed, or fail loudly) ---
+
+
+def _upsert_issue(conn: sqlite3.Connection, issue: Issue, fetched_at: str) -> None:
+    """The parameter-bound upsert of one GitHub-owned row (no
+    transaction of its own — the caller owns the boundary)."""
+    conn.execute(
+        _UPSERT_ISSUE,
+        (
+            issue.number,
+            issue.title,
+            issue.body,
+            issue.state,
+            json.dumps(sorted(issue.labels), separators=(",", ":")),
+            issue.milestone,
+            issue.created_at,
+            issue.updated_at,
+            issue.closed_at,
+            fetched_at,
+        ),
+    )
 
 
 def _first_cell(row: tuple[object, ...]) -> object:

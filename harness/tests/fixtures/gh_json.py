@@ -55,9 +55,11 @@ def issue_cli_json(
     closed_at: str | None = None,
     labels: list[str] | None = None,
     milestone: str | None = None,
+    body: str | None = None,
 ) -> dict[str, Any]:
     """F1: the ``gh issue list --json`` row shape (labels/milestone are
-    gh's typed objects, not plain strings)."""
+    gh's typed objects, not plain strings). ``body`` rides along when
+    the sync's field list requests it (stage-1 plan D3.19)."""
     return {
         "number": number,
         "title": title,
@@ -67,6 +69,7 @@ def issue_cli_json(
         "closedAt": closed_at,
         "labels": [{"name": name} for name in (labels or [])],
         "milestone": {"title": milestone} if milestone else None,
+        "body": body,
     }
 
 
