@@ -105,6 +105,9 @@ def make_repo_pair(tmp_path: Path, *, doctor_exit: int = 0) -> tuple[Path, Path]
     git("init", "-q", "--initial-branch=main", ".", cwd=upstream)
     git("config", "user.email", "test@example.invalid", cwd=upstream)
     git("config", "user.name", "test", cwd=upstream)
+    # The upstream plays origin; pushes into its checked-out main must
+    # land (a throwaway fixture — its working tree is never read).
+    git("config", "receive.denyCurrentBranch", "ignore", cwd=upstream)
     scripts = upstream / "scripts"
     scripts.mkdir()
     (scripts / "worktree-doctor.sh").write_text(
