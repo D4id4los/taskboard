@@ -5,8 +5,10 @@ from pathlib import Path
 import pytest
 
 from harness.config import (
+    DEFAULT_LOOK_CADENCE_DAYS,
     REPOSITORY_SLUG,
     harness_home,
+    issues_db_path,
     main_checkout,
     worktree_parent,
 )
@@ -56,3 +58,14 @@ def test_harness_home_falls_under_home_when_xdg_unset() -> None:
 def test_harness_home_without_any_base_is_a_typed_tooling_error() -> None:
     with pytest.raises(Tooling):
         harness_home({})
+
+
+def test_issues_db_path_is_under_harness_home(tmp_path: Path) -> None:
+    # Design §6's layout: the issue store lives at <harness_home>/issues.db,
+    # outside the checkout (ruling Q6).
+    assert issues_db_path({"HARNESS_HOME": str(tmp_path)}) == tmp_path / "issues.db"
+
+
+def test_look_cadence_default_is_thirty_days() -> None:
+    # Design §8's "now + 30 d (config)".
+    assert DEFAULT_LOOK_CADENCE_DAYS == 30

@@ -18,6 +18,20 @@ from harness.runner import SubprocessRunner
 
 REPOSITORY_SLUG = "D4id4los/taskboard"
 
+#: The issue store's file under the harness home (design §6's layout;
+#: mutable state stays outside the checkout, ruling Q6).
+ISSUES_DB_NAME = "issues.db"
+
+#: The ranking's milestone wave order, active wave first (stage-1 plan
+#: D3.8/D3.20); a milestone absent from the tuple ranks after it,
+#: alphabetically; no milestone ranks last. Content is not pinned by
+#: tests — edit freely as waves change.
+MILESTONE_ORDER: tuple[str, ...] = ("pipeline-harness", "v0.2", "nextcloud-files-sync")
+
+#: The default look-back cadence ``issue look`` applies when ``--until``
+#: is absent (design §8's "now + 30 d (config)").
+DEFAULT_LOOK_CADENCE_DAYS = 30
+
 
 @dataclass(frozen=True)
 class VersionInfo:
@@ -47,6 +61,11 @@ def harness_home(env: Mapping[str, str] | None = None) -> Path:
     if home is None:
         raise Tooling("HOME is unset: the harness-home default cannot resolve")
     return Path(home) / ".local" / "state" / "taskboard-harness"
+
+
+def issues_db_path(env: Mapping[str, str] | None = None) -> Path:
+    """The issue store's SQLite file: ``<harness_home>/issues.db``."""
+    return harness_home(env) / ISSUES_DB_NAME
 
 
 def main_checkout(runner: SubprocessRunner) -> Path:
