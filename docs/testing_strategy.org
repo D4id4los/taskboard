@@ -1122,6 +1122,38 @@ pinned version before the push, never against whatever a dev box
 happens to have. CI's version-assert line fails loudly if the runner's
 PATH ever stops preferring =~/.local/bin=.
 
+* 16. Harness Package Tests (Python)
+
+The =harness/= package (#2383) is tested by pytest, not by the Rust
+tiers, under the same laws (§9) mapped to Python: every test observes
+one behaviour at the lowest layer that can see it, through the
+package's seams — a =FakeRunner= standing in for subprocesses, a
+=FrozenClock= pinning time, a recording sleeper instead of sleeps,
+and a recording flock for the log store's writers. No test touches
+the network: =gh= and the LLM are always fakes, git is real only in
+throwaway fixture repositories under =tmp_path=. Assertions are
+typed — dataclass fields, enum variants, exit codes, structure;
+message, log and table text are never asserted (the two human tables
+are pinned by golden files under =harness/tests/goldens/= compared
+byte-for-byte instead). The dev-side gates, from =harness/=:
+
+#+begin_src sh
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy .
+uv run pytest .
+#+end_src
+
+CI's =Harness lint= and =Harness tests= steps run the same spells
+against the committed =uv.lock= and are the oracle: a dev box that
+cannot resolve the pinned tools skips with a notice (the pre-commit
+harness-ruff block's posture), CI never does. Every verb is a pure
+function over injected runners and a clock returning a frozen
+dataclass or a typed error; Python 3.12 syntax is the floor
+(=requires-python = ">=3.12"=). A live smoke tier against the real
+repository (=HARNESS_SMOKE=1=, never in CI) arrives with the first
+repo-reading verb; nothing in chunk 1 reads live state.
+
 * Instrumentation tiers for UI behavior (cross-reference)
 
 The strategies above govern test *semantics*. Where a UI behavior can

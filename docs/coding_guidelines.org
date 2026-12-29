@@ -248,6 +248,8 @@ categories:
 - =test/=: Adding or updating unit tests, insta snapshots, or proptest suites.
 - =docs/=: Documentation updates.
 - =ci/=: Pipeline tweaks, GitHub Actions updates, cargo-deny configuration.
+- =dx/=: Developer tooling and repository harnesses (the
+  pipeline-harness lanes; the #2286 lane precedent).
 - =chore/=: Dependency bumps, toolchain updates, repository maintenance.
 
 Examples: =feat/ui-slint-overdue-banner=, =feat/ui-r2-drag-to-move=,
