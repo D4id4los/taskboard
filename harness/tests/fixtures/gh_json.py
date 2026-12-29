@@ -263,3 +263,17 @@ def ruleset_detail_json(*, ruleset_id: int, contexts: list[str]) -> bytes:
             ],
         }
     ).encode()
+
+
+def pr_list_json(*rows: Mapping[str, object]) -> bytes:
+    """A ``gh pr list --json number,state,mergeStateStatus`` stdout body
+    (the branch → PR fact, D11); an empty argument list is the no-PR
+    shape."""
+    return json.dumps(list(rows)).encode()
+
+
+def pr_list_row(
+    *, number: int, state: str = "OPEN", merge_state_status: str = "CLEAN"
+) -> dict[str, Any]:
+    """One ``gh pr list`` row in the field set ``collect`` requests."""
+    return {"number": number, "state": state, "mergeStateStatus": merge_state_status}

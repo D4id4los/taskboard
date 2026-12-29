@@ -28,12 +28,14 @@ _PULL_VIEW_FIELDS = (
 _PULL_CHECKS_FIELDS = "name,state,link,startedAt,completedAt"
 
 
-def pull_get_argv(number: int) -> list[str]:
+def pull_get_argv(ref: int | str) -> list[str]:
+    """``gh pr view``'s positional accepts a number or a branch ref
+    (D11's widening): the read verbs serve both callers unchanged."""
     return [
         "gh",
         "pr",
         "view",
-        str(number),
+        str(ref),
         "--repo",
         REPOSITORY_SLUG,
         "--json",
@@ -109,8 +111,8 @@ class Check:
         )
 
 
-def pull_get(client: GhClient, number: int) -> Pull:
-    payload = client.call_json(pull_get_argv(number), write=False)
+def pull_get(client: GhClient, ref: int | str) -> Pull:
+    payload = client.call_json(pull_get_argv(ref), write=False)
     if not isinstance(payload, dict):
         raise Transport("gh pr view stdout was not a JSON object")
     return Pull.from_cli_json(payload)
