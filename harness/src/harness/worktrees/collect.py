@@ -154,17 +154,15 @@ def _git_int(runner: SubprocessRunner, argv: list[str]) -> int:
         return 0
 
 
-def _contained(runner: SubprocessRunner, main: Path, head: str, tip: str | None) -> bool:
+def contained_in_origin_main(runner: SubprocessRunner, main: Path, head: str) -> bool:
     """The doctor's exact predicate (worktree-doctor.sh:368-382): a strict
     git ancestor OR patch-equivalent under ``git cherry`` (``-`` lines,
     zero ``+`` lines) — main is rebase-merged, so ancestor-only would
-    misread landed branches."""
-    if tip is None:
-        return False
-    ancestor = ["git", "-C", str(main), "merge-base", "--is-ancestor", head, tip]
+    misread landed branches. Shared with the teardown guards."""
+    ancestor = ["git", "-C", str(main), "merge-base", "--is-ancestor", head, "origin/main"]
     if runner.run(ancestor).returncode == 0:
         return True
-    cherry = _out(runner, ["git", "-C", str(main), "cherry", tip, head])
+    cherry = _out(runner, ["git", "-C", str(main), "cherry", "origin/main", head])
     lines = cherry.splitlines()
     return (
         bool(lines)
@@ -339,7 +337,7 @@ def _facts_for(
         if head is not None
         else 0
     )
-    contained = _contained(git, main, head, tip) if head is not None else False
+    contained = contained_in_origin_main(git, main, head) if head is not None else False
 
     upstream: str | None = None
     ahead = behind = 0
