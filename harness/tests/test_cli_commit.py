@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fixtures.git_repo import commit_file, init_repo
+from fixtures.git_repo import commit_file, init_repo, run_git
+from fixtures.recording import RecordingRunner
 
 from harness.cli import Seams, main
 from harness.runner import FakeRunner, RealRunner
@@ -172,3 +173,202 @@ def test_unresolvable_range_exits_5(
         == 5
     )
     capsys.readouterr()
+
+
+# --- B9: commit make success and argv pins ---
+
+
+def _make(
+    argv: list[str], runner: RecordingRunner, capsys: pytest.CaptureFixture[str]
+) -> tuple[int, dict[str, Any]]:
+    seams = Seams(runner=runner, env={"HOME": "/home/operator"}, isatty=False)
+    code = main(["--json", "commit", "make", *argv], seams=seams)
+    document: dict[str, Any] = json.loads(capsys.readouterr().out)
+    assert document["schema"] == "harness/commit/make"
+    assert document["v"] == 1
+    return code, document
+
+
+def _write_target(repo: Path, filename: str, content: str = "new content\n") -> None:
+    target = repo / filename
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+
+
+def test_commit_make_commits_explicit_paths_with_file_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = init_repo(tmp_path, monkeypatch)
+    commit_file(repo, tmp_path, "chore(repo): the root commit", "Why.", "docs/0.org")
+    _write_target(repo, "docs/new.org")
+    message = tmp_path / "message.txt"
+    message.write_text("fix(ui): the new file\n\nWhy.\n", encoding="utf-8")
+    runner = RecordingRunner()
+    code, document = _make(["--message-file", str(message), "docs/new.org"], runner, capsys)
+    assert code == 0
+    assert document["committed"] is True
+    # The message comes from the file via -F: the committed message is
+    # the file's bytes (pins -F over -m); %B adds one newline after the
+    # raw message.
+    assert run_git(["log", "-1", "--format=%B"], cwd=repo) == "fix(ui): the new file\n\nWhy.\n\n"
+    add_call = ["git", "add", "--", "docs/new.org"]
+    commit_call = ["git", "commit", "-F", str(message)]
+    assert add_call in runner.calls
+    assert commit_call in runner.calls
+    assert runner.calls.index(add_call) < runner.calls.index(commit_call)
+
+
+def test_commit_make_paths_with_spaces_stay_one_argv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = init_repo(tmp_path, monkeypatch)
+    commit_file(repo, tmp_path, "chore(repo): the root commit", "Why.", "docs/0.org")
+    _write_target(repo, "a b.txt")
+    message = tmp_path / "message.txt"
+    message.write_text("fix(ui): the spaced file\n\nWhy.\n", encoding="utf-8")
+    runner = RecordingRunner()
+    code, _ = _make(["--message-file", str(message), "a b.txt"], runner, capsys)
+    assert code == 0
+    assert ["git", "add", "--", "a b.txt"] in runner.calls
+
+
+def test_commit_make_all_flag_uses_add_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = init_repo(tmp_path, monkeypatch)
+    commit_file(repo, tmp_path, "chore(repo): the root commit", "Why.", "docs/0.org")
+    _write_target(repo, "docs/new.org")
+    message = tmp_path / "message.txt"
+    message.write_text("fix(ui): the all commit\n\nWhy.\n", encoding="utf-8")
+    runner = RecordingRunner()
+    code, document = _make(["--message-file", str(message), "--all"], runner, capsys)
+    assert code == 0
+    assert document["committed"] is True
+    assert ["git", "add", "--all"] in runner.calls
+
+
+def test_commit_make_requires_message_file_and_paths_or_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    init_repo(tmp_path, monkeypatch)
+    message = tmp_path / "message.txt"
+    message.write_text("fix(ui): x\n\nWhy.\n", encoding="utf-8")
+    runner = RecordingRunner()
+    assert _make(["docs/a.org"], runner, capsys)[0] == 4  # no --message-file
+    assert (
+        _make(["--message-file", str(message)], runner, capsys)[0] == 4
+    )  # neither paths nor --all
+    assert (
+        _make(["--message-file", str(message), "--all", "docs/a.org"], runner, capsys)[0] == 4
+    )  # both paths and --all
+    assert runner.calls == []  # every refusal preceded any git call
+
+
+def test_commit_make_leading_ddash_is_normalised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # D11: REMAINDER's "--" handling differs across interpreters; the
+    # strip makes both spellings land the same add argv.
+    repo = init_repo(tmp_path, monkeypatch)
+    commit_file(repo, tmp_path, "chore(repo): the root commit", "Why.", "docs/0.org")
+    _write_target(repo, "docs/new.org")
+    message = tmp_path / "message.txt"
+    message.write_text("fix(ui): the ddash commit\n\nWhy.\n", encoding="utf-8")
+    runner = RecordingRunner()
+    code, _ = _make(["--message-file", str(message), "--", "docs/new.org"], runner, capsys)
+    assert code == 0
+    assert ["git", "add", "--", "docs/new.org"] in runner.calls
+
+
+# --- B10: commit make refusals ---
+
+
+def test_commit_make_refuses_before_git_when_lint_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = init_repo(tmp_path, monkeypatch)
+    _write_target(repo, "docs/new.org")
+    message = tmp_path / "message.txt"
+    message.write_text("build(deps): bump notify to 7\n\nBump.\n", encoding="utf-8")
+    runner = RecordingRunner()
+    code, document = _make(["--message-file", str(message), "docs/new.org"], runner, capsys)
+    assert code == 3
+    assert document["committed"] is False
+    assert document["violations"] == [{"kind": "BadType", "type": "build"}]
+    assert document["warnings"] == []
+    assert runner.calls == []  # nothing ran against git
+
+
+def _failing_pre_commit(repo: Path) -> None:
+    hooks = repo / ".hooks"
+    hooks.mkdir()
+    hook = hooks / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    run_git(["config", "core.hooksPath", ".hooks"], cwd=repo)
+
+
+def test_commit_make_hook_failure_is_refused_exit_3(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = init_repo(tmp_path, monkeypatch)
+    commit_file(repo, tmp_path, "chore(repo): the root commit", "Why.", "docs/0.org")
+    commits_before = run_git(["rev-list", "--count", "HEAD"], cwd=repo).strip()
+    _failing_pre_commit(repo)
+    _write_target(repo, "docs/new.org")
+    message = tmp_path / "message.txt"
+    message.write_text("fix(ui): the hooked commit\n\nWhy.\n", encoding="utf-8")
+    code, document = _make(
+        ["--message-file", str(message), "docs/new.org"], RecordingRunner(), capsys
+    )
+    assert code == 3
+    assert document["committed"] is False
+    assert document["stage"] == "git-commit"
+    assert document["returncode"] == 1
+    # No new commit, and the staged file survives in the index (pins the
+    # add-before-commit order).
+    assert run_git(["rev-list", "--count", "HEAD"], cwd=repo).strip() == commits_before
+    assert run_git(["diff", "--cached", "--name-only"], cwd=repo).strip() == "docs/new.org"
+
+
+def test_commit_make_add_failure_is_refused_exit_3(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = init_repo(tmp_path, monkeypatch)
+    commit_file(repo, tmp_path, "chore(repo): the root commit", "Why.", "docs/0.org")
+    commits_before = run_git(["rev-list", "--count", "HEAD"], cwd=repo).strip()
+    message = tmp_path / "message.txt"
+    message.write_text("fix(ui): the refused add\n\nWhy.\n", encoding="utf-8")
+    code, document = _make(
+        ["--message-file", str(message), "docs/absent.org"], RecordingRunner(), capsys
+    )
+    assert code == 3
+    assert document["committed"] is False
+    assert document["stage"] == "git-add"
+    assert document["returncode"] == 128
+    assert run_git(["rev-list", "--count", "HEAD"], cwd=repo).strip() == commits_before
+
+
+def test_no_no_verify_anywhere_in_recorded_argv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The acceptance's machine-interface pin: every argv the verb built
+    # across the success, --all and refusal scenarios carries neither
+    # --no-verify nor -A (the recording runner is the oracle).
+    repo = init_repo(tmp_path, monkeypatch)
+    commit_file(repo, tmp_path, "chore(repo): the root commit", "Why.", "docs/0.org")
+    _failing_pre_commit(repo)
+    good = tmp_path / "good.txt"
+    good.write_text("fix(ui): a good message\n\nWhy.\n", encoding="utf-8")
+    bad = tmp_path / "bad.txt"
+    bad.write_text("build(deps): bump notify\n\nBump.\n", encoding="utf-8")
+    runner = RecordingRunner()
+    _write_target(repo, "docs/one.org")
+    _make(["--message-file", str(good), "docs/one.org"], runner, capsys)  # hook refusal
+    _write_target(repo, "docs/two.org")
+    _make(["--message-file", str(good), "--all"], runner, capsys)  # hook refusal, --all shape
+    _make(["--message-file", str(bad), "docs/one.org"], runner, capsys)  # lint refusal
+    assert len(runner.calls) >= 2  # the git touches of the two hook-refused runs
+    flattened = [element for call in runner.calls for element in call]
+    assert "--no-verify" not in flattened
+    assert "-A" not in flattened

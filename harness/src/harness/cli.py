@@ -33,7 +33,7 @@ from harness.commitlint.lint import (
 )
 from harness.commitlint.range import RangeFindings, lint_range
 from harness.config import harness_home, version_info
-from harness.errors import ExitCode, HarnessError, Usage, exit_code_for
+from harness.errors import ExitCode, HarnessError, Tooling, Usage, exit_code_for
 from harness.gh.client import GhClient
 from harness.gh.issues import (
     LINK_KINDS,
@@ -67,7 +67,7 @@ from harness.output import (
     render_json,
     render_table,
 )
-from harness.runner import RealRunner, SubprocessRunner
+from harness.runner import RealRunner, RunResult, SubprocessRunner
 from harness.sleep import Sleeper, SystemSleeper
 
 #: ``harness log tail``'s default depth, overridable with ``--count``.
@@ -117,6 +117,7 @@ class PositionalSpec:
     name: str
     type: type[str] | type[int] = str
     optional: bool = False  # nargs="?", default None
+    remainder: bool = False  # nargs=argparse.REMAINDER (D14; no behaviour when False)
 
 
 @dataclass(frozen=True)
@@ -273,6 +274,79 @@ def _commit_range_output(findings: RangeFindings) -> VerbOutput:
     )
 
 
+def _remainder_paths(flags: Mapping[str, object]) -> tuple[str, ...]:
+    """The paths after ``--`` (D11): one leading literal ``--`` token is
+    stripped, because REMAINDER's ``--`` handling differs across the
+    3.12 floor and the 3.14 dev interpreter. Only the first leading
+    token, so a path named ``--`` is never silently dropped."""
+    value = flags.get("paths")
+    if not isinstance(value, list):
+        return ()
+    paths = [item for item in value if isinstance(item, str)]
+    if paths and paths[0] == "--":
+        paths = paths[1:]
+    return tuple(paths)
+
+
+def _run_child(runner: SubprocessRunner, argv: list[str]) -> RunResult:
+    """One git child; an unstartable binary is :class:`Tooling` (the
+    runner never raises for a nonzero child itself)."""
+    try:
+        return runner.run(argv)
+    except OSError as error:
+        raise Tooling("git could not run") from error
+
+
+def _git_refusal(stage: str, returncode: int) -> VerbOutput:
+    return VerbOutput(
+        json_payload={"committed": False, "stage": stage, "returncode": returncode},
+        headers=("committed", "stage", "kind", "detail"),
+        rows=(("no", stage, str(returncode), ""),),
+        exit_code=int(ExitCode.REFUSED),
+    )
+
+
+def _run_commit_make(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    """Lint, ``git add -- <paths>`` (explicit paths; ``--all`` is the
+    only bulk spelling), then ``git commit -F <file>`` with the git
+    hooks ON — no argv this verb builds skips or suppresses a hook
+    (design §11, D11; the recording-runner test in
+    ``tests/test_cli_commit.py`` is the machine oracle). Order is
+    refusal-safe: a lint failure leaves git untouched."""
+    use_all = flags.get("all") is True
+    paths = _remainder_paths(flags)
+    if use_all and paths:
+        raise Usage
+    if not use_all and not paths:
+        raise Usage
+    message_path = _required_str(flags, "message_file")
+    findings = lint_commit_message(_file_text(message_path))
+    if findings.violations:
+        return VerbOutput(
+            json_payload={
+                "committed": False,
+                "violations": [_finding_document(v, None) for v in findings.violations],
+                "warnings": [_finding_document(w, None) for w in findings.warnings],
+            },
+            headers=("committed", "stage", "kind", "detail"),
+            rows=tuple(
+                ("no", "lint", type(v).__name__, _finding_detail(v)) for v in findings.violations
+            ),
+            exit_code=int(ExitCode.REFUSED),
+        )
+    add_argv = ["git", "add", "--all"] if use_all else ["git", "add", "--", *paths]
+    if (add_result := _run_child(seams.runner, add_argv)).returncode != 0:
+        return _git_refusal("git-add", add_result.returncode)
+    commit_argv = ["git", "commit", "-F", message_path]
+    if (commit_result := _run_child(seams.runner, commit_argv)).returncode != 0:
+        return _git_refusal("git-commit", commit_result.returncode)
+    return VerbOutput(
+        json_payload={"committed": True},
+        headers=("committed",),
+        rows=(("yes",),),
+    )
+
+
 # --- gh verb wiring (D2.10): construct the client from the seams, call
 # --- the library verb, map the typed result to a VerbOutput. ---
 
@@ -312,13 +386,16 @@ def _label_values(flags: Mapping[str, object]) -> tuple[str, ...]:
     return ()
 
 
-def _required_file_text(flags: Mapping[str, object], key: str) -> str:
+def _file_text(path_value: str) -> str:
     """Bodies come from files, never inline strings (design §7)."""
-    path_value = _required_str(flags, key)
     try:
         return Path(path_value).read_text(encoding="utf-8")
     except OSError as error:
         raise Usage from error
+
+
+def _required_file_text(flags: Mapping[str, object], key: str) -> str:
+    return _file_text(_required_str(flags, key))
 
 
 def _issue_document(issue: Issue) -> dict[str, object]:
@@ -789,6 +866,17 @@ VERBS_COMMIT: dict[tuple[str, str], VerbSpec] = {
         ),
         run=_run_commit_lint,
     ),
+    ("commit", "make"): VerbSpec(
+        noun="commit",
+        verb="make",
+        schema="harness/commit/make",
+        flags=(
+            FlagSpec(name="--message-file", dest="message_file"),
+            FlagSpec(name="--all", dest="all", action="store_true", default=False),
+        ),
+        run=_run_commit_make,
+        positionals=(PositionalSpec(name="paths", remainder=True),),
+    ),
 }
 
 #: The whole surface: foundation plus the chunk-2 gh verbs and the
@@ -840,7 +928,11 @@ def _build_parser() -> _Parser:
                             default=flag.default,
                         )
                 for positional in spec.positionals:
-                    if positional.optional:
+                    if positional.remainder:
+                        verb_parser.add_argument(
+                            positional.name, type=positional.type, nargs=argparse.REMAINDER
+                        )
+                    elif positional.optional:
                         verb_parser.add_argument(
                             positional.name, type=positional.type, nargs="?", default=None
                         )
