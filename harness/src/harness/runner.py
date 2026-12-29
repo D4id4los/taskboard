@@ -1,0 +1,81 @@
+"""The subprocess seam: argv lists in, a typed result out.
+
+Every process spawn in the package goes through a
+:class:`SubprocessRunner` so tests script :class:`FakeResult` values
+instead of running children. This module never knows what git is — the
+caller composes the argv.
+"""
+
+import subprocess
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Protocol
+
+from harness.errors import Tooling
+
+
+@dataclass(frozen=True)
+class RunResult:
+    """What one child process did."""
+
+    argv: tuple[str, ...]
+    returncode: int
+    stdout: bytes
+    stderr: bytes
+
+
+@dataclass(frozen=True)
+class FakeResult:
+    """A scripted outcome a :class:`FakeRunner` replays."""
+
+    returncode: int = 0
+    stdout: bytes = b""
+    stderr: bytes = b""
+
+
+class SubprocessRunner(Protocol):
+    """The one way the package starts a child process."""
+
+    def run(self, argv: Sequence[str]) -> RunResult:
+        """Run ``argv`` and capture its streams; never raise for a
+        nonzero child exit."""
+        ...
+
+
+class RealRunner:
+    """The production runner around :func:`subprocess.run`."""
+
+    def run(self, argv: Sequence[str]) -> RunResult:
+        completed = subprocess.run(
+            list(argv),
+            capture_output=True,
+            check=False,
+        )
+        return RunResult(
+            argv=tuple(argv),
+            returncode=completed.returncode,
+            stdout=completed.stdout,
+            stderr=completed.stderr,
+        )
+
+
+class FakeRunner:
+    """Replays scripted results in order and records every call."""
+
+    def __init__(self, scripted: Sequence[FakeResult]) -> None:
+        self._scripted = list(scripted)
+        self._cursor = 0
+        self.calls: list[list[str]] = []
+
+    def run(self, argv: Sequence[str]) -> RunResult:
+        self.calls.append(list(argv))
+        if self._cursor >= len(self._scripted):
+            raise Tooling("FakeRunner ran dry: script another result")
+        result = self._scripted[self._cursor]
+        self._cursor += 1
+        return RunResult(
+            argv=tuple(argv),
+            returncode=result.returncode,
+            stdout=result.stdout,
+            stderr=result.stderr,
+        )
