@@ -157,6 +157,14 @@ observable activity, so long silent commands kill working agents.
    authorization). "No push / no PR" governs git refs only — never
    issues.
 
+**Agent-facing read verbs (#2391)**: stage prompts hand agents the
+read-only fact surface once — `harness version`, `harness status`,
+`harness milestone progress`, `harness issue search/show/rank/due`,
+`harness wt status`, `harness cache status`, `harness gates
+status`, `harness pr status`, `harness log show/tail` — documented
+in `.agents/skills/harness-read/SKILL.md`; a prompt references the
+skill instead of restating the verbs' documentation.
+
 1. **Stage 1 — planning agent**: creates the worktree
    `../taskboard-WT-<branch>` on a new branch off the current
    `main`, writes the TDD-first plan at
