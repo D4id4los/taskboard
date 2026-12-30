@@ -22,6 +22,7 @@ from harness.gh.issues import (
     label_set_argv,
 )
 from harness.gh.milestones import milestone_create_argv, milestone_patch_argv
+from harness.pr.merge import merge_argv
 
 #: Verb name → the pure argv builder that verb's write rides.
 WRITE_ARGV_BUILDERS: dict[str, Callable[..., list[str]]] = {
@@ -39,4 +40,8 @@ WRITE_ARGV_BUILDERS: dict[str, Callable[..., list[str]]] = {
     "milestone_create": milestone_create_argv,
     "milestone_edit": milestone_patch_argv,
     "milestone_close": milestone_patch_argv,
+    # D13: the merge argv builder — the package's only merge — joins
+    # the registry so the pinned-repository and no-repo-parameter
+    # property tests cover it with the rest.
+    "pr_merge": merge_argv,
 }

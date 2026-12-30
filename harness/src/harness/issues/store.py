@@ -162,7 +162,10 @@ class Queued(HarnessError):
         super().__init__(f"write queued in the outbox as entry {outbox_id}")
         self.outbox_id = outbox_id
         self.verb = verb
-        self.detail = {"outbox_id": outbox_id, "verb": verb}
+
+    def detail(self) -> dict[str, object]:
+        """The queued write's coordinates, typed data in the document."""
+        return {"outbox_id": self.outbox_id, "verb": self.verb}
 
 
 @dataclass(frozen=True)

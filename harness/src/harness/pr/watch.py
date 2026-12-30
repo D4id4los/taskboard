@@ -40,6 +40,20 @@ def log_script_intent(
     _log_gate_run(store, clock, argv=argv, subcommand=subcommand, returncode=None)
 
 
+def log_script_outcome(
+    store: EventStore,
+    clock: Clock,
+    *,
+    argv: Sequence[str],
+    subcommand: str,
+    returncode: int,
+) -> None:
+    """The after-event of a writing child that does not ride
+    :func:`run_script_child` (the merge child goes through the gh
+    client, so its outcome logs here)."""
+    _log_gate_run(store, clock, argv=argv, subcommand=subcommand, returncode=returncode)
+
+
 def run_script_child(
     runner: SubprocessRunner,
     argv: Sequence[str],
