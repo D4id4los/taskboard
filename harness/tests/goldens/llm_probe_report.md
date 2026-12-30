@@ -14,10 +14,11 @@ login`) — never a key handover.
 | http | qwen/qwen3-coder-30b | json_object | ok | 200 | yes | (usage absent) | 0.000 |   |
 | http | qwen/qwen3-coder-30b | json_schema | failed | 500 | (n/a) | (n/a) | 0.000 | http_5xx |
 | http | qwen/qwen3-coder-30b | tool_call | ok | 200 | no | (usage absent) | 0.000 |   |
+| opencode | lmstudio/qwen/qwen3-coder-30b | json_prompt | ok | 0 | yes | prompt_tokens=16, completion_tokens=5, total_tokens=21 | 0.000 |   |
 
-Verified rungs: 3 of 4 rows.
+Verified rungs: 4 of 5 rows.
 
-## Appendix — the exact request bodies
+## Appendix — the exact requests (HTTP bodies, runner argv)
 
 ### http / qwen/qwen3-coder-30b / plain
 
@@ -41,4 +42,10 @@ Verified rungs: 3 of 4 rows.
 
 ```json
 {"model": "qwen/qwen3-coder-30b", "messages": [{"role": "user", "content": "Reply with exactly the JSON object {\"answer\": \"ok\"}"}], "tools": [{"type": "function", "function": {"name": "record_answer", "description": "Record the answer.", "parameters": {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]}}}], "tool_choice": {"type": "function", "function": {"name": "record_answer"}}}
+```
+
+### opencode / lmstudio/qwen/qwen3-coder-30b / json_prompt
+
+```json
+["opencode", "run", "--format", "json", "--model", "lmstudio/qwen/qwen3-coder-30b", "Reply with exactly {\"ok\": true}"]
 ```

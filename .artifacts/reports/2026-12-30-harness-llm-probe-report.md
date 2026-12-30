@@ -10,16 +10,16 @@ login`) — never a key handover.
 
 | backend | model | rung | outcome | status | extractable | usage / observed | latency s | note |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| http | glm-4.7-flash | plain | ok | 200 | yes | prompt_tokens=17, completion_tokens=77, total_tokens=94 | 4.060 |   |
+| http | glm-4.7-flash | plain | ok | 200 | yes | prompt_tokens=17, completion_tokens=85, total_tokens=102 | 3.883 |   |
 | http | glm-4.7-flash | json_object | failed | 400 | (n/a) | (n/a) | 0.002 | http_4xx |
-| http | glm-4.7-flash | json_schema | ok | 200 | yes | prompt_tokens=17, completion_tokens=176, total_tokens=193 | 5.106 |   |
-| http | glm-4.7-flash | tool_call | failed | 400 | (n/a) | (n/a) | 0.011 | http_4xx |
-| opencode | zai-coding-plan/glm-5.3-flash | json_prompt | ok | 0 | yes | prompt_tokens=20968, completion_tokens=7, total_tokens=21053 | 13.020 |   |
-| opencode | lmstudio/glm-4.7-flash | json_prompt | ok | 0 | yes | prompt_tokens=21075, completion_tokens=7, total_tokens=21139 | 346.893 |   |
+| http | glm-4.7-flash | json_schema | ok | 200 | yes | prompt_tokens=17, completion_tokens=86, total_tokens=103 | 2.430 |   |
+| http | glm-4.7-flash | tool_call | failed | 400 | (n/a) | (n/a) | 0.002 | http_4xx |
+| opencode | zai-coding-plan/glm-5.3-flash | json_prompt | ok | 0 | yes | prompt_tokens=20995, completion_tokens=7, total_tokens=21017 | 14.645 |   |
+| opencode | lmstudio/glm-4.7-flash | json_prompt | ok | 0 | yes | prompt_tokens=21048, completion_tokens=7, total_tokens=21094 | 280.541 |   |
 
 Verified rungs: 4 of 6 rows.
 
-## Appendix — the exact request bodies
+## Appendix — the exact requests (HTTP bodies, runner argv)
 
 ### http / glm-4.7-flash / plain
 
@@ -43,4 +43,16 @@ Verified rungs: 4 of 6 rows.
 
 ```json
 {"model": "glm-4.7-flash", "messages": [{"role": "user", "content": "Reply with exactly the JSON object {\"answer\": \"ok\"}"}], "tools": [{"type": "function", "function": {"name": "record_answer", "description": "Record the answer.", "parameters": {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]}}}], "tool_choice": {"type": "function", "function": {"name": "record_answer"}}}
+```
+
+### opencode / zai-coding-plan/glm-5.3-flash / json_prompt
+
+```json
+["opencode", "run", "--format", "json", "--model", "zai-coding-plan/glm-5.3-flash", "Reply with exactly {\"ok\": true}"]
+```
+
+### opencode / lmstudio/glm-4.7-flash / json_prompt
+
+```json
+["opencode", "run", "--format", "json", "--model", "lmstudio/glm-4.7-flash", "Reply with exactly {\"ok\": true}"]
 ```

@@ -82,6 +82,9 @@ class ProbeRow:
     latency_seconds: float = 0.0
     request_json: str | None = None  # the exact request body (HTTP rungs)
     observed_fields: tuple[str, ...] = ()  # runner probes: the document's keys
+    # Runner probes: the exact argv — no key by construction (D15), the
+    # supported tool holds its own credentials.
+    argv: tuple[str, ...] | None = None
     cause: str | None = None  # the cause kind for unavailable/failed rows
 
 
@@ -321,6 +324,7 @@ def _probe_runner(
     run_id: str | None,
 ) -> ProbeRow:
     argv = build_argv(spec, RUNNER_PROMPT, model=model)
+    argv_tuple = tuple(argv)
     started = clock.now()
     try:
         result = runner.run(argv)
@@ -347,6 +351,7 @@ def _probe_runner(
             status=None,
             extractable=None,
             latency_seconds=latency,
+            argv=argv_tuple,
             cause="os_error",
         )
     latency = (clock.now() - started).total_seconds()
@@ -372,6 +377,7 @@ def _probe_runner(
             status=result.returncode,
             extractable=None,
             latency_seconds=latency,
+            argv=argv_tuple,
             cause="nonzero_exit",
         )
     try:
@@ -398,6 +404,7 @@ def _probe_runner(
             status=result.returncode,
             extractable=None,
             latency_seconds=latency,
+            argv=argv_tuple,
             cause="runner_failure",
         )
     usage_fields, usage_present = _usage_from_token_usage(output.usage)
@@ -426,6 +433,7 @@ def _probe_runner(
         usage_present=usage_present,
         latency_seconds=latency,
         observed_fields=tuple(sorted(output.document)),
+        argv=argv_tuple,
     )
 
 
@@ -572,7 +580,7 @@ def render_probe_report(result: ProbeResult, *, date: date) -> str:
             "",
             f"Verified rungs: {result.verified_count} of {len(result.rows)} rows.",
             "",
-            "## Appendix — the exact request bodies",
+            "## Appendix — the exact requests (HTTP bodies, runner argv)",
             "",
         )
     )
@@ -584,6 +592,20 @@ def render_probe_report(result: ProbeResult, *, date: date) -> str:
                     "",
                     "```json",
                     row.request_json,
+                    "```",
+                    "",
+                )
+            )
+    for row in result.rows:
+        if row.argv is not None:
+            # The argv list as JSON — the display keeps the list spelling
+            # the runner seam's law builds (never a shell string).
+            lines.extend(
+                (
+                    f"### {row.backend} / {row.model} / {row.rung}",
+                    "",
+                    "```json",
+                    json.dumps(list(row.argv)),
                     "```",
                     "",
                 )
