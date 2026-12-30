@@ -254,6 +254,56 @@ binding to teardown: live = pid alive ∧ same `boot_id` ∧ same
 `startticks` (#2210) — a stale lease never blocks teardown, and nothing
 in the package steals or kills a live holder (#1110).
 
+## The LLM layer, proposals and prompt assembly (chunk 7)
+
+`harness llm probe · plan propose · prompt build · prompt parse-report`
+over `src/harness/llm/`, `planning/`, `prompts/` and
+`dispatch/report_block.py`. **P10 shapes the layer**: the harness never
+holds or sends the z.ai Coding Plan key — a GLM call runs inside a
+supported tool (`opencode run` / `zcode-cli`) with that tool's own
+credentials, and the stdlib HTTP backend (the local LMStudio server or a
+pay-as-you-go key) refuses a Coding Plan endpoint *by construction*
+(`CodingPlanEndpointRefused` at client construction and config load, so
+no transport object ever exists for one). The provider file
+`<harness home>/config.toml` is the whole llm seam (`llm/providers.py`);
+`key_file`, when configured, must exist with mode 0600 and its content
+is never logged.
+
+- `llm probe` — the capability evidence: one row per backend × model ×
+  rung with the exact request body (HTTP rungs) or the exact argv
+  (runner rows), the observed status, extractability, usage fields and
+  latency; an unreachable provider is a typed `unavailable` row, exit 2
+  when nothing verified (pending — never a red). The report lands under
+  `.artifacts/reports/`.
+- `plan propose` — the ranked dossier over the local cache, one
+  `ask_typed` call (bounded: `MAX_ATTEMPTS = 4`, violations fed back
+  verbatim), then the `.json` envelope and the `.md` table with numbered
+  ruling questions. A proposal is an input to the operator's acceptance
+  — a `-dispatch-plan` basename is Usage-refused before anything runs,
+  and the verb's signature cannot call a write verb (no `GhClient`
+  parameter).
+- `prompt build --plan <p> --chunk <n> --stage <n>` — the assembled
+  stage prompt: the discipline template (the single source, its `[src:]`
+  citations resolution-tested) + the chunk prompt byte-for-byte + the
+  dynamic sections (`<<<EVIDENCE`/`EVIDENCE>>>` and the
+  `LANDED_STATE`/`FAILURE_BUNDLE` twins); `--log` appends a `note`
+  event. Pure text composition — nothing is spawned (chunk 8).
+- `prompt parse-report --file <f>` — the stage hand-off block parser:
+  the last fenced `yaml` block must carry the `harness_stage_report`
+  mapping; a missing or malformed block is the typed
+  `ReportMissing`/`ReportMalformed` finding, never a crash. Tested
+  against the real blocks of chunks 1–6 (byte-identical fixtures) and a
+  malformed corpus; total over arbitrary text.
+
+Exit codes: `probe` 0 any verified row / 2 all unavailable; `propose` 0
+written / 3 no provider configured / 4 usage (including the
+dispatch-plan name) / 5 `Rejected`; `build` 0 / 3 unknown chunk-stage /
+4 usage / 5 unreadable plan; `parse-report` 0 valid / 1 finding / 4
+missing file.
+
+`pyyaml` is the package's single runtime dependency (the hand-off block
+is YAML); the HTTP backend is stdlib `urllib`.
+
 ## Development
 
 The dev-side gates, from `harness/` (CI's `Harness lint` / `Harness
