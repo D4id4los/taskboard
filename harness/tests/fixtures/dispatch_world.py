@@ -36,6 +36,7 @@ from harness.clock import FrozenClock
 from harness.dispatch.ledger import connect, migrate
 from harness.dispatch.orchestrator import Seams
 from harness.gh.client import GhClient
+from harness.issues import store as issues_store
 from harness.logstore import EventStore
 from harness.runner import FakeResult
 from harness.worktrees.lifecycle import create
@@ -161,6 +162,12 @@ class World:
     client: GhClient
     seams: Seams
     proc: Path
+
+    @property
+    def issues_conn(self) -> sqlite3.Connection | None:
+        """The issues store connection behind the seams (the
+        chunk_link rows' sink)."""
+        return self.seams.issues_conn
 
     # --- world shaping helpers (real git in the fixture repos) ---
 
@@ -337,6 +344,8 @@ def make_world(
     home.mkdir()
     ledger = connect(home / "ledger.db")
     migrate(ledger)
+    issues_conn = issues_store.connect(home / "issues.db")
+    issues_store.migrate(issues_conn)
     clock = FrozenClock(_NOW)
     sleeper = RecordingSleeper()
     runner = InterceptRunner()
@@ -405,6 +414,7 @@ def make_world(
             proc_root=proc,
             script=script,
             target_env=target_env,
+            issues_conn=issues_conn,
         ),
         proc=proc,
     )

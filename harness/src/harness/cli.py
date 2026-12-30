@@ -1961,7 +1961,9 @@ VERBS_GIT: dict[tuple[str, str], VerbSpec] = {
 # --- the library verbs; parsing and rendering only (the module law). ---
 
 
-def _dispatch_seams(seams: Seams) -> tuple[OrchestratorSeams, sqlite3.Connection]:
+def _dispatch_seams(
+    seams: Seams,
+) -> tuple[OrchestratorSeams, sqlite3.Connection, sqlite3.Connection]:
     """The orchestrator's seams over the CLI's: the ledger opened and
     migrated (the caller closes it), the opencode runner the default
     (the plan §2 verdict; the zcode runner ships beside it)."""
@@ -1971,6 +1973,8 @@ def _dispatch_seams(seams: Seams) -> tuple[OrchestratorSeams, sqlite3.Connection
     dispatch_ledger.migrate(ledger)
     client = GhClient(runner=seams.runner, clock=seams.clock, sleeper=seams.sleeper, store=store)
     agent_runner = OpencodeRunner(spawner=PopenSpawner(), home=home, store=store, clock=seams.clock)
+    issues_conn = issues_store.connect(issues_db_path(seams.env))
+    issues_store.migrate(issues_conn)
     orchestrator = OrchestratorSeams(
         runner=seams.runner,
         client=client,
@@ -1986,8 +1990,9 @@ def _dispatch_seams(seams: Seams) -> tuple[OrchestratorSeams, sqlite3.Connection
         proc_root=DISPATCH_PROC_ROOT,
         script=script_path(seams.runner, "pr-watch.sh"),
         target_env={},
+        issues_conn=issues_conn,
     )
-    return orchestrator, ledger
+    return orchestrator, ledger, issues_conn
 
 
 def _dispatch_outcome_output(outcome: DispatchOutcome) -> VerbOutput:
@@ -2040,15 +2045,15 @@ def _run_dispatch_run(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
         milestone=_optional_str(flags, "milestone"),
         from_state=from_state,
     )
-    orchestrator, ledger = _dispatch_seams(seams)
-    with closing(ledger):
+    orchestrator, ledger, issues_conn = _dispatch_seams(seams)
+    with closing(ledger), closing(issues_conn):
         outcome = run_dispatch(orchestrator, spec)
     return _dispatch_outcome_output(outcome)
 
 
 def _run_dispatch_status(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
-    _orchestrator, ledger = _dispatch_seams(seams)
-    with closing(ledger):
+    _orchestrator, ledger, _issues = _dispatch_seams(seams)
+    with closing(ledger), closing(_issues):
         runs = dispatch_status(ledger)
     run_filter = _optional_str(flags, "run")
     if run_filter is not None:
@@ -2084,22 +2089,22 @@ def _run_dispatch_status(seams: Seams, flags: Mapping[str, object]) -> VerbOutpu
 
 
 def _run_dispatch_resume(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
-    orchestrator, ledger = _dispatch_seams(seams)
-    with closing(ledger):
+    orchestrator, ledger, issues_conn = _dispatch_seams(seams)
+    with closing(ledger), closing(issues_conn):
         outcome = resume_run(orchestrator, _required_str(flags, "run"))
     return _dispatch_outcome_output(outcome)
 
 
 def _run_dispatch_finish(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
-    orchestrator, ledger = _dispatch_seams(seams)
-    with closing(ledger):
+    orchestrator, ledger, issues_conn = _dispatch_seams(seams)
+    with closing(ledger), closing(issues_conn):
         outcome = finish_run(orchestrator, _required_str(flags, "run"))
     return _dispatch_outcome_output(outcome)
 
 
 def _run_dispatch_abort(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
-    orchestrator, ledger = _dispatch_seams(seams)
-    with closing(ledger):
+    orchestrator, ledger, issues_conn = _dispatch_seams(seams)
+    with closing(ledger), closing(issues_conn):
         outcome = abort_run(orchestrator, _required_str(flags, "run"))
     return VerbOutput(
         json_payload={

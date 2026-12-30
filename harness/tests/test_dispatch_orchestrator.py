@@ -144,6 +144,12 @@ def test_happy_path_parks_at_ready_for_merge_with_no_merge(tmp_path: Path) -> No
     assert row is not None
     assert row.verified_sha == world.head()
     assert row.no_merge is True
+    # The run ↔ chunk ↔ issue association recorded at PR-open (the
+    # design §8 table note: the chunk_link rows are the orchestrator's).
+    issues_conn = world.issues_conn
+    assert issues_conn is not None
+    links = issues_conn.execute("SELECT run_id, chunk_id, number FROM chunk_link").fetchall()
+    assert links == [(outcome.run_id, "9", ISSUE)]
 
 
 def test_happy_path_merges_tears_down_closes(tmp_path: Path) -> None:
