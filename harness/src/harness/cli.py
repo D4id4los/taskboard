@@ -57,6 +57,22 @@ from harness.config import (
 from harness.config import (
     main_checkout as config_main_checkout,
 )
+from harness.dispatch import ledger as dispatch_ledger
+from harness.dispatch.agents import OpencodeRunner, PopenSpawner
+from harness.dispatch.ledger import RunState
+from harness.dispatch.orchestrator import (
+    DispatchOutcome,
+    RunSpec,
+    Verdict,
+    abort_run,
+    dispatch_status,
+    finish_run,
+    resume_run,
+    run_dispatch,
+)
+from harness.dispatch.orchestrator import (
+    Seams as OrchestratorSeams,
+)
 from harness.dispatch.report_block import (
     ReportBlockError,
     StageReport,
@@ -161,6 +177,11 @@ from harness.worktrees.status import (
     status_table_rows,
     watch,
 )
+
+#: The dispatch orchestrator's production proc seams (D7/D8): the
+#: real meminfo and the real proc tree. Tests inject their own paths.
+DISPATCH_MEMINFO_PATH = Path("/proc/meminfo")
+DISPATCH_PROC_ROOT = Path("/proc")
 
 #: ``harness log tail``'s default depth, overridable with ``--count``.
 TAIL_DEFAULT_COUNT = 20
@@ -1935,6 +1956,216 @@ VERBS_GIT: dict[tuple[str, str], VerbSpec] = {
     ),
 }
 
+# --- chunk-8 dispatch verb wiring (plan §11's verbs): the handlers
+# --- construct the orchestrator's Seams over the CLI seams and call
+# --- the library verbs; parsing and rendering only (the module law). ---
+
+
+def _dispatch_seams(seams: Seams) -> tuple[OrchestratorSeams, sqlite3.Connection]:
+    """The orchestrator's seams over the CLI's: the ledger opened and
+    migrated (the caller closes it), the opencode runner the default
+    (the plan §2 verdict; the zcode runner ships beside it)."""
+    home = harness_home(seams.env)
+    store = EventStore(home=home)
+    ledger = dispatch_ledger.connect(home / dispatch_ledger.LEDGER_DB_NAME)
+    dispatch_ledger.migrate(ledger)
+    client = GhClient(runner=seams.runner, clock=seams.clock, sleeper=seams.sleeper, store=store)
+    agent_runner = OpencodeRunner(spawner=PopenSpawner(), home=home, store=store, clock=seams.clock)
+    orchestrator = OrchestratorSeams(
+        runner=seams.runner,
+        client=client,
+        agent_runner=agent_runner,
+        store=store,
+        ledger=ledger,
+        clock=seams.clock,
+        sleeper=seams.sleeper,
+        home=home,
+        main_checkout=_main_checkout(seams),
+        scratch_dir=_doctor_scratch(seams),
+        meminfo_path=DISPATCH_MEMINFO_PATH,
+        proc_root=DISPATCH_PROC_ROOT,
+        script=script_path(seams.runner, "pr-watch.sh"),
+        target_env={},
+    )
+    return orchestrator, ledger
+
+
+def _dispatch_outcome_output(outcome: DispatchOutcome) -> VerbOutput:
+    """The outcome's rendering and its contract exit: completed 0,
+    parked/pending 2 (neither green nor red), failed 1, aborted 3."""
+    exit_codes: dict[str, int] = {
+        Verdict.COMPLETED.value: int(ExitCode.OK),
+        Verdict.PARKED.value: int(ExitCode.PENDING),
+        Verdict.PENDING.value: int(ExitCode.PENDING),
+        Verdict.FAILED.value: int(ExitCode.RED),
+        Verdict.ABORTED.value: int(ExitCode.REFUSED),
+    }
+    payload: dict[str, object] = {
+        "run_id": outcome.run_id,
+        "state": outcome.state.value,
+        "verdict": outcome.verdict.value,
+        "pr": outcome.pr,
+        "pr_url": outcome.pr_url,
+        "error_reason": outcome.error_reason,
+    }
+    return VerbOutput(
+        json_payload=payload,
+        headers=("run", "state", "verdict", "pr"),
+        rows=(
+            (
+                outcome.run_id,
+                outcome.state.value,
+                outcome.verdict.value,
+                str(outcome.pr) if outcome.pr is not None else "-",
+            ),
+        ),
+        exit_code=exit_codes[outcome.verdict.value],
+    )
+
+
+def _run_dispatch_run(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    plan = _required_str(flags, "plan")
+    chunk = _required_int(flags, "chunk")
+    from_state: RunState | None = None
+    raw_from = _optional_str(flags, "from")
+    if raw_from is not None:
+        try:
+            from_state = RunState(raw_from)
+        except ValueError as error:
+            raise Usage from error
+    spec = RunSpec(
+        plan_path=Path(plan),
+        chunk=chunk,
+        no_merge=flags.get("no_merge") is True,
+        milestone=_optional_str(flags, "milestone"),
+        from_state=from_state,
+    )
+    orchestrator, ledger = _dispatch_seams(seams)
+    with closing(ledger):
+        outcome = run_dispatch(orchestrator, spec)
+    return _dispatch_outcome_output(outcome)
+
+
+def _run_dispatch_status(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    _orchestrator, ledger = _dispatch_seams(seams)
+    with closing(ledger):
+        runs = dispatch_status(ledger)
+    run_filter = _optional_str(flags, "run")
+    if run_filter is not None:
+        runs = tuple(run for run in runs if run.run_id.startswith(run_filter))
+    rows = tuple(
+        (
+            run.run_id,
+            run.state.value,
+            str(run.chunk_id),
+            str(run.fixup_attempts),
+            str(run.pr) if run.pr is not None else "-",
+        )
+        for run in runs
+    )
+    return VerbOutput(
+        json_payload={
+            "count": len(runs),
+            "runs": [
+                {
+                    "run_id": run.run_id,
+                    "state": run.state.value,
+                    "chunk": run.chunk_id,
+                    "fixup_attempts": run.fixup_attempts,
+                    "pr": run.pr,
+                    "error_reason": run.error_reason,
+                }
+                for run in runs
+            ],
+        },
+        headers=("run", "state", "chunk", "fixups", "pr"),
+        rows=rows,
+    )
+
+
+def _run_dispatch_resume(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    orchestrator, ledger = _dispatch_seams(seams)
+    with closing(ledger):
+        outcome = resume_run(orchestrator, _required_str(flags, "run"))
+    return _dispatch_outcome_output(outcome)
+
+
+def _run_dispatch_finish(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    orchestrator, ledger = _dispatch_seams(seams)
+    with closing(ledger):
+        outcome = finish_run(orchestrator, _required_str(flags, "run"))
+    return _dispatch_outcome_output(outcome)
+
+
+def _run_dispatch_abort(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    orchestrator, ledger = _dispatch_seams(seams)
+    with closing(ledger):
+        outcome = abort_run(orchestrator, _required_str(flags, "run"))
+    return VerbOutput(
+        json_payload={
+            "run_id": outcome.run_id,
+            "state": outcome.state.value,
+            "signalled": list(outcome.signalled),
+        },
+        headers=("run", "state", "signalled"),
+        rows=(
+            (
+                outcome.run_id,
+                outcome.state.value,
+                ",".join(str(pid) for pid in outcome.signalled) or "-",
+            ),
+        ),
+    )
+
+
+#: The chunk-8 verbs (the plan §11 surface rows).
+VERBS_DISPATCH: dict[tuple[str, str], VerbSpec] = {
+    ("dispatch", "run"): VerbSpec(
+        noun="dispatch",
+        verb="run",
+        schema="harness/dispatch/run",
+        flags=(
+            FlagSpec(name="--plan", dest="plan"),
+            FlagSpec(name="--chunk", dest="chunk", type=int),
+            FlagSpec(name="--no-merge", dest="no_merge", action="store_true", default=False),
+            FlagSpec(name="--milestone", dest="milestone"),
+            FlagSpec(name="--from", dest="from"),
+        ),
+        run=_run_dispatch_run,
+    ),
+    ("dispatch", "status"): VerbSpec(
+        noun="dispatch",
+        verb="status",
+        schema="harness/dispatch/status",
+        flags=(FlagSpec(name="--run", dest="run"),),
+        run=_run_dispatch_status,
+    ),
+    ("dispatch", "resume"): VerbSpec(
+        noun="dispatch",
+        verb="resume",
+        schema="harness/dispatch/resume",
+        flags=(),
+        run=_run_dispatch_resume,
+        positionals=(PositionalSpec(name="run"),),
+    ),
+    ("dispatch", "finish"): VerbSpec(
+        noun="dispatch",
+        verb="finish",
+        schema="harness/dispatch/finish",
+        flags=(),
+        run=_run_dispatch_finish,
+        positionals=(PositionalSpec(name="run"),),
+    ),
+    ("dispatch", "abort"): VerbSpec(
+        noun="dispatch",
+        verb="abort",
+        schema="harness/dispatch/abort",
+        flags=(),
+        run=_run_dispatch_abort,
+        positionals=(PositionalSpec(name="run"),),
+    ),
+}
+
 # --- chunk-4 worktree/cache/gates verb wiring: construct the seams,
 # --- call the library verbs, map the typed results to a VerbOutput
 # --- (D17's exit codes live here; the library stays contract-free). ---
@@ -2403,7 +2634,7 @@ VERBS_LLM: dict[tuple[str, str], VerbSpec] = {
 #: The whole surface: foundation plus the chunk-2 gh verbs, chunk 3's
 #: store verbs, chunk 4's worktree/cache/gates verbs, the chunk-6
 #: commit verbs, the chunk-5 pr verbs, the chunk-7 llm/plan/prompt
-#: verbs, and chunk 10's git verbs.
+#: verbs, chunk 10's git verbs, and chunk 8's dispatch verbs.
 VERBS: dict[tuple[str, str], VerbSpec] = {
     **_VERBS_FOUNDATION,
     **VERBS_GH,
@@ -2412,6 +2643,7 @@ VERBS: dict[tuple[str, str], VerbSpec] = {
     **VERBS_WT,
     **VERBS_LLM,
     **VERBS_GIT,
+    **VERBS_DISPATCH,
 }
 
 
