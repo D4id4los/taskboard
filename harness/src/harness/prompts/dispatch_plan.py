@@ -137,7 +137,10 @@ def _fenced_body_after(lines: list[str], start: int) -> tuple[str, int] | None:
         index += 1
     if index >= len(lines):
         return None
-    run = len(_OPENER.match(lines[index]).group(1))  # type: ignore[union-attr]
+    opener = _OPENER.match(lines[index])
+    if opener is None:
+        return None
+    run = len(opener.group(1))
     scan = index + 1
     body_lines: list[str] = []
     while scan < len(lines):
