@@ -29,23 +29,30 @@ WALK_END_STATES = frozenset(
 )
 
 #: The run-path events: the kinds in the table plus the four qualified
-#: watch outcomes (the walk's alphabet).
+#: watch outcomes and the stage-qualified spawn/verify events (the walk's
+#: alphabet — since chunk 9 (#2391) the stage clause is part of the
+#: matcher, so the alphabet carries it).
 _RUN_EVENTS: tuple[DispatchEvent, ...] = tuple(
     sorted(
-        {DispatchEvent(row.event, outcome=row.outcome) for row in RUN_PATH_TRANSITIONS},
-        key=lambda event: (event.kind.value, event.outcome or ""),
+        {
+            DispatchEvent(row.event, outcome=row.outcome, stage=row.stage)
+            for row in RUN_PATH_TRANSITIONS
+        },
+        key=lambda event: (event.kind.value, event.outcome or "", event.stage or 0),
     )
 )
 
 
 def _applicable(state: RunState, event: DispatchEvent) -> Transition | None:
     """The table matcher's run-path mirror — the abort wildcard denies
-    terminal states exactly as ``ledger._matches`` does, so the walk
-    model is the real lookup, not a looser superset."""
+    terminal states exactly as ``ledger._matches`` does, and the stage
+    clause denies a stage-pinned row whose event carries another stage,
+    so the walk model is the real lookup, not a looser superset."""
     for row in RUN_PATH_TRANSITIONS:
         matches = (
             row.event is event.kind
             and (row.outcome is None or row.outcome == event.outcome)
+            and (row.stage is None or row.stage == event.stage)
             and (row.state is state or (row.state is None and state not in TERMINAL_STATES))
         )
         if matches:
@@ -66,7 +73,10 @@ def _walk(events: tuple[DispatchEvent, ...]) -> tuple[RunState, bool]:
 
 
 def test_table_rows_carry_citations() -> None:
-    assert len(TRANSITIONS) == 27
+    # 29 since chunk 9 (#2391): the two compressed-mode rows (the
+    # stage-2-only walk's PREPARED->stage2_running spawn and its
+    # STAGE2_VERIFIED->pr_open verify) joined the 27.
+    assert len(TRANSITIONS) == 29
     for row in TRANSITIONS:
         assert isinstance(row.cite, str)
         assert len(row.cite) > 0
@@ -135,18 +145,24 @@ def test_deny_is_total() -> None:
     # Every (state, fully-qualified event) product pair not covered by a
     # row refuses: the table is the whole truth. ABORT covers every
     # non-terminal state through its wildcard row; watch_outcome only
-    # matches its four qualified spellings.
+    # matches its four qualified spellings; the stage-pinned spawn/verify
+    # rows only match their stage (chunk 9's clause, mirrored here
+    # clause-for-clause — not a loosening).
     outcomes: tuple[str | None, ...] = ("green", "failing", "conflict", "timeout")
+    stages: tuple[int | None, ...] = (None, 1, 2, 3)
     events: list[DispatchEvent] = []
     for kind in DispatchEventKind:
         if kind is DispatchEventKind.WATCH_OUTCOME:
             events.extend(DispatchEvent(kind, outcome=o) for o in outcomes)
+        elif kind in (DispatchEventKind.AGENT_SPAWN, DispatchEventKind.STAGE_VERIFIED):
+            events.extend(DispatchEvent(kind, stage=s) for s in stages)
         else:
             events.append(DispatchEvent(kind))
     for state, event in itertools.product(set(RunState), events):
         covered = any(
             row.event is event.kind
             and (row.outcome is None or row.outcome == event.outcome)
+            and (row.stage is None or row.stage == event.stage)
             and (row.state is state or (row.state is None and state not in TERMINAL_STATES))
             for row in TRANSITIONS
         )

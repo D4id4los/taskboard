@@ -72,6 +72,7 @@ def _run(run_id: str, *, chunk: int, state: RunState, pr: int | None) -> Run:
         error_reason=None,
         created_at="2026-12-30T10:00:00+00:00",
         updated_at="2026-12-30T10:00:00+00:00",
+        compressed=False,
     )
 
 

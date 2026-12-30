@@ -13,7 +13,13 @@ from pathlib import Path
 
 import pytest
 from fixtures.agent_runner import AgentPlaybook
-from fixtures.dispatch_world import ISSUE, World, make_world, stage_report_text
+from fixtures.dispatch_world import (
+    ISSUE,
+    PLAN_TEXT_DOCS_ONLY,
+    World,
+    make_world,
+    stage_report_text,
+)
 from fixtures.gh_json import api_ok
 
 from harness.config import FIXUP_MAX_ATTEMPTS
@@ -26,6 +32,7 @@ from harness.dispatch.ledger import (
     record_spawn,
 )
 from harness.dispatch.orchestrator import (
+    NotDocsOnly,
     RunSpec,
     Verdict,
     abort_run,
@@ -46,6 +53,7 @@ def _spec(
     no_merge: bool = True,
     milestone: str | None = None,
     from_state: RunState | None = None,
+    compressed: bool = False,
 ) -> RunSpec:
     return RunSpec(
         plan_path=world.plan_path,
@@ -53,6 +61,7 @@ def _spec(
         no_merge=no_merge,
         milestone=milestone,
         from_state=from_state,
+        compressed=compressed,
     )
 
 
@@ -178,6 +187,55 @@ def test_happy_path_merges_tears_down_closes(tmp_path: Path) -> None:
     row = get_run(world.ledger, outcome.run_id)
     assert row is not None
     assert row.state is RunState.DONE
+
+
+def test_compressed_refuses_unmarked_chunk(tmp_path: Path) -> None:
+    # D8's refusal: --compressed against a chunk the dispatcher did not
+    # mark docs-only is a typed refusal, before any run row exists.
+    world = make_world(tmp_path)
+    with pytest.raises(NotDocsOnly):
+        run_dispatch(world.seams, _spec(world, compressed=True))
+    count = world.ledger.execute("SELECT COUNT(*) FROM run").fetchone()[0]
+    assert count == 0
+
+
+def test_compressed_runs_stage2_only_and_merges(tmp_path: Path) -> None:
+    # D8's flow: one implementer stage does all three — the agent ships
+    # (plan first, edits, gates, PR), so stage 3 is verified from the
+    # facts without a spawn; the walk then merges through the guards.
+    world = make_world(tmp_path, plan_text=PLAN_TEXT_DOCS_ONLY)
+
+    def compressed_implementer_exit() -> None:
+        world.commit_change()
+        world.push_branch()
+
+    world.agent.playbooks[("implementer", 1)] = AgentPlaybook(
+        final_text=stage_report_text(9, 2),
+        session_id="ses_i1",
+        on_exit=compressed_implementer_exit,
+    )
+    _stage3_reads(world, parked_pulls=0)  # the facts verification + the PR-facts read
+    world.script_watch_green()
+    world.script_merge_children(_MERGE_SHA)
+    _merge_children(world)
+    world.script_pull()  # the finish flow's URL read
+    _closure_children(world, body=f"Closes #{ISSUE}")
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False, compressed=True))
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    # Exactly one agent spawn: the implementer. No planner, no reviewer.
+    assert world.agent.spawn_count("planner") == 0
+    assert world.agent.spawn_count("implementer") == 1
+    assert world.agent.spawn_count("reviewer") == 0
+    # The compressed note part rode the implementer's prompt.
+    calls = world.agent.calls_of("implementer")
+    assert "<<<COMPRESSED" in calls[0].prompt
+    # The guarded merge argv appears exactly once (the unattended merge).
+    assert _merge_argv_count(world) == 1
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.state is RunState.DONE
+    assert row.compressed is True
 
 
 def test_fixup_path_fail_bundle_fixup_green(tmp_path: Path) -> None:

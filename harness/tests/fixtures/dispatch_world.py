@@ -79,6 +79,45 @@ Review, rebase, push, open the PR; report with the hand-off block.
 ```
 """
 
+#: The docs-only variant (stage-1 chunk-9 plan D8): the same chunk with
+#: the dispatcher's explicit ``- **docs-only**`` marker in the Covers
+#: block — the compressed walk's plan.
+PLAN_TEXT_DOCS_ONLY = """# [Plan] Fixture dispatch plan (docs-only)
+
+A minimal house dispatch plan for the orchestrator fixtures; the chunk
+carries the dispatcher's explicit docs-only marker.
+
+## 9. Chunk 9 — the fixture chunk (`dx/fixture-chunk`, #2399)
+
+- **Covers** (normative): the fixture chunk covers nothing real; it
+  exists so the loop has a parsed heading, branch and issue number.
+- **docs-only**: the fixture chunk edits documentation only (the
+  dispatcher's explicit marker; never inferred).
+- **Acceptance**:
+  - [ ] the loop runs it end to end in fixtures.
+
+**Prompt 9.1 (planning):**
+
+```text
+You are the stage-1 PLANNING agent for the fixture chunk.
+Write the plan; report with the hand-off block.
+```
+
+**Prompt 9.2 (implementation):**
+
+```text
+You are the stage-2 IMPLEMENTATION agent for the fixture chunk.
+Implement; report with the hand-off block.
+```
+
+**Prompt 9.3 (review):**
+
+```text
+You are the stage-3 REVIEW agent for the fixture chunk.
+Review, rebase, push, open the PR; report with the hand-off block.
+```
+"""
+
 BRANCH = "dx/fixture-chunk"
 ISSUE = 2399
 
@@ -359,9 +398,12 @@ def make_world(
     *,
     playbooks: dict[tuple[str, int], AgentPlaybook] | None = None,
     doctor_exit: int = 0,
+    plan_text: str = PLAN_TEXT,
 ) -> World:
     """Build the world. With the default playbooks the staged facts land
-    through the on_exit hooks as the faked stages complete."""
+    through the on_exit hooks as the faked stages complete; ``plan_text``
+    swaps the dispatch plan (the docs-only variant drives the compressed
+    walk)."""
     upstream, main = make_repo_pair(tmp_path, doctor_exit=doctor_exit)
     home = tmp_path / "harness-home"
     home.mkdir()
@@ -375,7 +417,7 @@ def make_world(
     store = EventStore(home=home)
 
     plan_path = tmp_path / "dispatch-plan.md"
-    plan_path.write_text(PLAN_TEXT, encoding="utf-8")
+    plan_path.write_text(plan_text, encoding="utf-8")
 
     target_env = {"TASKBOARD_TARGET_ROOT": str(tmp_path / "targets")}
     # The fake suite-gate status script (the admission slot read runs it
