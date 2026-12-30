@@ -329,7 +329,7 @@ def test_missing_binary_is_provider_unavailable(
     class AbsentRunner:
         """A SubprocessRunner-shaped fake whose binary never starts."""
 
-        def run(self, argv: Sequence[str]) -> RunResult:
+        def run(self, argv: Sequence[str], *, cwd: Path | None = None) -> RunResult:
             raise FileNotFoundError(2, "no such file or directory", "opencode")
 
     backend = RunnerBackend(
