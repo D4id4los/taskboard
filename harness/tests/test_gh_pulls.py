@@ -1,4 +1,5 @@
-"""The pull read verbs: the two typed reads chunk 5 builds on (D2.14).
+"""The pull read verbs: the typed reads chunk 5 builds on (D2.14) plus
+chunk 9's merged-branch list read (#2391).
 
 A read failure is the bounded-retry Transport — never pr-watch.sh's
 treat-failure-as-empty conflation (D2.1's recorded divergence): the
@@ -13,7 +14,7 @@ from fixtures.gh_json import pr_checks_json, pr_view_json, transport_failure
 
 from harness.clock import Clock
 from harness.gh.client import GhClient, Transport
-from harness.gh.pulls import Check, Pull, pull_checks, pull_get
+from harness.gh.pulls import Check, Pull, branch_has_merged_pull, pull_checks, pull_get
 from harness.logstore import EventStore
 from harness.runner import FakeResult, FakeRunner
 
@@ -53,6 +54,29 @@ def test_pull_get_returns_typed_pull(
         "number,title,state,headRefName,baseRefName,headRefOid,mergeStateStatus,mergeable,url"
         in argv
     )
+
+
+def test_branch_has_merged_pull_reads_the_list(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock, sleeper_recorder: RecordingSleeper
+) -> None:
+    # The list read is the existence fact ``gh pr view`` cannot give: a
+    # branch without a merged PR succeeds empty, a broken read Transports.
+    fake_runner._scripted = [FakeResult(returncode=0, stdout=b'[{"number": 2390}]')]
+    client = _client(fake_runner, tmp_path, fake_clock, sleeper_recorder)
+    assert branch_has_merged_pull(client, "dx/landed") is True
+    argv = fake_runner.calls[0]
+    assert argv[:3] == ["gh", "pr", "list"]
+    assert "--head" in argv and "dx/landed" in argv
+    assert "--state" in argv and "merged" in argv
+    assert "D4id4los/taskboard" in argv
+
+
+def test_branch_without_merged_pull_reads_empty(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock, sleeper_recorder: RecordingSleeper
+) -> None:
+    fake_runner._scripted = [FakeResult(returncode=0, stdout=b"[]")]
+    client = _client(fake_runner, tmp_path, fake_clock, sleeper_recorder)
+    assert branch_has_merged_pull(client, "dx/never-run") is False
 
 
 def test_pull_checks_returns_typed_checks(

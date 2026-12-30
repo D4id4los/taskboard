@@ -87,6 +87,15 @@ ADMISSION_POLL_SECONDS = 30
 #: The fixup loop's attempt bound (design §13: at most three attempts).
 FIXUP_MAX_ATTEMPTS = 3
 
+#: The scheduler's child-reap poll interval (stage-1 chunk-9 plan D1):
+#: the wait between polls when a launch is blocked on a completion.
+SCHEDULER_POLL_SECONDS = 30
+
+#: The scheduler's default parallelism (ruling Q4's default, stage-1
+#: chunk-9 plan D1); ``--max-parallel`` overrides it, the cap of
+#: MAX_LIVE_SESSIONS bounds it.
+DEFAULT_MAX_PARALLEL = 2
+
 #: The prompt ceiling before any spawn (D13): a single argv element's
 #: MAX_ARG_STRLEN (128 KiB) with margin. A refusal, never a truncation.
 PROMPT_MAX_BYTES = 122880
