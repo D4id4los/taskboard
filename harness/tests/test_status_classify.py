@@ -4,8 +4,10 @@ Facts objects built literally (no git); ``FrozenClock`` for ``now``.
 ``classify`` is pure, total, first match wins (D5).
 """
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from harness.worktrees.collect import PrSummary, WorktreeFacts
 from harness.worktrees.status import WorktreeClass, classify
@@ -14,35 +16,34 @@ _NOW = datetime(2026, 12, 30, 12, 0, 0, tzinfo=UTC)
 _SHA = "a" * 40
 
 
-def _facts(**overrides: object) -> WorktreeFacts:
+def _facts(**overrides: Any) -> WorktreeFacts:
     """A clean, contained, pushed, young lane at the base defaults; each
     test overrides the facts its row needs."""
-    defaults: dict[str, object] = {
-        "path": Path("/tmp/parent/taskboard-WT-feature"),
-        "name": "taskboard-WT-feature",
-        "registered": True,
-        "path_under_parent": True,
-        "flat_named": True,
-        "branch": "feature",
-        "head": _SHA,
-        "dir_exists": True,
-        "dirty": False,
-        "untracked_count": 0,
-        "unique_commits": 0,
-        "contained": True,
-        "at_tip": False,
-        "upstream_sha": _SHA,
-        "ahead": 0,
-        "behind": 0,
-        "pushed": True,
-        "registered_mtime": _NOW - timedelta(hours=1),
-        "pr": None,
-        "checks": None,
-        "lease_live": False,
-        "cwd_occupied": False,
-    }
-    defaults.update(overrides)
-    return WorktreeFacts(**defaults)  # type: ignore[arg-type]
+    facts = WorktreeFacts(
+        path=Path("/tmp/parent/taskboard-WT-feature"),
+        name="taskboard-WT-feature",
+        registered=True,
+        path_under_parent=True,
+        flat_named=True,
+        branch="feature",
+        head=_SHA,
+        dir_exists=True,
+        dirty=False,
+        untracked_count=0,
+        unique_commits=0,
+        contained=True,
+        at_tip=False,
+        upstream_sha=_SHA,
+        ahead=0,
+        behind=0,
+        pushed=True,
+        registered_mtime=_NOW - timedelta(hours=1),
+        pr=None,
+        checks=None,
+        lease_live=False,
+        cwd_occupied=False,
+    )
+    return replace(facts, **overrides) if overrides else facts
 
 
 def _aged(**overrides: object) -> WorktreeFacts:

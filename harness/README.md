@@ -209,6 +209,7 @@ CI's "Commit-Msg Shim Fixture Test" step): a lint finding (exit 1)
 blocks; uv absent or a lint that cannot run skips with a notice and
 never blocks. Cutover — moving it into `.githooks/commit-msg` — is
 chunk 11 (#2395).
+
 ## Worktrees & build cache (chunk 4)
 
 `harness wt` and `harness cache` wrap — never port — the repository's
