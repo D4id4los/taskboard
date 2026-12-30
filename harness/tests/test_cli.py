@@ -82,6 +82,14 @@ def test_verb_table_covers_foundation_and_chunk2_verbs() -> None:
         ("pr", "bundle"),
         ("pr", "watch-merge"),
         ("pr", "merge"),
+        ("wt", "status"),
+        ("wt", "create"),
+        ("wt", "prewarm"),
+        ("wt", "teardown"),
+        ("wt", "prune"),
+        ("cache", "status"),
+        ("cache", "prune"),
+        ("gates", "status"),
     }
     schemas = {spec.schema for spec in VERBS.values()}
     assert schemas == {
@@ -121,6 +129,14 @@ def test_verb_table_covers_foundation_and_chunk2_verbs() -> None:
         "harness/pr/bundle",
         "harness/pr/watch-merge",
         "harness/pr/merge",
+        "harness/wt/status",
+        "harness/wt/create",
+        "harness/wt/prewarm",
+        "harness/wt/teardown",
+        "harness/wt/prune",
+        "harness/cache/status",
+        "harness/cache/prune",
+        "harness/gates/status",
     }
 
 

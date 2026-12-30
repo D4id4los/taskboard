@@ -123,3 +123,36 @@ def cache_prune_apply(
     sweeps and evicts landed dirs under its own budgets; a nonzero exit
     refuses. The harness adds nothing."""
     return doctor_check(main_checkout.resolve(), runner, scratch_dir)
+
+
+#: The cache human table's columns; every cell ASCII (golden-pinned).
+#: The ``dir`` cell is the directory name — the root lives in the JSON
+#: payload, so the table carries no fixture-varying path.
+CACHE_HEADERS: tuple[str, ...] = ("dir", "branch", "size-kib", "warm", "used-by", "class")
+
+
+def cache_table_rows(rows: list[TargetDirRow]) -> tuple[tuple[str, ...], ...]:
+    """The cache table's rows."""
+    return tuple(
+        (
+            row.path.name,
+            row.branch or "-",
+            str(row.bytes_kib),
+            "yes" if row.warm else "no",
+            str(row.used_by) if row.used_by is not None else "-",
+            row.doctor_class.value,
+        )
+        for row in rows
+    )
+
+
+def cache_row_document(row: TargetDirRow) -> dict[str, object]:
+    """One JSON row of the cache table (D17)."""
+    return {
+        "path": str(row.path),
+        "branch": row.branch,
+        "bytes_kib": row.bytes_kib,
+        "warm": row.warm,
+        "used_by": str(row.used_by) if row.used_by is not None else None,
+        "class": row.doctor_class.value,
+    }

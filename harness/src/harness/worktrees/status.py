@@ -7,10 +7,15 @@ as the fallback that carries the doctor's at-tip and grace KEEP rows).
 """
 
 import enum
+from collections.abc import Callable
 from datetime import datetime, timedelta
+from typing import TypeVar
 
 from harness.cache.target_dir import TargetDirFacts
+from harness.sleep import Sleeper
 from harness.worktrees.collect import WorktreeFacts
+
+_T = TypeVar("_T")
 
 
 class WorktreeClass(enum.StrEnum):
@@ -169,21 +174,28 @@ def status_row_document(facts: WorktreeFacts, cls: WorktreeClass) -> dict[str, o
             facts.registered_mtime.isoformat() if facts.registered_mtime is not None else None
         ),
     }
-    if facts.pr is not None:
-        document["pr"] = {
+    # The PR/target columns are always present (None when absent) so
+    # consumers match on one row shape.
+    document["pr"] = (
+        {
             "number": facts.pr.number,
             "state": facts.pr.state,
             "mergeStateStatus": facts.pr.merge_state_status,
         }
-        if facts.checks is not None:
-            document["checks"] = {
-                "total": facts.checks.total,
-                "success": facts.checks.success,
-                "pending": facts.checks.pending,
-                "failed": facts.checks.failed,
-            }
-    if facts.target is not None:
-        document["target"] = _target_document(facts.target)
+        if facts.pr is not None
+        else None
+    )
+    document["checks"] = (
+        {
+            "total": facts.checks.total,
+            "success": facts.checks.success,
+            "pending": facts.checks.pending,
+            "failed": facts.checks.failed,
+        }
+        if facts.checks is not None
+        else None
+    )
+    document["target"] = _target_document(facts.target) if facts.target is not None else None
     return document
 
 
@@ -196,3 +208,25 @@ def _target_document(target: TargetDirFacts) -> dict[str, object]:
         "warm": target.warm,
         "mtime": target.mtime.isoformat() if target.mtime is not None else None,
     }
+
+
+def watch(
+    collect: Callable[[], "_T"],
+    render: Callable[["_T"], None],
+    *,
+    interval_seconds: float,
+    sleeper: Sleeper,
+    ticks: int | None,
+) -> None:
+    """The ``--watch`` loop (D18): render → sleep → re-collect, forever
+    when ``ticks`` is None. The loop terminates through the injected
+    sleeper (a recording sleeper raises to end it deterministically in
+    tests); no wall-clock read — the clock enters only through
+    ``classify``'s ``now``."""
+    remaining = ticks
+    while remaining is None or remaining > 0:
+        render(collect())
+        if remaining is not None:
+            remaining -= 1
+        if remaining is None or remaining > 0:
+            sleeper.sleep(interval_seconds)

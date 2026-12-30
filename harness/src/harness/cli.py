@@ -21,6 +21,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn
 
+from harness.cache.status import (
+    CACHE_HEADERS,
+    TargetDirRow,
+    cache_prune_apply,
+    cache_row_document,
+    cache_table_rows,
+    collect_cache_status,
+)
 from harness.clock import Clock, SystemClock
 from harness.commitlint.lint import (
     BadType,
@@ -36,13 +44,21 @@ from harness.commitlint.lint import (
 )
 from harness.commitlint.range import RangeFindings, lint_range
 from harness.config import (
+    DOCTOR_SCRATCH_DIR,
     MILESTONE_ORDER,
+    STATUS_WATCH_SECONDS,
+    TARGET_ROOT,
+    WORKTREE_GRACE_HOURS,
     harness_home,
     issues_db_path,
     script_path,
     version_info,
 )
+from harness.config import (
+    main_checkout as config_main_checkout,
+)
 from harness.errors import ExitCode, HarnessError, Tooling, Usage, exit_code_for
+from harness.gates.status import GateStatus, gates_status
 from harness.gh.client import GhClient
 from harness.gh.issues import (
     LINK_KINDS,
@@ -96,6 +112,26 @@ from harness.pr.watch import (
 )
 from harness.runner import RealRunner, RunResult, SubprocessRunner
 from harness.sleep import Sleeper, SystemSleeper
+from harness.worktrees.collect import WorktreeFacts, collect
+from harness.worktrees.doctor import check as doctor_check
+from harness.worktrees.lifecycle import (
+    AlreadyWarm,
+    GateTimeout,
+    Warmed,
+    create,
+    prewarm,
+    teardown,
+)
+from harness.worktrees.status import (
+    PRUNE_HEADERS,
+    STATUS_HEADERS,
+    WorktreeClass,
+    classify,
+    prune_table_rows,
+    status_row_document,
+    status_table_rows,
+    watch,
+)
 
 #: ``harness log tail``'s default depth, overridable with ``--count``.
 TAIL_DEFAULT_COUNT = 20
@@ -105,25 +141,32 @@ TAIL_DEFAULT_COUNT = 20
 class Seams:
     """The seams ``main`` wires: the runner, the environment, the TTY,
     the clock and the sleeper (D2.10 — defaulted so chunk-1 keyword
-    constructions keep working)."""
+    constructions keep working). ``main_checkout`` is the chunk-4
+    injection for the worktree/cache/gates verbs: production leaves it
+    unset (config.py resolves the checkout the runner sits in); the
+    fixture tests anchor every path without touching a real worktree."""
 
     runner: SubprocessRunner
     env: Mapping[str, str]
     isatty: bool
     clock: Clock = field(default_factory=SystemClock)
     sleeper: Sleeper = field(default_factory=SystemSleeper)
+    main_checkout: Path | None = None
+    doctor_scratch_dir: Path | None = None
 
 
 @dataclass(frozen=True)
 class VerbOutput:
     """What a verb renders: its JSON payload, its human table, and the
     contract exit code (check verbs carry 0/1; action verbs the
-    default 0)."""
+    default 0). ``extra_tables`` carries the prune verbs' second table
+    (D20's before/after rendering); the human emitter stacks them."""
 
     json_payload: Mapping[str, object]
     headers: tuple[str, ...]
     rows: tuple[tuple[str, ...], ...]
     exit_code: int = int(ExitCode.OK)
+    extra_tables: tuple[tuple[tuple[str, ...], tuple[tuple[str, ...], ...]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1489,6 +1532,374 @@ VERBS_PR: dict[tuple[str, str], VerbSpec] = {
     ),
 }
 
+# --- chunk-4 worktree/cache/gates verb wiring: construct the seams,
+# --- call the library verbs, map the typed results to a VerbOutput
+# --- (D17's exit codes live here; the library stays contract-free). ---
+
+
+def _main_checkout(seams: Seams) -> Path:
+    """The injected main checkout, else the config resolution (D1)."""
+    if seams.main_checkout is not None:
+        return seams.main_checkout.resolve()
+    return config_main_checkout(seams.runner)
+
+
+def _doctor_scratch(seams: Seams) -> Path:
+    """The injected scratch dir for the doctor seam, else the config
+    default (D6: production writes under /var/tmp/taskboard-harness)."""
+    return seams.doctor_scratch_dir if seams.doctor_scratch_dir is not None else DOCTOR_SCRATCH_DIR
+
+
+def _target_root(seams: Seams) -> Path:
+    """The cache table's root: the helper's own env var when the caller
+    set it, else the config default (D12)."""
+    override = seams.env.get("TASKBOARD_TARGET_ROOT")
+    return Path(override) if override else TARGET_ROOT
+
+
+def _wt_lanes(seams: Seams) -> list[tuple[WorktreeFacts, WorktreeClass]]:
+    """collect + classify over the injected seams (design §9's table)."""
+    facts = collect(
+        _main_checkout(seams),
+        parent=None,
+        git=seams.runner,
+        gh=_gh_client(seams),
+        proc_root=Path("/proc"),
+        leases_home=harness_home(seams.env),
+    )
+    now = seams.clock.now()
+    return [(fact, classify(fact, now=now, grace_hours=WORKTREE_GRACE_HOURS)) for fact in facts]
+
+
+def _wt_status_output(seams: Seams) -> VerbOutput:
+    lanes = _wt_lanes(seams)
+    return VerbOutput(
+        json_payload={
+            "count": len(lanes),
+            "worktrees": [status_row_document(fact, cls) for fact, cls in lanes],
+        },
+        headers=STATUS_HEADERS,
+        rows=status_table_rows(lanes),
+    )
+
+
+def _run_wt_status(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    if flags.get("watch") is True:
+        # D18: the loop's frames render plain (no colour/ascii switches
+        # reach a running frame); it ends only through the sleeper.
+        frames: list[VerbOutput] = []
+
+        def _collect() -> VerbOutput:
+            return _wt_status_output(seams)
+
+        def _render(output: VerbOutput) -> None:
+            frames.append(output)
+            frame = render_table(output.headers, output.rows, ascii_mode=False, colour=False)
+            sys.stdout.write(frame)
+
+        watch(
+            _collect,
+            _render,
+            interval_seconds=STATUS_WATCH_SECONDS,
+            sleeper=seams.sleeper,
+            ticks=None,
+        )
+        return frames[-1] if frames else _collect()
+    return _wt_status_output(seams)
+
+
+def _run_wt_create(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    main = _main_checkout(seams)
+    created = create(
+        main,
+        _required_str(flags, "branch"),
+        parent=main.parent,
+        runner=seams.runner,
+        leases_home=harness_home(seams.env),
+        clock=seams.clock,
+        store=EventStore(home=harness_home(seams.env)),
+        scratch_dir=_doctor_scratch(seams),
+        resume=flags.get("resume") is True,
+    )
+    return VerbOutput(
+        json_payload={
+            "path": str(created.path),
+            "branch": created.branch,
+            "head": created.head,
+            "target_dir": str(created.target_dir),
+        },
+        headers=("field", "value"),
+        rows=(
+            ("path", str(created.path)),
+            ("branch", created.branch),
+            ("head", created.head),
+            ("target-dir", str(created.target_dir)),
+        ),
+    )
+
+
+def _run_wt_prewarm(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    outcome = prewarm(
+        _main_checkout(seams),
+        _required_str(flags, "branch"),
+        runner=seams.runner,
+        clock=seams.clock,
+        store=EventStore(home=harness_home(seams.env)),
+    )
+    if isinstance(outcome, Warmed):
+        return VerbOutput(
+            json_payload={"outcome": "warmed", "seconds": outcome.seconds},
+            headers=("outcome", "seconds"),
+            rows=(("warmed", str(outcome.seconds)),),
+        )
+    if isinstance(outcome, AlreadyWarm):
+        return VerbOutput(
+            json_payload={"outcome": "already_warm"},
+            headers=("outcome", "seconds"),
+            rows=(("already-warm", "-"),),
+        )
+    if isinstance(outcome, GateTimeout):
+        # D17: the budget verdict rides the contract's pending slot.
+        return VerbOutput(
+            json_payload={"outcome": "gate_timeout", "elapsed": outcome.elapsed},
+            headers=("outcome", "seconds"),
+            rows=(("gate-timeout", str(outcome.elapsed)),),
+            exit_code=int(ExitCode.PENDING),
+        )
+    return VerbOutput(
+        json_payload={"outcome": "build_failed"},
+        headers=("outcome", "seconds"),
+        rows=(("build-failed", "-"),),
+        exit_code=int(ExitCode.RED),
+    )
+
+
+def _run_wt_teardown(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    main = _main_checkout(seams)
+    pr_value = flags.get("pr")
+    removed = teardown(
+        main,
+        Path(_required_str(flags, "path")),
+        parent=main.parent,
+        runner=seams.runner,
+        leases_home=harness_home(seams.env),
+        proc_root=Path("/proc"),
+        store=EventStore(home=harness_home(seams.env)),
+        clock=seams.clock,
+        force=flags.get("force") is True,
+        reason=_optional_str(flags, "reason"),
+        delete_branch=flags.get("delete_branch") is True,
+        pr=pr_value if isinstance(pr_value, int) else None,
+    )
+    return VerbOutput(
+        json_payload={
+            "path": str(removed.path),
+            "branch": removed.branch,
+            "deleted_branch": removed.deleted_branch,
+        },
+        headers=("path", "branch", "branch-deleted"),
+        rows=(
+            (
+                str(removed.path),
+                removed.branch or "-",
+                "yes" if removed.deleted_branch else "no",
+            ),
+        ),
+    )
+
+
+def _prune_output(
+    before: list[tuple[WorktreeFacts, WorktreeClass]],
+    after: list[tuple[WorktreeFacts, WorktreeClass]] | None,
+) -> VerbOutput:
+    lanes_document = {
+        "count": len(before),
+        "worktrees": [status_row_document(fact, cls) for fact, cls in before],
+    }
+    if after is None:
+        return VerbOutput(
+            json_payload=lanes_document,
+            headers=PRUNE_HEADERS,
+            rows=prune_table_rows(before),
+        )
+    return VerbOutput(
+        json_payload={
+            "before": lanes_document,
+            "after": {
+                "count": len(after),
+                "worktrees": [status_row_document(fact, cls) for fact, cls in after],
+            },
+        },
+        headers=PRUNE_HEADERS,
+        rows=prune_table_rows(before),
+        extra_tables=((PRUNE_HEADERS, prune_table_rows(after)),),
+    )
+
+
+def _run_wt_prune(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    before = _wt_lanes(seams)
+    if flags.get("apply") is True:
+        # The doctor is the only sanctioned bulk tool (D20): its floor
+        # refusal propagates before any rendering.
+        doctor_check(_main_checkout(seams), seams.runner, _doctor_scratch(seams))
+        return _prune_output(before, _wt_lanes(seams))
+    return _prune_output(before, None)
+
+
+def _cache_output(
+    seams: Seams,
+    before: list[TargetDirRow],
+    after: list[TargetDirRow] | None,
+) -> VerbOutput:
+    rows_document = {
+        "target_root": str(_target_root(seams)),
+        "dirs": [cache_row_document(row) for row in before],
+    }
+    if after is None:
+        return VerbOutput(
+            json_payload=rows_document,
+            headers=CACHE_HEADERS,
+            rows=cache_table_rows(before),
+        )
+    return VerbOutput(
+        json_payload={
+            "before": rows_document,
+            "after": {
+                "target_root": str(_target_root(seams)),
+                "dirs": [cache_row_document(row) for row in after],
+            },
+        },
+        headers=CACHE_HEADERS,
+        rows=cache_table_rows(before),
+        extra_tables=((CACHE_HEADERS, cache_table_rows(after)),),
+    )
+
+
+def _cache_lanes(seams: Seams) -> list[TargetDirRow]:
+    return collect_cache_status(
+        _main_checkout(seams),
+        _target_root(seams),
+        seams.runner,
+        [fact for fact, _cls in _wt_lanes(seams)],
+    )
+
+
+def _run_cache_status(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    return _cache_output(seams, _cache_lanes(seams), None)
+
+
+def _run_cache_prune(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    before = _cache_lanes(seams)
+    if flags.get("apply") is True:
+        cache_prune_apply(_main_checkout(seams), seams.runner, _doctor_scratch(seams))
+        return _cache_output(seams, before, _cache_lanes(seams))
+    return _cache_output(seams, before, None)
+
+
+def _gate_document(status: GateStatus) -> dict[str, object]:
+    return {
+        "lock": status.lock,
+        "lock_path": status.lock_path,
+        "mem_available_mib": status.mem_available_mib,
+        "floor_mib": status.floor_mib,
+        "queue": list(status.queue_lines),
+    }
+
+
+def _run_gates_status(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    composed = gates_status(_main_checkout(seams), seams.runner)
+    rows: list[tuple[str, ...]] = []
+    for name, status in composed.items():
+        rows.append(
+            (
+                name.replace("_", "-"),
+                status.lock,
+                str(status.mem_available_mib) if status.mem_available_mib is not None else "-",
+                str(status.floor_mib) if status.floor_mib is not None else "-",
+                str(len(status.queue_lines)),
+            )
+        )
+    return VerbOutput(
+        json_payload={
+            "memory_gate": _gate_document(composed["memory_gate"]),
+            "quality_gates": _gate_document(composed["quality_gates"]),
+        },
+        headers=("gate", "lock", "mem-mib", "floor-mib", "queued"),
+        rows=tuple(rows),
+    )
+
+
+#: The chunk-4 verbs (D4's wiring table; D21's schema strings).
+VERBS_WT: dict[tuple[str, str], VerbSpec] = {
+    ("wt", "status"): VerbSpec(
+        noun="wt",
+        verb="status",
+        schema="harness/wt/status",
+        flags=(FlagSpec(name="--watch", dest="watch", action="store_true", default=False),),
+        run=_run_wt_status,
+    ),
+    ("wt", "create"): VerbSpec(
+        noun="wt",
+        verb="create",
+        schema="harness/wt/create",
+        flags=(
+            FlagSpec(name="--branch", dest="branch"),
+            FlagSpec(name="--resume", dest="resume", action="store_true", default=False),
+        ),
+        run=_run_wt_create,
+    ),
+    ("wt", "prewarm"): VerbSpec(
+        noun="wt",
+        verb="prewarm",
+        schema="harness/wt/prewarm",
+        flags=(FlagSpec(name="--branch", dest="branch"),),
+        run=_run_wt_prewarm,
+    ),
+    ("wt", "teardown"): VerbSpec(
+        noun="wt",
+        verb="teardown",
+        schema="harness/wt/teardown",
+        flags=(
+            FlagSpec(name="--path", dest="path"),
+            FlagSpec(name="--force", dest="force", action="store_true", default=False),
+            FlagSpec(name="--reason", dest="reason"),
+            FlagSpec(
+                name="--delete-branch", dest="delete_branch", action="store_true", default=False
+            ),
+            FlagSpec(name="--pr", dest="pr", type=int),
+        ),
+        run=_run_wt_teardown,
+    ),
+    ("wt", "prune"): VerbSpec(
+        noun="wt",
+        verb="prune",
+        schema="harness/wt/prune",
+        flags=(FlagSpec(name="--apply", dest="apply", action="store_true", default=False),),
+        run=_run_wt_prune,
+    ),
+    ("cache", "status"): VerbSpec(
+        noun="cache",
+        verb="status",
+        schema="harness/cache/status",
+        flags=(),
+        run=_run_cache_status,
+    ),
+    ("cache", "prune"): VerbSpec(
+        noun="cache",
+        verb="prune",
+        schema="harness/cache/prune",
+        flags=(FlagSpec(name="--apply", dest="apply", action="store_true", default=False),),
+        run=_run_cache_prune,
+    ),
+    ("gates", "status"): VerbSpec(
+        noun="gates",
+        verb="status",
+        schema="harness/gates/status",
+        flags=(),
+        run=_run_gates_status,
+    ),
+}
+
 #: The declarative verb table (D4) — chunk 1's three foundation verbs.
 _VERBS_FOUNDATION: dict[tuple[str, str], VerbSpec] = {
     ("version", ""): VerbSpec(
@@ -1539,13 +1950,15 @@ VERBS_COMMIT: dict[tuple[str, str], VerbSpec] = {
     ),
 }
 
-#: The whole surface: foundation plus the chunk-2 gh verbs plus the
-#: chunk-6 commit verbs and the chunk-5 pr verbs.
+#: The whole surface: foundation plus the chunk-2 gh verbs, chunk 3's
+#: store verbs, chunk 4's worktree/cache/gates verbs, the chunk-6
+#: commit verbs, and the chunk-5 pr verbs.
 VERBS: dict[tuple[str, str], VerbSpec] = {
     **_VERBS_FOUNDATION,
     **VERBS_GH,
     **VERBS_COMMIT,
     **VERBS_PR,
+    **VERBS_WT,
 }
 
 
@@ -1635,6 +2048,9 @@ def _emit(output: VerbOutput, schema: str, options: Options) -> int:
                 colour=options.colour,
             )
         )
+        for headers, rows in output.extra_tables:
+            extra = render_table(headers, rows, ascii_mode=options.ascii, colour=options.colour)
+            sys.stdout.write(extra)
     return output.exit_code
 
 
