@@ -42,7 +42,12 @@ class RunnerFailure(Transport):
 
 @dataclass(frozen=True)
 class RunnerSpec:
-    """One supported tool's documented invocation contract (D4)."""
+    """One supported tool's documented invocation contract (D4).
+
+    ``model_flag`` is the recorded stage-2 extension: a tool that
+    serves several models takes the selection on its command line
+    (opencode's ``--model <provider/model>`` — design fact 5); an
+    empty tuple leaves the selection to the tool's own default."""
 
     command: str
     argv_prefix: tuple[str, ...]
@@ -50,6 +55,7 @@ class RunnerSpec:
     text_key: str
     usage_key: str  # "" = the tool's output carries no usage object
     models: tuple[str, ...]
+    model_flag: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -62,11 +68,14 @@ class RunnerOutput:
     usage: TokenUsage | None
 
 
-def build_argv(spec: RunnerSpec, prompt: str) -> list[str]:
-    """The argv list: command, prefix, the prompt (opencode takes it as
-    the trailing positional — design fact 5; zcode-cli after ``--prompt``
-    — fact 6), suffix. One element per token, never a shell string."""
-    return [spec.command, *spec.argv_prefix, prompt, *spec.argv_suffix]
+def build_argv(spec: RunnerSpec, prompt: str, *, model: str | None = None) -> list[str]:
+    """The argv list: command, prefix, the model selection (when the
+    spec carries a model flag and a model was named), the prompt
+    (opencode takes it as the trailing positional — design fact 5;
+    zcode-cli after ``--prompt`` — fact 6), suffix. One element per
+    token, never a shell string."""
+    selection = (*spec.model_flag, model) if spec.model_flag and model else ()
+    return [spec.command, *spec.argv_prefix, *selection, prompt, *spec.argv_suffix]
 
 
 def compose_prompt(messages: Sequence[Message]) -> str:
@@ -158,7 +167,7 @@ class RunnerBackend:
         # json_mode/response_schema are accepted for protocol parity but
         # not sent: the tool decides how it runs its model call (D4).
         prompt = compose_prompt(messages)
-        argv = build_argv(self._spec, prompt)
+        argv = build_argv(self._spec, prompt, model=model)
         payload = _payload_of(prompt, response_text="")
         for attempt in range(1, self._policy.max_attempts + 1):
             try:

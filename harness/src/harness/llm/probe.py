@@ -320,7 +320,7 @@ def _probe_runner(
     store: EventStore,
     run_id: str | None,
 ) -> ProbeRow:
-    argv = build_argv(spec, RUNNER_PROMPT)
+    argv = build_argv(spec, RUNNER_PROMPT, model=model)
     started = clock.now()
     try:
         result = runner.run(argv)

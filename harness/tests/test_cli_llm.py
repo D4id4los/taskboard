@@ -213,7 +213,10 @@ def test_cli_plan_propose_happy_path(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert len(runner.calls) == 1
     argv = runner.calls[0]
     assert argv[:4] == ["opencode", "run", "--format", "json"]
-    assert "dossier" in argv[4]
+    # The opencode default spec carries --model: the selection precedes
+    # the trailing positional prompt.
+    assert argv[4:6] == ["--model", "lmstudio/qwen3"]
+    assert "dossier" in argv[6]
 
 
 def test_cli_plan_propose_no_provider_exit_3(
