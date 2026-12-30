@@ -823,7 +823,7 @@ def apply_transition(
     target = next_state_of(run.state, event)
     if target is None:
         raise TransitionDenied(run.state, event)
-    error_reason = event.reason if event.kind is DispatchEventKind.FAIL else run.error_reason
+    error_reason = event.reason if event.reason is not None else run.error_reason
     stamp = clock.now().isoformat()
     conn.execute(
         "UPDATE run SET state = ?, updated_at = ?, error_reason = ? WHERE run_id = ?",
@@ -840,3 +840,36 @@ def apply_transition(
     )
     updated = _require_run(conn, run_id)
     return updated
+
+
+def force_state(
+    conn: sqlite3.Connection,
+    *,
+    store: EventStore,
+    clock: Clock,
+    run_id: str,
+    target: RunState,
+    event_note: str,
+) -> Run:
+    """The resume/reconciliation writer (docs/agent_dispatch.org §4):
+    put the ledger where the worktree and PR facts say the run is, and
+    log the recovery as a ``state.transition`` event. Never used on the
+    forward path — :func:`apply_transition` and :data:`TRANSITIONS` own
+    that; the reconciliation entries are the plan §5 table's own
+    citations (``watch_timeout``'s "resume re-enters at watching",
+    design §13's ``merging`` re-entry)."""
+    run = _require_run(conn, run_id)
+    stamp = clock.now().isoformat()
+    conn.execute(
+        "UPDATE run SET state = ?, updated_at = ? WHERE run_id = ?",
+        (target.value, stamp, run_id),
+    )
+    log_run_event(
+        conn,
+        store,
+        clock,
+        kind=EventKind.STATE_TRANSITION,
+        data={"from": run.state.value, "to": target.value, "event": event_note},
+        run_id=run_id,
+    )
+    return _require_run(conn, run_id)

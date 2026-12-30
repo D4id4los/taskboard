@@ -99,6 +99,49 @@ PROMPT_MAX_BYTES = 122880
 ABORT_GRACE_SECONDS = 10
 
 
+# --- the dispatch roster (stage-1 plan §10, decisions D16; ruling Q4) ---
+
+
+@dataclass(frozen=True)
+class RosterEntry:
+    """One stage kind's agent identity: the committed
+    ``.opencode/agents/<agent_id>.md`` file, the model, and the
+    reasoning variant (``--variant`` rides configuration, not the
+    agent file's frontmatter)."""
+
+    agent_id: str
+    model: str
+    variant: str
+
+
+#: The stage kinds' roster (Q4's models: planner and reviewer on
+#: GLM-5.4, implementer and fixer on GLM-5.3-Flash; D16 — the fixer is
+#: implementation-class work). The kind selects the entry; the runner
+#: consumes it.
+ROSTER: dict[str, RosterEntry] = {
+    "planner": RosterEntry(
+        agent_id="harness-planner",
+        model="zai-coding-plan/glm-5.4",
+        variant="high",
+    ),
+    "implementer": RosterEntry(
+        agent_id="harness-implementer",
+        model="zai-coding-plan/glm-5.3-flash",
+        variant="high",
+    ),
+    "reviewer": RosterEntry(
+        agent_id="harness-reviewer",
+        model="zai-coding-plan/glm-5.4",
+        variant="high",
+    ),
+    "fixer": RosterEntry(
+        agent_id="harness-fixer",
+        model="zai-coding-plan/glm-5.3-flash",
+        variant="high",
+    ),
+}
+
+
 @dataclass(frozen=True)
 class VersionInfo:
     """The ``harness version`` payload: the smoke verb's facts."""
