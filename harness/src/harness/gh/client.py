@@ -115,9 +115,13 @@ def _headers_from(head: str) -> dict[str, str]:
 def _split_wire(stdout: bytes) -> tuple[int, dict[str, str], str]:
     """Split ``--include`` stdout into status, headers, body text.
 
-    The body is everything after the first empty line (F5).
+    The body is everything after the first empty line (F5). gh
+    terminates every header line with CRLF and separates the body with
+    ``\\r\\n\\r\\n`` (the measured wire, ``tests/fixtures/wire/``;
+    #2434); line endings are normalised first so an LF-terminated
+    block reads the same way.
     """
-    text = stdout.decode(errors="replace")
+    text = stdout.decode(errors="replace").replace("\r\n", "\n")
     head, _, body = text.partition("\n\n")
     status_match = _STATUS_LINE.match(head.split("\n", 1)[0])
     if status_match is None:
