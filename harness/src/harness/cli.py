@@ -67,8 +67,11 @@ from harness.gates.status import GateStatus, gates_status
 from harness.gh.client import GhClient
 from harness.gh.issues import (
     LINK_KINDS,
+    Appended,
     Issue,
+    Recorded,
     issue_create,
+    issue_flaky_record,
     issue_get,
     issues_labels_scan,
 )
@@ -81,6 +84,7 @@ from harness.gh.milestones import (
     milestone_edit,
     milestone_list,
 )
+from harness.git.stack import RebaseOutcome, rebase_stack
 from harness.issues import due as issues_due
 from harness.issues import outbox as issues_outbox
 from harness.issues import rank as issues_rank
@@ -986,6 +990,51 @@ def _run_issue_link(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
     )
 
 
+def _flaky_outcome_document(outcome: Appended | Recorded) -> dict[str, object]:
+    """D18's payload: the union's receipt fields under one shape (the
+    create path's comment id is None)."""
+    if isinstance(outcome, Appended):
+        return {
+            "outcome": type(outcome).__name__,
+            "issue": outcome.issue,
+            "comment_id": outcome.comment.id,
+            "url": outcome.comment.url,
+            "title": outcome.title,
+        }
+    return {
+        "outcome": type(outcome).__name__,
+        "issue": outcome.issue.number,
+        "comment_id": None,
+        "url": outcome.issue.url,
+        "title": outcome.title,
+    }
+
+
+def _run_issue_flaky_record(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    """Search first, then append or record (D18). ``--test`` and the
+    observation file are CLI-required (zero gh calls on a miss);
+    ``--binary``/``--context`` are create-path requirements the library
+    checks after the search."""
+    outcome = issue_flaky_record(
+        _gh_client(seams),
+        test=_required_str(flags, "test"),
+        observation=_required_file_text(flags, "observation_file"),
+        binary=_optional_str(flags, "binary"),
+        context=_optional_str(flags, "context"),
+    )
+    if isinstance(outcome, Appended):
+        rows: tuple[tuple[str, ...], ...] = (
+            (type(outcome).__name__, str(outcome.issue), str(outcome.comment.id)),
+        )
+    else:
+        rows = ((type(outcome).__name__, str(outcome.issue.number), "-"),)
+    return VerbOutput(
+        json_payload=_flaky_outcome_document(outcome),
+        headers=("outcome", "issue", "comment-id"),
+        rows=rows,
+    )
+
+
 def _run_issue_milestone_set(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
     milestone_name = _required_str(flags, "milestone")
     number = _required_int(flags, "number")
@@ -1467,6 +1516,18 @@ VERBS_GH: dict[tuple[str, str], VerbSpec] = {
         run=_run_issue_link,
         positionals=(PositionalSpec(name="a", type=int), PositionalSpec(name="b", type=int)),
     ),
+    ("issue", "flaky-record"): VerbSpec(
+        noun="issue",
+        verb="flaky-record",
+        schema="harness/issue/flaky-record",
+        flags=(
+            FlagSpec(name="--test", dest="test"),
+            FlagSpec(name="--binary", dest="binary"),
+            FlagSpec(name="--context", dest="context"),
+            FlagSpec(name="--observation-file", dest="observation_file"),
+        ),
+        run=_run_issue_flaky_record,
+    ),
     ("issue", "milestone-set"): VerbSpec(
         noun="issue",
         verb="milestone-set",
@@ -1798,6 +1859,79 @@ VERBS_PR: dict[tuple[str, str], VerbSpec] = {
         flags=(FlagSpec(name="--verified-sha", dest="verified_sha"),),
         run=_run_pr_merge,
         positionals=(PositionalSpec(name="pr", type=int),),
+    ),
+}
+
+# --- chunk-10 git verb wiring: parse and render only — the dance's
+# --- command sequence lives in git/stack.py (the module law); the
+# --- payload carries the outcome's typed fields, the human table the
+# --- fields a human acts on (D12).
+
+
+def _rebase_stack_document(outcome: RebaseOutcome) -> dict[str, object]:
+    return {
+        "outcome": type(outcome).__name__,
+        "branch": outcome.branch,
+        "worktree": str(outcome.worktree),
+        "landed_tip": outcome.landed_tip,
+        "pre_head": outcome.pre_head,
+        "head": outcome.head,
+        "rewritten": outcome.rewritten,
+        "dropped": outcome.dropped,
+        "verified": outcome.verified,
+        "pushed": outcome.pushed,
+        "failed_stage": outcome.failed_stage,
+    }
+
+
+def _rebase_stack_rows(outcome: RebaseOutcome) -> tuple[tuple[str, ...], ...]:
+    def _flag(value: bool) -> str:
+        return "yes" if value else "no"
+
+    return (
+        ("branch", outcome.branch),
+        ("dropped", str(outcome.dropped)),
+        ("rewritten", _flag(outcome.rewritten)),
+        ("verified", _flag(outcome.verified)),
+        ("pushed", _flag(outcome.pushed)),
+        ("failed-stage", outcome.failed_stage if outcome.failed_stage is not None else "-"),
+        ("head", outcome.head),
+    )
+
+
+def _run_git_rebase_stack(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    worktree_raw = _optional_str(flags, "worktree")
+    outcome = rebase_stack(
+        seams.runner,
+        _pr_store(seams),
+        seams.clock,
+        landed=_required_str(flags, "landed"),
+        branch=_required_str(flags, "branch"),
+        worktree=Path(worktree_raw) if worktree_raw is not None else None,
+    )
+    return VerbOutput(
+        json_payload=_rebase_stack_document(outcome),
+        headers=("field", "value"),
+        rows=_rebase_stack_rows(outcome),
+        # A failed verification pair is the contract's red slot (D9):
+        # the checked condition "the rewritten chain passes the pair"
+        # is unmet — never conflated with refused.
+        exit_code=int(ExitCode.RED) if outcome.failed_stage is not None else int(ExitCode.OK),
+    )
+
+
+#: The chunk-10 verbs (D1's surface rows).
+VERBS_GIT: dict[tuple[str, str], VerbSpec] = {
+    ("git", "rebase-stack"): VerbSpec(
+        noun="git",
+        verb="rebase-stack",
+        schema="harness/git/rebase-stack",
+        flags=(
+            FlagSpec(name="--landed", dest="landed"),
+            FlagSpec(name="--branch", dest="branch"),
+            FlagSpec(name="--worktree", dest="worktree"),
+        ),
+        run=_run_git_rebase_stack,
     ),
 }
 
@@ -2268,8 +2402,8 @@ VERBS_LLM: dict[tuple[str, str], VerbSpec] = {
 
 #: The whole surface: foundation plus the chunk-2 gh verbs, chunk 3's
 #: store verbs, chunk 4's worktree/cache/gates verbs, the chunk-6
-#: commit verbs, the chunk-5 pr verbs, and the chunk-7 llm/plan/prompt
-#: verbs.
+#: commit verbs, the chunk-5 pr verbs, the chunk-7 llm/plan/prompt
+#: verbs, and chunk 10's git verbs.
 VERBS: dict[tuple[str, str], VerbSpec] = {
     **_VERBS_FOUNDATION,
     **VERBS_GH,
@@ -2277,6 +2411,7 @@ VERBS: dict[tuple[str, str], VerbSpec] = {
     **VERBS_PR,
     **VERBS_WT,
     **VERBS_LLM,
+    **VERBS_GIT,
 }
 
 
