@@ -22,6 +22,7 @@ real.
 
 import json
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -111,6 +112,23 @@ class _Hooks:
         self.world: World | None = None
 
 
+class RecordingKiller:
+    """The abort seam's test double: records every (pid, signal)
+    instead of touching the real process table — the fixture pids are
+    never sent to the box (a live pid collision would signal an
+    innocent process). ``on_signal`` is the hook a test arms to model
+    the child's death at signal time."""
+
+    def __init__(self) -> None:
+        self.signals: list[tuple[int, int]] = []
+        self.on_signal: Callable[[int, int], None] | None = None
+
+    def __call__(self, pid: int, sig: int) -> None:
+        self.signals.append((pid, sig))
+        if self.on_signal is not None:
+            self.on_signal(pid, sig)
+
+
 def default_playbooks(hooks: _Hooks) -> dict[tuple[str, int], AgentPlaybook]:
     """The three stage agents' green playbooks whose on_exit hooks land
     the facts the hand-off blocks promise (the plan commit, the harness
@@ -162,6 +180,7 @@ class World:
     client: GhClient
     seams: Seams
     proc: Path
+    killer: RecordingKiller
 
     @property
     def issues_conn(self) -> sqlite3.Connection | None:
@@ -242,8 +261,9 @@ class World:
         except AssertionError:
             return "0" * 40
 
-    def script_status(self, *, check: str = "PASS") -> None:
-        """One green/failed status read, resolved lazily."""
+    def script_status(self, *, check: str = "PASS", merge_state: str = "CLEAN") -> None:
+        """One green/failed status read, resolved lazily (optionally
+        with a non-CLEAN merge state — the merge guard's BEHIND path)."""
         self.runner.append_lazy(
             "bash",
             lambda: FakeResult(
@@ -251,6 +271,7 @@ class World:
                 stdout=self.status_document(
                     f'{{"class": "{check}", "name": "CI", "durationSeconds": 10, "url": null}}',
                     self._current_head(),
+                    merge_state=merge_state,
                 ),
             ),
         )
@@ -282,7 +303,9 @@ class World:
             lambda: FakeResult(returncode=0, stdout=self.pull_row(ISSUE, self._current_head())),
         )
 
-    def status_document(self, checks: str, head_oid: str, failed_excerpts: str = "") -> bytes:
+    def status_document(
+        self, checks: str, head_oid: str, failed_excerpts: str = "", merge_state: str = "CLEAN"
+    ) -> bytes:
         """The pr-watch.sh wire shape (fixtures.pr_watch_json's layout),
         with the counts derived from the check rows exactly as the
         script's tally loop derives them."""
@@ -291,7 +314,7 @@ class World:
         failed = sum('"class": "FAIL"' in row for row in rows)
         pending = sum('"class": "PENDING"' in row for row in rows)
         doc = (
-            '{"pr": "2399", "state": "OPEN", "mergeStateStatus": "CLEAN",'
+            '{"pr": "2399", "state": "OPEN", "mergeStateStatus": "' + merge_state + '",'
             ' "behind": false, "headRefName": "dx/fixture-chunk",'
             ' "baseRefName": "main", "headRefOid": "' + head_oid + '",'
             f' "counts": {{"pass": {passed}, "fail": {failed}, "pending": {pending}, "skip": 0}},'
@@ -384,6 +407,7 @@ def make_world(
     agent = ScriptedAgentRunner(playbooks=resolved_playbooks)
     client = GhClient(runner=runner, clock=clock, sleeper=sleeper, store=store)
     script = main / "scripts" / "pr-watch.sh"
+    killer = RecordingKiller()
     world = World(
         tmp=tmp_path,
         upstream=upstream,
@@ -415,8 +439,10 @@ def make_world(
             script=script,
             target_env=target_env,
             issues_conn=issues_conn,
+            signal_pid=killer,
         ),
         proc=proc,
+        killer=killer,
     )
     world.seams.meminfo_path.write_text("MemAvailable:       16777216 kB\n", encoding="utf-8")
     hooks.world = world

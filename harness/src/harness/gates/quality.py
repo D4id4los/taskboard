@@ -20,10 +20,10 @@ from harness.logstore import EventKind, EventStore, append, make_event
 from harness.runner import SubprocessRunner
 
 
-def package_gate_argv(harness_dir: Path) -> tuple[tuple[str, ...], ...]:
+def package_gate_argv() -> tuple[tuple[str, ...], ...]:
     """Exactly the four commands of the shared execution model
-    (dispatch §1 item 7), each run with ``cwd = harness_dir`` — the
-    worktree's ``harness/``."""
+    (dispatch §1 item 7); each runs with ``cwd = harness_dir`` — the
+    worktree's ``harness/`` — which the runner carries, not the argv."""
     return (
         ("uv", "run", "ruff", "check", "."),
         ("uv", "run", "ruff", "format", "--check", "."),
@@ -116,7 +116,7 @@ def run_package_gates(
     """The four package gates in order, each logged (D11)."""
     return tuple(
         _run_gate(runner, argv=argv, cwd=harness_dir, store=store, clock=clock)
-        for argv in package_gate_argv(harness_dir)
+        for argv in package_gate_argv()
     )
 
 

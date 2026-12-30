@@ -12,6 +12,7 @@ import sqlite3
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
 from fixtures.capturing import MutableClock
@@ -114,12 +115,24 @@ def _spawn_live(conn: sqlite3.Connection, *, pid: int, startticks: int, started:
     )
 
 
+class _AdmitKwargs(TypedDict):
+    """The keyword bundle ``_admit_kwargs`` assembles — typed so the
+    ``**`` unpack is checked against ``check_admission``'s signature,
+    never silenced (no unjustified ``type: ignore``)."""
+
+    main_checkout: Path
+    runner: RealRunner
+    scratch_dir: Path
+    meminfo_path: Path
+    proc_root: Path
+
+
 def _admit_kwargs(
     tmp_path: Path,
     repo_pair: tuple[Path, Path],
     meminfo: Path,
     proc_root: Path,
-) -> dict[str, object]:
+) -> _AdmitKwargs:
     return {
         "main_checkout": repo_pair[1],
         "runner": RealRunner(),
@@ -142,7 +155,7 @@ def test_doctor_refusal_fails_before_any_wait(tmp_path: Path, ledger: sqlite3.Co
             ledger,
             clock=clock,
             sleeper=sleeper,
-            **_admit_kwargs(  # type: ignore[arg-type]
+            **_admit_kwargs(
                 tmp_path,
                 (_upstream, main),
                 meminfo,
@@ -168,7 +181,7 @@ def test_memory_floor_waits_then_admits(
     report = check_admission(
         ledger,
         clock=clock,
-        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc_root),  # type: ignore[arg-type]
+        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc_root),
     )
     assert report.refusals == (
         MemoryFloor(available_mib=2048000 // 1024, floor_mib=MEMORY_FLOOR_MIB),
@@ -181,7 +194,7 @@ def test_memory_floor_waits_then_admits(
         ledger,
         clock=clock,
         sleeper=sleeper,
-        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc_root),  # type: ignore[arg-type]
+        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc_root),
     )
     assert sleeper.requested == [30.0]
 
@@ -202,7 +215,7 @@ def test_stagger_waits_exactly_the_180s_mark(
     report = check_admission(
         ledger,
         clock=clock,
-        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc.root),  # type: ignore[arg-type]
+        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc.root),
     )
     assert len(report.refusals) == 1
     refusal = report.refusals[0]
@@ -216,7 +229,7 @@ def test_stagger_waits_exactly_the_180s_mark(
         ledger,
         clock=clock,
         sleeper=sleeper,
-        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc.root),  # type: ignore[arg-type]
+        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc.root),
     )
     assert sleeper.requested == [80.0]
 
@@ -238,7 +251,7 @@ def test_cap_exceeded_waits_then_admits(
     report = check_admission(
         ledger,
         clock=clock,
-        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc.root),  # type: ignore[arg-type]
+        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc.root),
     )
     assert report.refusals == (CapExceeded(live=MAX_LIVE_SESSIONS, cap=MAX_LIVE_SESSIONS),)
     # One identity dies between polls: the loop admits.
@@ -248,7 +261,7 @@ def test_cap_exceeded_waits_then_admits(
         ledger,
         clock=clock,
         sleeper=sleeper,
-        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc.root),  # type: ignore[arg-type]
+        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc.root),
     )
     assert sleeper.requested == [30.0]
 
@@ -275,7 +288,7 @@ def test_suite_lock_held_counts_as_slot(
     report = check_admission(
         ledger,
         clock=clock,
-        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc.root),  # type: ignore[arg-type]
+        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc.root),
     )
     cap_refusal = report.refusals[0]
     assert isinstance(cap_refusal, CapExceeded)
@@ -286,7 +299,7 @@ def test_suite_lock_held_counts_as_slot(
     clean = check_admission(
         ledger,
         clock=clock,
-        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc.root),  # type: ignore[arg-type]
+        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc.root),
     )
     assert clean.refusals == ()
 
@@ -308,7 +321,7 @@ def test_meminfo_unreadable_fails(
                 repo_pair,
                 tmp_path / "meminfo-missing",
                 proc_root,
-            ),  # type: ignore[arg-type]
+            ),
         )
 
 
@@ -328,7 +341,7 @@ def test_admission_timeout_fails_resumably(
             ledger,
             clock=clock,
             sleeper=sleeper,
-            **_admit_kwargs(tmp_path, repo_pair, meminfo, proc_root),  # type: ignore[arg-type]
+            **_admit_kwargs(tmp_path, repo_pair, meminfo, proc_root),
             wait_seconds=90,
             poll_seconds=30,
         )
@@ -340,6 +353,6 @@ def test_admission_timeout_fails_resumably(
     clean = check_admission(
         ledger,
         clock=clock,
-        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc_root),  # type: ignore[arg-type]
+        **_admit_kwargs(tmp_path, repo_pair, meminfo, proc_root),
     )
     assert clean.refusals == ()

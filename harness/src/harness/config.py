@@ -84,10 +84,6 @@ ADMISSION_WAIT_SECONDS = 3600
 #: The admission loop's poll interval when a non-stagger wait applies.
 ADMISSION_POLL_SECONDS = 30
 
-#: The harness's dead-child backstop for one agent stage (agent_dispatch
-#: §7: L-sized chunks run 90-210 minutes — the bound is wide margin).
-AGENT_TIMEOUT_SECONDS = 14400
-
 #: The fixup loop's attempt bound (design §13: at most three attempts).
 FIXUP_MAX_ATTEMPTS = 3
 

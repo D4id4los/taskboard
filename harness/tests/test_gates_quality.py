@@ -27,8 +27,7 @@ _WORKTREE = Path("/wt/taskboard-WT-dx-harness-dispatch")
 
 
 def test_package_gate_argv_is_the_four_commands() -> None:
-    harness_dir = _WORKTREE / "harness"
-    argvs = package_gate_argv(harness_dir)
+    argvs = package_gate_argv()
     assert argvs == (
         ("uv", "run", "ruff", "check", "."),
         ("uv", "run", "ruff", "format", "--check", "."),
@@ -76,7 +75,7 @@ def test_run_package_gates_records_children_and_events(tmp_path: Path) -> None:
         clock=_NOW,
     )
     # The four children in order, each with cwd = the worktree's harness/.
-    assert runner.calls == [list(argv) for argv in package_gate_argv(harness_dir)]
+    assert runner.calls == [list(argv) for argv in package_gate_argv()]
     assert runner.cwds == [harness_dir] * 4
     assert all(isinstance(outcome, GateOutcome) for outcome in outcomes)
     assert all(outcome.exit_code == 0 for outcome in outcomes)

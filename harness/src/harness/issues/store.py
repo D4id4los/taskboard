@@ -506,6 +506,16 @@ def link_cached(
     )
 
 
+def record_chunk_link(conn: sqlite3.Connection, *, run_id: str, chunk_id: str, number: int) -> None:
+    """The run ↔ chunk ↔ issue association (design §8's table note: the
+    dispatch orchestrator writes it; idempotent by the primary key)."""
+    with transaction(conn):
+        conn.execute(
+            "INSERT OR IGNORE INTO chunk_link (run_id, chunk_id, number) VALUES (?, ?, ?)",
+            (run_id, chunk_id, number),
+        )
+
+
 def label_add_cached(
     client: GhClient, conn: Connection, number: int, labels: Iterable[str], *, clock: Clock
 ) -> tuple[Label, ...]:
