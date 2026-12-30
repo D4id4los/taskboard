@@ -18,3 +18,7 @@
 *.png binary
 *.ico binary
 *.icns binary
+
+# Byte-exact wire captures for the pipeline harness: the parser under
+# test reads the line endings themselves (gh's CRLF header block, #2434)
+harness/tests/fixtures/wire/** -text

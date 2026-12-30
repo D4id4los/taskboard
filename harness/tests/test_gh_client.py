@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 from conftest import RecordingSleeper
-from fixtures.gh_json import api_error, api_ok, failures, transport_failure
+from fixtures.gh_json import api_error, api_ok, failures, live_rulesets_include, transport_failure
 from hypothesis import example, given
 from hypothesis import strategies as st
 from hypothesis.strategies import DrawFn, SearchStrategy
@@ -43,10 +43,11 @@ from harness.gh.milestones import (
     milestone_edit,
 )
 from harness.logstore import EventKind, EventStore, show_events
-from harness.runner import FakeRunner
+from harness.runner import FakeResult, FakeRunner
 from harness.sleep import Sleeper
 
 _ISSUE_PATH_ARGV = ["gh", "api", "--include", "repos/D4id4los/taskboard/issues/1"]
+_RULESET_LIST_ARGV = ["gh", "api", "--include", "repos/D4id4los/taskboard/rulesets"]
 
 
 def _client(
@@ -75,6 +76,44 @@ def test_api_success_splits_headers_and_body(
     assert response.headers.get("x-ratelimit-remaining") is None
     events = show_events(tmp_path)
     assert [event.kind for event in events] == [EventKind.GH_READ]
+
+
+def test_include_wire_with_crlf_headers_splits_body(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock, sleeper_recorder: RecordingSleeper
+) -> None:
+    """#2434: the real gh terminates the ``--include`` header block with
+    CRLF and separates the body with ``\\r\\n\\r\\n``. The bytes are the
+    measured wire's (``fixtures/wire/``), not a re-typed shape."""
+    fake_runner._scripted = [live_rulesets_include()]
+    client = _client(fake_runner, tmp_path, fake_clock, sleeper_recorder)
+    response = client.call(_RULESET_LIST_ARGV, write=False)
+    assert response.status == 200
+    assert response.headers["x-ratelimit-remaining"] == "4998"
+    rows = response.json_body
+    assert isinstance(rows, list)
+    assert len(rows) == 1
+    assert isinstance(rows[0], dict)
+    assert rows[0]["enforcement"] == "active"
+    assert rows[0]["target"] == "branch"
+
+
+def test_include_wire_with_lf_headers_still_splits_body(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock, sleeper_recorder: RecordingSleeper
+) -> None:
+    """The reader is tolerant on purpose: a header block a proxy or a
+    future gh might terminate with bare LF still parses (#2434)."""
+    fake_runner._scripted = [
+        FakeResult(
+            returncode=0,
+            stdout=b"HTTP/2.0 200 OK\nX-Ratelimit-Remaining: 60\n\n" + b'{"n": 2}',
+            stderr=b"",
+        )
+    ]
+    client = _client(fake_runner, tmp_path, fake_clock, sleeper_recorder)
+    response = client.call(_ISSUE_PATH_ARGV, write=False)
+    assert response.status == 200
+    assert response.headers == {"x-ratelimit-remaining": "60"}
+    assert response.json_body == {"n": 2}
 
 
 def test_http_error_is_typed_with_status_and_not_retried(

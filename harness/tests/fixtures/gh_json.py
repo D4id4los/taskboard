@@ -6,32 +6,56 @@ ever changed and the client's parser with it:
 
 - F3 transport failure: exit 1, stdout empty, stderr human text.
 - F4 HTTP error via ``--include``: exit 1, stdout = status line +
-  header block + blank line + JSON error body.
-- F5 success via ``--include``: exit 0, stdout = status line + header
-  block + blank line + JSON body.
+  CRLF header block + blank line + JSON error body.
+- F5 success via ``--include``: exit 0, stdout = status line + CRLF
+  header block + blank line + JSON body. gh terminates every header
+  line with ``\\r\\n`` and separates the body with ``\\r\\n\\r\\n``
+  (measured 2026-12-30, ``wire/``; #2434) — the first cut of these
+  builders carried bare ``\\n`` and hid that from the suite.
 - F1/F6 JSON field sets per carrier.
 """
 
 import json
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from harness.runner import FakeResult
 
+_WIRE_DIR = Path(__file__).parent / "wire"
+
+#: The measured ``gh api --include repos/<slug>/rulesets`` stdout of
+#: 2026-12-30 — response headers and a public JSON body only. Kept as a
+#: file so the bytes are the wire's, not a re-typed shape (#2434).
+LIVE_RULESETS_INCLUDE = (_WIRE_DIR / "gh-include-rulesets-2026-12-30.txt").read_bytes()
+
+
+def live_rulesets_include() -> FakeResult:
+    """F5 exactly as the wire carried it: the measured CRLF header
+    block and the one-row ruleset list."""
+    return FakeResult(returncode=0, stdout=LIVE_RULESETS_INCLUDE, stderr=b"")
+
+
+def _include_stdout(status_line: str, headers: Mapping[str, str]) -> bytes:
+    header_block = "".join(f"{name}: {value}\r\n" for name, value in headers.items())
+    return f"{status_line}\r\n{header_block}\r\n".encode()
+
 
 def api_ok(body: bytes, headers: Mapping[str, str] | None = None) -> FakeResult:
     """F5: a successful ``gh api --include`` response."""
-    header_block = "".join(f"{name}: {value}\n" for name, value in (headers or {}).items())
-    stdout = f"HTTP/2.0 200 OK\n{header_block}\n".encode() + body
-    return FakeResult(returncode=0, stdout=stdout, stderr=b"")
+    return FakeResult(
+        returncode=0, stdout=_include_stdout("HTTP/2.0 200 OK", headers or {}) + body, stderr=b""
+    )
 
 
 def api_error(status: int, headers: Mapping[str, str] | None = None) -> FakeResult:
     """F4: a failed ``gh api --include`` response (exit 1)."""
-    header_block = "".join(f"{name}: {value}\n" for name, value in (headers or {}).items())
     body = json.dumps({"message": f"HTTP {status}"}).encode()
-    stdout = f"HTTP/2.0 {status} Error\n{header_block}\n".encode() + body
-    return FakeResult(returncode=1, stdout=stdout, stderr=b"gh: HTTP error")
+    return FakeResult(
+        returncode=1,
+        stdout=_include_stdout(f"HTTP/2.0 {status} Error", headers or {}) + body,
+        stderr=b"gh: HTTP error",
+    )
 
 
 def transport_failure() -> FakeResult:
