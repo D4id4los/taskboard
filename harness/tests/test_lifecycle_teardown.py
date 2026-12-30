@@ -6,8 +6,10 @@ the unit-level verdict variant via ``evaluate_guards`` and the scripted
 double-evaluation proof (test 51).
 """
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fixtures.capturing import RecordingRealRunner
@@ -280,21 +282,20 @@ def test_removal_failure_is_tooling(tmp_path: Path) -> None:
 # --- the unit-level guard verdicts (each guard a named function, D7) ---
 
 
-def _unit_facts(**overrides: object) -> TeardownFacts:
-    defaults: dict[str, object] = {
-        "path": Path("/tmp/parent/taskboard-WT-feature"),
-        "parent": Path("/tmp/parent"),
-        "branch": "feature",
-        "lease_live": False,
-        "clean": True,
-        "contained": True,
-        "upstream_sha": "a" * 40,
-        "head": "a" * 40,
-        "force": False,
-        "reason": None,
-    }
-    defaults.update(overrides)
-    return TeardownFacts(**defaults)  # type: ignore[arg-type]
+def _unit_facts(**overrides: Any) -> TeardownFacts:
+    facts = TeardownFacts(
+        path=Path("/tmp/parent/taskboard-WT-feature"),
+        parent=Path("/tmp/parent"),
+        branch="feature",
+        lease_live=False,
+        clean=True,
+        contained=True,
+        upstream_sha="a" * 40,
+        head="a" * 40,
+        force=False,
+        reason=None,
+    )
+    return replace(facts, **overrides) if overrides else facts
 
 
 def test_unit_guard_verdicts() -> None:

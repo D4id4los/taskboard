@@ -67,7 +67,6 @@ def classify(facts: WorktreeFacts, *, now: datetime, grace_hours: int) -> Worktr
         and (facts.contained or facts.unique_commits == 0)
         and _clean(facts)
         and facts.registered_mtime is not None
-        and now > facts.registered_mtime
         and (now - facts.registered_mtime) > timedelta(hours=grace_hours)
     ):
         return WorktreeClass.STALE

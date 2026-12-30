@@ -3,7 +3,7 @@ tests 19-27): every class once, real git, fake gh, injected paths."""
 
 import json
 import subprocess
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from fixtures.gh_json import pr_list_json, pr_list_row
@@ -113,10 +113,14 @@ def test_class_stale_in_fixture_repo(tmp_path: Path) -> None:
     # ancestor (contained, not at tip) — the doctor's REMOVE shape.
     commit(main, "advance", {"adv.txt": "adv\n"})
     git("push", "-q", "origin", "main", cwd=main)
-    # Deterministic age stamp on the admin gitdir (the doctor test's
-    # touch -d idiom, worktree-doctor-test.sh:8-12).
+    # The age stamp anchors to the frozen oracle, not the wall clock
+    # (AGENTS §5 clock discipline): 10 hours before classify's ``now``,
+    # as an epoch so no local-timezone reading enters. The stamp is a
+    # real filesystem mtime (the doctor test's touch -d idiom,
+    # worktree-doctor-test.sh:8-12), so the real age input is exercised.
     admin = main / ".git" / "worktrees" / wt.name / "gitdir"
-    RealRunner().run(["touch", "-d", "10 hours ago", str(admin)])
+    stamp = (_NOW.now() - timedelta(hours=10)).timestamp()
+    RealRunner().run(["touch", "-d", f"@{int(stamp)}", str(admin)])
     assert _run(main, tmp_path)[wt.resolve()] is WorktreeClass.STALE
 
 
