@@ -34,3 +34,15 @@ def render_closure_comment(*, marker: str, pr_number: int, head_sha: str, notes:
     return load("closure-comment.md").format(
         marker=marker, pr_number=pr_number, head_sha=head_sha, notes=notes
     )
+
+
+def render_flaky_observation(*, test: str, observation: str) -> str:
+    """The ``flaky-observation.md`` body (D16): no marker line — the
+    comment carrier computes and prepends its own idempotency marker."""
+    return load("flaky-observation.md").format(test=test, observation=observation)
+
+
+def render_flaky_issue_body(*, test: str, observation: str, context: str) -> str:
+    """The ``flaky-issue-body.md`` inner sections (D17); ``issue_create``
+    wraps them in the house issue-body layout with its marker."""
+    return load("flaky-issue-body.md").format(test=test, observation=observation, context=context)
