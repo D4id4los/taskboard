@@ -76,6 +76,13 @@ def main_checkout(runner: SubprocessRunner) -> Path:
     return Path(result.stdout.decode().strip()).resolve()
 
 
+def script_path(runner: SubprocessRunner, name: str) -> Path:
+    """A committed ``scripts/`` entry's path in the checkout the runner
+    sits in (D1): a worktree's copy is the same commit, so the wrapper
+    and the wrapped script are version-locked by construction."""
+    return main_checkout(runner) / "scripts" / name
+
+
 def worktree_parent(runner: SubprocessRunner) -> Path:
     """The parent of the resolved checkout (the worktree neighbourhood)."""
     return main_checkout(runner).parent
