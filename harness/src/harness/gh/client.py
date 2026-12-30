@@ -168,6 +168,11 @@ def _classify_cli(result: RunResult) -> HarnessError | None:
     return Transport("gh subcommand exited nonzero")
 
 
+#: The CLI classifier under its public name (D12): :meth:`GhClient.call_raw`'s
+#: default for callers that need the raw result without JSON parsing.
+CLASSIFY_CLI: AttemptClassifier = _classify_cli
+
+
 def _outcome_name(error: HarnessError | None) -> str:
     if error is None:
         return "ok"
@@ -222,6 +227,20 @@ class GhClient:
         D2.1: "no JSON output; success = exit 0"). A nonzero exit is
         the bounded-retry Transport, honest could-not-check."""
         self._retry(argv, write, _classify_cli)
+
+    def call_raw(
+        self,
+        argv: Sequence[str],
+        *,
+        write: bool,
+        classifier: AttemptClassifier | None = None,
+    ) -> RunResult:
+        """The un-parsed carrier (D12): retry + classify, return the raw
+        :class:`RunResult`. Serves text reads (``gh run view
+        --log-failed`` — the output is text, not JSON) and callers with
+        their own classifier (the merge refusal, which must never
+        retry)."""
+        return self._retry(argv, write, classifier if classifier is not None else CLASSIFY_CLI)
 
     def _log_attempt(
         self,
