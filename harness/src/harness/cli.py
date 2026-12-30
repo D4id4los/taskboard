@@ -57,7 +57,12 @@ from harness.config import (
 from harness.config import (
     main_checkout as config_main_checkout,
 )
-from harness.errors import ExitCode, HarnessError, Tooling, Usage, exit_code_for
+from harness.dispatch.report_block import (
+    ReportBlockError,
+    StageReport,
+    parse_stage_report,
+)
+from harness.errors import ExitCode, HarnessError, Refused, Tooling, Usage, exit_code_for
 from harness.gates.status import GateStatus, gates_status
 from harness.gh.client import GhClient
 from harness.gh.issues import (
@@ -82,13 +87,31 @@ from harness.issues import rank as issues_rank
 from harness.issues import store as issues_store
 from harness.issues import sync as issues_sync
 from harness.issues.store import NotCached, StoredIssue
-from harness.logstore import Event, EventStore, event_document, show_events, tail_events
+from harness.llm.probe import ProbeRow, probe
+from harness.llm.providers import (
+    default_model,
+    load_provider_config,
+    make_client,
+    real_poster,
+)
+from harness.llm.structured import Rejected
+from harness.logstore import (
+    Event,
+    EventKind,
+    EventStore,
+    append,
+    event_document,
+    make_event,
+    show_events,
+    tail_events,
+)
 from harness.output import (
     colour_enabled,
     error_document,
     render_json,
     render_table,
 )
+from harness.planning.propose import plan_propose
 from harness.pr.bundle import pr_bundle
 from harness.pr.merge import pr_merge
 from harness.pr.merge_watch import (
@@ -110,6 +133,8 @@ from harness.pr.watch import (
     pr_status,
     pr_wait,
 )
+from harness.prompts.assemble import build_prompt
+from harness.prompts.dispatch_plan import ParsedDispatchPlan, parse_dispatch_plan
 from harness.runner import RealRunner, RunResult, SubprocessRunner
 from harness.sleep import Sleeper, SystemSleeper
 from harness.worktrees.collect import WorktreeFacts, collect
@@ -136,6 +161,9 @@ from harness.worktrees.status import (
 #: ``harness log tail``'s default depth, overridable with ``--count``.
 TAIL_DEFAULT_COUNT = 20
 
+#: ``harness plan propose``'s default dossier depth (D16).
+PROPOSE_TOP_DEFAULT = 15
+
 
 @dataclass(frozen=True)
 class Seams:
@@ -160,13 +188,17 @@ class VerbOutput:
     """What a verb renders: its JSON payload, its human table, and the
     contract exit code (check verbs carry 0/1; action verbs the
     default 0). ``extra_tables`` carries the prune verbs' second table
-    (D20's before/after rendering); the human emitter stacks them."""
+    (D20's before/after rendering); the human emitter stacks them.
+    ``raw_text``, when set, is written verbatim in human mode instead of
+    a table (recorded D16 deviation: ``prompt build``'s deliverable is
+    the raw stage prompt on stdout, design §5)."""
 
     json_payload: Mapping[str, object]
     headers: tuple[str, ...]
     rows: tuple[tuple[str, ...], ...]
     exit_code: int = int(ExitCode.OK)
     extra_tables: tuple[tuple[tuple[str, ...], tuple[tuple[str, ...], ...]], ...] = ()
+    raw_text: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1022,6 +1054,243 @@ def _run_milestone_close(seams: Seams, flags: Mapping[str, object]) -> VerbOutpu
         json_payload={"milestone": _milestone_document(milestone)},
         headers=("number", "title", "state"),
         rows=((str(milestone.number), milestone.title, milestone.state),),
+    )
+
+
+# --- chunk-7 verb wiring (D16): the handlers construct clients only
+# --- through the llm.providers / prompts / planning / dispatch seams,
+# --- so cli.py never imports a backend module or a subprocess. ---
+
+
+def _probe_row_document(row: ProbeRow) -> dict[str, object]:
+    return {
+        "backend": row.backend,
+        "model": row.model,
+        "rung": row.rung,
+        "outcome": row.outcome,
+        "status": row.status,
+        "extractable": row.extractable,
+        "usage_fields": dict(row.usage_fields),
+        "usage_present": row.usage_present,
+        "latency_seconds": row.latency_seconds,
+        "observed_fields": list(row.observed_fields),
+        "cause": row.cause,
+    }
+
+
+def _run_llm_probe(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    """The capability probe (D15/D16): exit 0 with any verified rung,
+    exit 2 when every row is unavailable (pending — the lane-watch law:
+    neither green nor red)."""
+    config = load_provider_config(seams.env, path=_optional_str(flags, "config"))
+    out_flag = _optional_str(flags, "out")
+    if out_flag is not None:
+        out_path = Path(out_flag)
+    else:
+        date = seams.clock.now().date().isoformat()
+        out_path = (
+            _main_checkout(seams) / ".artifacts" / "reports" / f"{date}-harness-llm-probe-report.md"
+        )
+    result = probe(
+        config,
+        clock=seams.clock,
+        http_poster=real_poster(),
+        runner=seams.runner,
+        store_home=harness_home(seams.env),
+        out_path=out_path,
+    )
+    exit_code = int(ExitCode.OK) if result.verified_count > 0 else int(ExitCode.PENDING)
+    return VerbOutput(
+        json_payload={
+            "count": len(result.rows),
+            "verified": result.verified_count,
+            "report_path": str(result.report_path) if result.report_path else None,
+            "rows": [_probe_row_document(row) for row in result.rows],
+        },
+        headers=("backend", "model", "rung", "outcome"),
+        rows=tuple(
+            (
+                row.backend or "(unconfigured)",
+                row.model or "(none)",
+                row.rung or "(none)",
+                row.outcome,
+            )
+            for row in result.rows
+        ),
+        exit_code=exit_code,
+    )
+
+
+def _rejected_document(result: Rejected) -> dict[str, object]:
+    return {
+        "attempts": [
+            {
+                "attempt": record.attempt,
+                "violations": list(record.violations),
+                "construction_failed": record.construction_failed,
+            }
+            for record in result.attempts
+        ]
+    }
+
+
+def _run_plan_propose(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    """The propose verb (D16): exit 0 written; 3 no provider; 5 the
+    model's proposal rejected after its bound attempts; 4 usage."""
+    top_value = flags.get("top")
+    top = (
+        top_value
+        if isinstance(top_value, int) and not isinstance(top_value, bool)
+        else PROPOSE_TOP_DEFAULT
+    )
+    out = _required_str(flags, "out")
+    now = _now_instant(seams, flags)
+    config = load_provider_config(seams.env)
+    client = make_client(
+        config,
+        clock=seams.clock,
+        sleeper=seams.sleeper,
+        store=EventStore(home=harness_home(seams.env)),
+        runner=seams.runner,
+    )
+    model = default_model(config)
+    if model is None:
+        raise Refused("the configured provider names no model")
+    with closing(_store(seams)) as conn:
+        result = plan_propose(
+            client,
+            conn,
+            now=now,
+            milestone_order=MILESTONE_ORDER,
+            model=model,
+            out_json=Path(out + ".json"),
+            out_md=Path(out + ".md"),
+            store_home=harness_home(seams.env),
+            clock=seams.clock,
+            limit=top,
+        )
+    if isinstance(result, Rejected):
+        return VerbOutput(
+            json_payload={"rejected": _rejected_document(result)},
+            headers=("outcome",),
+            rows=(("rejected",),),
+            exit_code=int(ExitCode.TOOLING),
+        )
+    return VerbOutput(
+        json_payload={
+            "written_json": str(result.written_json),
+            "written_md": str(result.written_md),
+            "chunk_count": len(result.proposal.chunks),
+        },
+        headers=("written", "chunks"),
+        rows=((str(result.written_md), str(len(result.proposal.chunks))),),
+    )
+
+
+def _optional_file_text(flags: Mapping[str, object], key: str) -> str | None:
+    raw = _optional_str(flags, key)
+    return None if raw is None else _file_text(raw)
+
+
+def _run_prompt_build(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    """The stage-prompt verb (D16): the complete assembled prompt on
+    stdout (raw text in human mode, the envelope in JSON)."""
+    plan_path = _required_str(flags, "plan")
+    try:
+        plan_text = Path(plan_path).read_text(encoding="utf-8")
+    except OSError as error:
+        raise Tooling("the dispatch plan is unreadable") from error
+    parsed = parse_dispatch_plan(plan_text)
+    if not isinstance(parsed, ParsedDispatchPlan):
+        raise Tooling(f"the dispatch plan does not parse ({type(parsed).__name__})")
+    prompt = build_prompt(
+        parsed,
+        chunk=_required_int(flags, "chunk"),
+        stage=_required_int(flags, "stage"),
+        evidence=_optional_file_text(flags, "evidence_file"),
+        landed=_optional_file_text(flags, "landed_file"),
+        bundle=_optional_file_text(flags, "bundle_file"),
+    )
+    if flags.get("log") is True:
+        append(
+            EventStore(home=harness_home(seams.env)),
+            make_event(
+                EventKind.NOTE,
+                "harness",
+                {
+                    "verb": "prompt_build",
+                    "chunk": _required_int(flags, "chunk"),
+                    "stage": _required_int(flags, "stage"),
+                    "prompt": prompt.text,
+                },
+                clock=seams.clock,
+            ),
+        )
+    return VerbOutput(
+        json_payload={
+            "prompt": prompt.text,
+            "parts": [{"kind": part.kind, "chars": len(part.text)} for part in prompt.parts],
+            "chars": len(prompt.text),
+        },
+        headers=("part", "chars"),
+        rows=tuple((part.kind, str(len(part.text))) for part in prompt.parts),
+        raw_text=prompt.text,
+    )
+
+
+def _stage_report_document(result: StageReport) -> dict[str, object]:
+    return {
+        "v": result.v,
+        "chunk": result.chunk,
+        "stage": result.stage,
+        "status": result.status,
+        "commits": list(result.commits),
+        "gates": [
+            {"cmd": gate.cmd, "exit": gate.exit, "passed": gate.passed, "failed": gate.failed}
+            for gate in result.gates
+        ],
+        "tests_added": (
+            result.tests_added if isinstance(result.tests_added, int) else list(result.tests_added)
+        ),
+        "goldens_touched": list(result.goldens_touched),
+        "deviations": list(result.deviations),
+        "out_of_scope": [{"title": item.title, "body": item.body} for item in result.out_of_scope],
+        "blocker": result.blocker,
+        "extra": dict(result.extra),
+    }
+
+
+def _run_prompt_parse_report(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    """The report-block parser's verb (D16): exit 0 a parsed report, 1
+    the typed ReportMissing/ReportMalformed finding, 4 a missing file."""
+    text = _required_file_text(flags, "file")
+    result = parse_stage_report(text)
+    if isinstance(result, ReportBlockError):
+        return VerbOutput(
+            json_payload={
+                "error": {
+                    "kind": type(result).__name__,
+                    "variant": result.variant.value,
+                    **dict(result.detail),
+                }
+            },
+            headers=("field", "value"),
+            rows=(
+                ("kind", type(result).__name__),
+                ("variant", result.variant.value),
+            ),
+            exit_code=int(ExitCode.RED),
+        )
+    return VerbOutput(
+        json_payload={"report": _stage_report_document(result)},
+        headers=("field", "value"),
+        rows=(
+            ("chunk", str(result.chunk)),
+            ("stage", str(result.stage)),
+            ("status", result.status),
+            ("commits", str(len(result.commits))),
+            ("gates", str(len(result.gates))),
+        ),
     )
 
 
@@ -1950,15 +2219,64 @@ VERBS_COMMIT: dict[tuple[str, str], VerbSpec] = {
     ),
 }
 
+#: The chunk-7 verbs (D16's wiring table).
+VERBS_LLM: dict[tuple[str, str], VerbSpec] = {
+    ("llm", "probe"): VerbSpec(
+        noun="llm",
+        verb="probe",
+        schema="harness/llm/probe",
+        flags=(
+            FlagSpec(name="--out", dest="out"),
+            FlagSpec(name="--config", dest="config"),
+        ),
+        run=_run_llm_probe,
+    ),
+    ("plan", "propose"): VerbSpec(
+        noun="plan",
+        verb="propose",
+        schema="harness/plan/propose",
+        flags=(
+            FlagSpec(name="--top", dest="top", type=int, default=PROPOSE_TOP_DEFAULT),
+            FlagSpec(name="--out", dest="out"),
+            FlagSpec(name="--now", dest="now"),
+        ),
+        run=_run_plan_propose,
+    ),
+    ("prompt", "build"): VerbSpec(
+        noun="prompt",
+        verb="build",
+        schema="harness/prompt/build",
+        flags=(
+            FlagSpec(name="--plan", dest="plan"),
+            FlagSpec(name="--chunk", dest="chunk", type=int),
+            FlagSpec(name="--stage", dest="stage", type=int),
+            FlagSpec(name="--evidence-file", dest="evidence_file"),
+            FlagSpec(name="--landed-file", dest="landed_file"),
+            FlagSpec(name="--bundle-file", dest="bundle_file"),
+            FlagSpec(name="--log", dest="log", action="store_true", default=False),
+        ),
+        run=_run_prompt_build,
+    ),
+    ("prompt", "parse-report"): VerbSpec(
+        noun="prompt",
+        verb="parse-report",
+        schema="harness/prompt/parse-report",
+        flags=(FlagSpec(name="--file", dest="file"),),
+        run=_run_prompt_parse_report,
+    ),
+}
+
 #: The whole surface: foundation plus the chunk-2 gh verbs, chunk 3's
 #: store verbs, chunk 4's worktree/cache/gates verbs, the chunk-6
-#: commit verbs, and the chunk-5 pr verbs.
+#: commit verbs, the chunk-5 pr verbs, and the chunk-7 llm/plan/prompt
+#: verbs.
 VERBS: dict[tuple[str, str], VerbSpec] = {
     **_VERBS_FOUNDATION,
     **VERBS_GH,
     **VERBS_COMMIT,
     **VERBS_PR,
     **VERBS_WT,
+    **VERBS_LLM,
 }
 
 
@@ -2039,6 +2357,8 @@ def _default_seams() -> Seams:
 def _emit(output: VerbOutput, schema: str, options: Options) -> int:
     if options.json_mode:
         sys.stdout.write(render_json(schema, dict(output.json_payload)))
+    elif output.raw_text is not None:
+        sys.stdout.write(output.raw_text)
     else:
         sys.stdout.write(
             render_table(

@@ -43,8 +43,8 @@ def _run_and_capture(argv: list[str], seams: Seams, capsys: pytest.CaptureFixtur
 def test_verb_table_covers_foundation_and_chunk2_verbs() -> None:
     # The exact-set pin (D2.16): extended in place — chunk 2 added the
     # write verbs, chunk 3 the store verbs, chunk 6 the commit verbs,
-    # chunk 5 the pr verbs — the assertion stays exact-set, strictly
-    # stronger than the chunk-1 pin.
+    # chunk 5 the pr verbs, chunk 7 the llm/plan/prompt verbs — the
+    # assertion stays exact-set, strictly stronger than the chunk-1 pin.
     assert set(VERBS) == {
         ("version", ""),
         ("log", "show"),
@@ -90,6 +90,10 @@ def test_verb_table_covers_foundation_and_chunk2_verbs() -> None:
         ("cache", "status"),
         ("cache", "prune"),
         ("gates", "status"),
+        ("llm", "probe"),
+        ("plan", "propose"),
+        ("prompt", "build"),
+        ("prompt", "parse-report"),
     }
     schemas = {spec.schema for spec in VERBS.values()}
     assert schemas == {
@@ -137,6 +141,10 @@ def test_verb_table_covers_foundation_and_chunk2_verbs() -> None:
         "harness/cache/status",
         "harness/cache/prune",
         "harness/gates/status",
+        "harness/llm/probe",
+        "harness/plan/propose",
+        "harness/prompt/build",
+        "harness/prompt/parse-report",
     }
 
 

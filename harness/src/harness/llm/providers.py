@@ -265,6 +265,12 @@ def read_key(key_file: str) -> str:
     return Path(key_file).read_text(encoding="utf-8").strip()
 
 
+def real_poster() -> HttpPoster:
+    """The production poster, constructed through this seam so
+    ``cli.py`` never imports a backend module (D16)."""
+    return RealHttpPoster()
+
+
 def make_client(
     config: ProviderConfig,
     *,
@@ -327,5 +333,6 @@ __all__ = [
     "load_provider_config",
     "make_client",
     "read_key",
+    "real_poster",
     "runner_default_spec",
 ]

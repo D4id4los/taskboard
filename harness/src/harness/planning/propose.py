@@ -271,13 +271,14 @@ def plan_propose(
     clock: Clock,
     run_id: str | None = None,
     attempts: int = DEFAULT_ATTEMPTS,
+    limit: int = MAX_DOSSIER_ISSUES,
 ) -> ProposeResult | Rejected:
     """Dossier → template → ``ask_typed`` → the two files. On
     :class:`Rejected` the give-up is logged as a ``refusal`` event and
     the result returned (the verb maps it to exit 5); on success a
     ``note`` event precedes the writes (P5's log-before-act)."""
     _refuse_dispatch_plan_out(out_json, out_md)
-    dossier = build_dossier(conn, now=now, milestone_order=milestone_order)
+    dossier = build_dossier(conn, now=now, milestone_order=milestone_order, limit=limit)
     known = {
         entry.number: IssueFacts(number=entry.number, labels=entry.labels)
         for entry in dossier.entries
