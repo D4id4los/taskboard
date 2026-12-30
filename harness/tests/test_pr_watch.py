@@ -26,10 +26,14 @@ from harness.pr.watch import (
     PendingTimeout,
     PrClosed,
     PrStatus,
+    RebaseConflict,
+    Rebased,
     StatusCounts,
     StatusResult,
+    pr_rebase,
     pr_status,
     pr_wait,
+    rebase_argv,
     wait_child_argv,
 )
 from harness.runner import FakeResult, FakeRunner
@@ -381,3 +385,110 @@ def test_status_child_logs_one_gate_run_event(
     ]
     assert events[0].data["subcommand"] == "status"
     assert events[0].data["returncode"] == 0
+
+
+def test_rebase_rebased_on_child_exit_0(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+) -> None:
+    path = _script_child(fake_runner, returncode=0)
+    outcome = pr_rebase(
+        fake_runner,
+        path,
+        5,
+        Path("/wt-branch"),
+        branch=None,
+        store=_store(tmp_path),
+        clock=fake_clock,
+    )
+    assert isinstance(outcome, Rebased)
+
+
+def test_rebase_conflict_on_child_exit_5(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+) -> None:
+    path = _script_child(fake_runner, returncode=5)
+    with pytest.raises(RebaseConflict) as raised:
+        pr_rebase(
+            fake_runner,
+            path,
+            5,
+            Path("/wt-branch"),
+            branch=None,
+            store=_store(tmp_path),
+            clock=fake_clock,
+        )
+    assert int(raised.value.exit_code) == 5
+
+
+def test_rebase_usage_on_child_exit_4(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+) -> None:
+    path = _script_child(fake_runner, returncode=4)
+    with pytest.raises(Usage):
+        pr_rebase(
+            fake_runner,
+            path,
+            5,
+            Path("/wt-branch"),
+            branch=None,
+            store=_store(tmp_path),
+            clock=fake_clock,
+        )
+
+
+def test_rebase_argv_script_worktree_and_branch(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+) -> None:
+    path = _script_child(fake_runner, returncode=0)
+    pr_rebase(
+        fake_runner,
+        path,
+        5,
+        Path("/wt-branch"),
+        branch="feat/x",
+        store=_store(tmp_path),
+        clock=fake_clock,
+    )
+    assert fake_runner.calls[-1] == [
+        "bash",
+        "/wt/scripts/pr-watch.sh",
+        "rebase",
+        "5",
+        "/wt-branch",
+        "--branch",
+        "feat/x",
+    ]
+    assert rebase_argv(Path("/s"), 9, Path("/w"), branch=None) == [
+        "bash",
+        "/s",
+        "rebase",
+        "9",
+        "/w",
+    ]
+
+
+def test_rebase_logs_before_and_after_events(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+) -> None:
+    path = _script_child(fake_runner, returncode=0)
+    pr_rebase(
+        fake_runner,
+        path,
+        5,
+        Path("/wt-branch"),
+        branch=None,
+        store=_store(tmp_path),
+        clock=fake_clock,
+    )
+    events = show_events(tmp_path)
+    assert [event.kind for event in events] == [EventKind.GATE_RUN, EventKind.GATE_RUN]
+    assert events[0].data["argv"] == [
+        "bash",
+        "/wt/scripts/pr-watch.sh",
+        "rebase",
+        "5",
+        "/wt-branch",
+    ]
+    assert "returncode" not in events[0].data
+    assert events[1].data["argv"] == events[0].data["argv"]
+    assert events[1].data["returncode"] == 0

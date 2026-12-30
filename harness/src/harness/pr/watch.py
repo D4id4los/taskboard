@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from harness.clock import Clock
-from harness.errors import ExitCode, Tooling, Usage
+from harness.errors import ExitCode, HarnessError, Tooling, Usage
 from harness.gh.client import Transport
 from harness.logstore import EventKind, EventStore, append, make_event
 from harness.runner import RunResult, SubprocessRunner
@@ -370,3 +370,52 @@ def pr_wait(
     if child.returncode == 2:
         return PendingTimeout()
     return Green()
+
+
+# --- the rebase wrapper (D5) ---
+
+
+@dataclass(frozen=True)
+class Rebased:
+    """The script rebased (and pushed, or had nothing to do)."""
+
+
+class RebaseConflict(HarnessError):
+    """The script's ``EX_CONFLICT`` (exit 5), passed through unmapped —
+    the variant carries the semantics, the code the script's contract
+    (D5; the house-contract alignment question is #2417)."""
+
+    exit_code = ExitCode.TOOLING
+
+    def __init__(self) -> None:
+        super().__init__("rebase conflict — resolve by hand")
+
+
+def pr_rebase(
+    runner: SubprocessRunner,
+    script: Path,
+    pr: int,
+    worktree: Path,
+    *,
+    branch: str | None,
+    store: EventStore,
+    clock: Clock,
+) -> Rebased:
+    """``pr-watch.sh rebase <pr> <worktree> [--branch <b>]``.
+
+    The child is a writing invocation (the script pushes with
+    ``--force-with-lease``), so its intent logs before the child runs
+    and its outcome after (D14). Exit 0 -> Rebased; the script's
+    EX_CONFLICT (5) -> RebaseConflict; its dirty-tree/lineage refusals
+    (4) -> Usage — the harness does not re-derive which one (D5);
+    anything else -> Tooling."""
+    argv = rebase_argv(script, pr, worktree, branch=branch)
+    log_script_intent(store, clock, argv=argv, subcommand="rebase")
+    result = run_script_child(runner, argv, subcommand="rebase", store=store, clock=clock)
+    if result.returncode == 0:
+        return Rebased()
+    if result.returncode == 5:
+        raise RebaseConflict()
+    if result.returncode == int(ExitCode.USAGE):
+        raise Usage
+    raise Tooling(f"pr-watch.sh rebase exited {result.returncode}")
