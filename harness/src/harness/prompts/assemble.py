@@ -22,10 +22,21 @@ from harness.prompts.dispatch_plan import ParsedDispatchPlan
 
 #: The part kinds, in the fixed order the dynamic sections join in.
 KIND_DISCIPLINE = "DISCIPLINE"
+KIND_COMPRESSED = "COMPRESSED"
 KIND_CHUNK_PROMPT = "CHUNK_PROMPT"
 KIND_EVIDENCE = "EVIDENCE"
 KIND_LANDED_STATE = "LANDED_STATE"
 KIND_FAILURE_BUNDLE = "FAILURE_BUNDLE"
+
+#: The compressed walk's note (stage-1 chunk-9 plan §7.6): one part, not
+#: a discipline override — the shared discipline template's blast radius
+#: stays out (D8's recorded alternative rejected).
+COMPRESSED_NOTE = (
+    "Compressed mode (docs/agent_dispatch.org §7): this chunk is marked"
+    " docs-only in the dispatch plan, so one stage does all three — write"
+    " the chunk plan first and commit it, then the edits, then the full"
+    " gates, then the PR. State the compression choice in the plan."
+)
 
 
 class PromptNotFound(HarnessError):
@@ -71,11 +82,13 @@ def build_prompt(
     landed: str | None = None,
     bundle: str | None = None,
     discipline: str | None = None,
+    compressed_note: str | None = None,
 ) -> Prompt:
-    """The complete stage prompt: DISCIPLINE, CHUNK_PROMPT, then the
-    dynamic sections in the fixed order EVIDENCE, LANDED_STATE,
-    FAILURE_BUNDLE — each only when its content was given. The
-    CHUNK_PROMPT part's text is the parsed body byte-for-byte."""
+    """The complete stage prompt: DISCIPLINE, then the compressed note
+    when the walk is compressed, CHUNK_PROMPT, then the dynamic sections
+    in the fixed order EVIDENCE, LANDED_STATE, FAILURE_BUNDLE — each
+    only when its content was given. The CHUNK_PROMPT part's text is the
+    parsed body byte-for-byte."""
     found = next(
         (prompt for prompt in plan.prompts if prompt.chunk == chunk and prompt.stage == stage),
         None,
@@ -88,8 +101,10 @@ def build_prompt(
         PromptPart(
             kind=KIND_DISCIPLINE, text=discipline if discipline is not None else render_discipline()
         ),
-        PromptPart(kind=KIND_CHUNK_PROMPT, text=found.body),
     ]
+    if compressed_note is not None:
+        parts.append(PromptPart(kind=KIND_COMPRESSED, text=compressed_note))
+    parts.append(PromptPart(kind=KIND_CHUNK_PROMPT, text=found.body))
     for kind, content in (
         (KIND_EVIDENCE, evidence),
         (KIND_LANDED_STATE, landed),

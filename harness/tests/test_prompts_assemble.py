@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from harness.errors import HarnessError
-from harness.prompts.assemble import PromptNotFound, build_prompt
+from harness.prompts.assemble import COMPRESSED_NOTE, PromptNotFound, build_prompt
 from harness.prompts.dispatch_plan import ParsedDispatchPlan, parse_dispatch_plan
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -100,3 +100,22 @@ def test_unknown_chunk_or_stage_is_typed_prompt_not_found() -> None:
 def test_discipline_parameter_is_injected_verbatim() -> None:
     prompt = build_prompt(_plan(), chunk=7, stage=1, discipline=_DISCIPLINE)
     assert prompt.parts[0].text == _DISCIPLINE
+
+
+def test_compressed_note_part() -> None:
+    # The compressed walk's note rides one part (stage-1 chunk-9 plan
+    # D8): between DISCIPLINE and CHUNK_PROMPT, present only when given.
+    plan = _plan()
+    bare = build_prompt(plan, chunk=7, stage=1, discipline="D")
+    assert [part.kind for part in bare.parts] == ["DISCIPLINE", "CHUNK_PROMPT"]
+    with_note = build_prompt(
+        plan, chunk=7, stage=1, discipline="D", compressed_note=COMPRESSED_NOTE
+    )
+    assert [part.kind for part in with_note.parts] == [
+        "DISCIPLINE",
+        "COMPRESSED",
+        "CHUNK_PROMPT",
+    ]
+    assert with_note.parts[1].text == COMPRESSED_NOTE
+    assert "<<<COMPRESSED\n" in with_note.text
+    assert with_note.text.index("COMPRESSED>>>") < with_note.text.index("<<<CHUNK_PROMPT")

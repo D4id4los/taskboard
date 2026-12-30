@@ -35,7 +35,7 @@ from harness.logstore import Event, EventKind, EventStore, append, make_event
 from harness.worktrees.leases import identity_for
 
 #: The ledger's schema version (the issues store's versioning idiom).
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 #: The ledger file under the harness home.
 LEDGER_DB_NAME = "ledger.db"
@@ -100,6 +100,14 @@ _MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
             )
             """,
         ),
+    ),
+    # Chunk 9 (#2391): the compressed walk's run-shape fact — a resume
+    # and the reconcile path must know the walk was stage-2-only (D8).
+    # A v1 file migrates forward; ALTER TABLE ... ADD COLUMN with a
+    # default is safe under SQLite's ordered, transactional application.
+    (
+        2,
+        ("ALTER TABLE run ADD COLUMN compressed INTEGER NOT NULL DEFAULT 0",),
     ),
 )
 
@@ -217,8 +225,10 @@ TransitionPath = Literal["run", "finish"]
 class Transition:
     """One ``state x event -> state`` row with its law citation. An
     ``outcome``-qualified row only matches the event carrying that
-    outcome; ``state is None`` is the abort wildcard (any non-terminal
-    state)."""
+    outcome; a ``stage``-pinned row only matches the event carrying that
+    stage (chunk 9's compressed walk: the same spawn/verify kinds move
+    different states depending on which stage the walk is at); ``state
+    is None`` is the abort wildcard (any non-terminal state)."""
 
     state: RunState | None
     event: DispatchEventKind
@@ -226,6 +236,7 @@ class Transition:
     cite: str
     path: TransitionPath = "run"
     outcome: str | None = None
+    stage: int | None = None
 
 
 TRANSITIONS: tuple[Transition, ...] = (
@@ -247,12 +258,22 @@ TRANSITIONS: tuple[Transition, ...] = (
         DispatchEventKind.AGENT_SPAWN,
         RunState.STAGE1_RUNNING,
         "agent_dispatch §2 (spawn), §5 (assembled prompt: discipline + chunk prompt)",
+        stage=1,
+    ),
+    Transition(
+        RunState.PREPARED,
+        DispatchEventKind.AGENT_SPAWN,
+        RunState.STAGE2_RUNNING,
+        "chunk-9 compressed mode (stage-1 chunk-9 plan D8): the docs-only"
+        " walk spawns the implementer first — one stage does all three",
+        stage=2,
     ),
     Transition(
         RunState.STAGE1_RUNNING,
         DispatchEventKind.STAGE_VERIFIED,
         RunState.STAGE1_VERIFIED,
         "docs/agent_dispatch.org §3 (stage-exit verification)",
+        stage=1,
     ),
     Transition(
         RunState.STAGE1_RUNNING,
@@ -265,12 +286,14 @@ TRANSITIONS: tuple[Transition, ...] = (
         DispatchEventKind.AGENT_SPAWN,
         RunState.STAGE2_RUNNING,
         "agent_dispatch §3 (evidence handoff, operator ruling 2026-12-07)",
+        stage=2,
     ),
     Transition(
         RunState.STAGE2_RUNNING,
         DispatchEventKind.STAGE_VERIFIED,
         RunState.STAGE2_VERIFIED,
         "docs/agent_dispatch.org §3",
+        stage=2,
     ),
     Transition(
         RunState.STAGE2_RUNNING,
@@ -283,12 +306,22 @@ TRANSITIONS: tuple[Transition, ...] = (
         DispatchEventKind.AGENT_SPAWN,
         RunState.STAGE3_RUNNING,
         "agent_dispatch §2 (stage-3 scope: rebase, review, push, PR-open)",
+        stage=3,
+    ),
+    Transition(
+        RunState.STAGE2_VERIFIED,
+        DispatchEventKind.STAGE_VERIFIED,
+        RunState.PR_OPEN,
+        "chunk-9 compressed mode (stage-1 chunk-9 plan D8): the shipped"
+        " implementer's PR facts verify without a stage-3 spawn",
+        stage=3,
     ),
     Transition(
         RunState.STAGE3_RUNNING,
         DispatchEventKind.STAGE_VERIFIED,
         RunState.PR_OPEN,
         "agent_dispatch §2: a stage-3 agent's scope ENDS at PR-open",
+        stage=3,
     ),
     Transition(
         RunState.STAGE3_RUNNING,
@@ -442,6 +475,8 @@ def _matches(row: Transition, state: RunState, event: DispatchEvent) -> bool:
         return False
     if row.outcome is not None and row.outcome != event.outcome:
         return False
+    if row.stage is not None and row.stage != event.stage:
+        return False
     if row.state is None:
         return state not in TERMINAL_STATES
     return row.state is state
@@ -479,12 +514,13 @@ class Run:
     error_reason: str | None
     created_at: str
     updated_at: str
+    compressed: bool
 
 
 _RUN_COLUMNS = (
     "run_id, plan_path, plan_sha256, chunk_id, branch, worktree, target_dir, pr, "
     "state, verified_sha, no_merge, milestone, fixup_attempts, error_reason, "
-    "created_at, updated_at"
+    "created_at, updated_at, compressed"
 )
 
 
@@ -514,6 +550,7 @@ def _run_of(row: tuple[object, ...]) -> Run:
         error_reason=row[13] if isinstance(row[13], str) else None,
         created_at=str(row[14]),
         updated_at=str(row[15]),
+        compressed=bool(row[16]),
     )
 
 
@@ -583,6 +620,7 @@ def update_run(
     verified_sha: str | None = None,
     no_merge: bool | None = None,
     milestone: str | None = None,
+    compressed: bool | None = None,
 ) -> Run:
     """Set the prepare/verify facts (``None`` leaves a field unchanged —
     no field of the run row is ever nulled after being set)."""
@@ -603,6 +641,9 @@ def update_run(
     if no_merge is not None:
         assignments.append("no_merge = ?")
         parameters.append(1 if no_merge else 0)
+    if compressed is not None:
+        assignments.append("compressed = ?")
+        parameters.append(1 if compressed else 0)
     if assignments:
         conn.execute(
             f"UPDATE run SET {', '.join(assignments)} WHERE run_id = ?",

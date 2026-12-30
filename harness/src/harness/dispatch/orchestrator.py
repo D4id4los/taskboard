@@ -94,6 +94,7 @@ from harness.pr.watch import (
     pr_wait,
 )
 from harness.prompts.assemble import (
+    COMPRESSED_NOTE,
     KIND_DISCIPLINE,
     KIND_FAILURE_BUNDLE,
     Prompt,
@@ -148,13 +149,17 @@ class Seams:
 
 @dataclass(frozen=True)
 class RunSpec:
-    """``dispatch run``'s arguments (plan §11)."""
+    """``dispatch run``'s arguments (plan §11). ``compressed`` runs the
+    docs-only walk — one implementer stage does all three (D8); the CLI
+    refuses it together with ``--from`` and the orchestrator refuses it
+    on a chunk the dispatch plan does not mark docs-only."""
 
     plan_path: Path
     chunk: int
     no_merge: bool = False
     milestone: str | None = None
     from_state: RunState | None = None
+    compressed: bool = False
 
 
 class Verdict(enum.StrEnum):
@@ -212,6 +217,19 @@ class SessionLive(Refused):
 
     def detail(self) -> dict[str, object]:
         return {"pid": self.pid}
+
+
+class NotDocsOnly(Refused):
+    """``--compressed`` ran against a chunk the dispatch plan does not
+    mark docs-only (exit 3; raised before any run row exists — nothing
+    was changed, the exit-3 contract)."""
+
+    def __init__(self, chunk: int) -> None:
+        super().__init__("NotDocsOnly")
+        self.chunk = chunk
+
+    def detail(self) -> dict[str, object]:
+        return {"chunk": self.chunk}
 
 
 # --- small helpers ---
@@ -474,6 +492,70 @@ def _run_stage(
     )
     if stage == 2 and verification.report is not None:
         _persist_stage2_evidence(seams, run.run_id, attempt, verification.report)
+    return verification.report
+
+
+def _run_compressed_stage(
+    seams: Seams, run: Run, parsed: ParsedDispatchPlan, chunk_number: int
+) -> StageReport | None | DispatchOutcome:
+    """The compressed walk (stage-1 chunk-9 plan D8): one implementer
+    stage does all three. The stage-2 agent ships — plan committed
+    first, then the edits, then the full gates, then the PR — so the
+    stage-3 facts are verified from the world without a spawn
+    (``verify_stage`` re-run, never re-derived); the walk lands at
+    PR_OPEN and ``_drive`` continues with the normal tail."""
+    prompt: Prompt = build_prompt(
+        parsed, chunk=chunk_number, stage=2, compressed_note=COMPRESSED_NOTE
+    )
+    run = apply_transition(
+        seams.ledger,
+        store=seams.store,
+        clock=seams.clock,
+        run_id=run.run_id,
+        event=DispatchEvent(DispatchEventKind.AGENT_SPAWN, stage=2),
+    )
+    attempt = _next_attempt(seams, run.run_id, 2)
+    exit_ = _run_agent(seams, run, stage=2, attempt=attempt, kind="implementer", prompt=prompt.text)
+    facts = StageFacts(worktree=_worktree_of(run), branch=run.branch, final_text=exit_.final_text)
+    verification = verify_stage(
+        seams.runner, stage=2, facts=facts, store=seams.store, clock=seams.clock
+    )
+    if not verification.ok:
+        return _fail(
+            seams,
+            run.run_id,
+            "verify:" + "+".join(sorted(f.kind.value for f in verification.findings)),
+        )
+    run = apply_transition(
+        seams.ledger,
+        store=seams.store,
+        clock=seams.clock,
+        run_id=run.run_id,
+        event=DispatchEvent(DispatchEventKind.STAGE_VERIFIED, stage=2),
+    )
+    if verification.report is not None:
+        _persist_stage2_evidence(seams, run.run_id, attempt, verification.report)
+    facts_verification = verify_stage(
+        seams.runner,
+        stage=3,
+        facts=facts,
+        store=seams.store,
+        clock=seams.clock,
+        client=seams.client,
+    )
+    if not facts_verification.ok:
+        return _fail(
+            seams,
+            run.run_id,
+            "verify:" + "+".join(sorted(f.kind.value for f in facts_verification.findings)),
+        )
+    apply_transition(
+        seams.ledger,
+        store=seams.store,
+        clock=seams.clock,
+        run_id=run.run_id,
+        event=DispatchEvent(DispatchEventKind.STAGE_VERIFIED, stage=3),
+    )
     return verification.report
 
 
@@ -909,7 +991,11 @@ def _drive(
                 RunState.STAGE1_VERIFIED: 2,
                 RunState.STAGE2_VERIFIED: 3,
             }[state]
-            result = _run_stage(seams, run, parsed, chunk.number, stage)
+            result = (
+                _run_compressed_stage(seams, run, parsed, chunk.number)
+                if state is RunState.PREPARED and run.compressed
+                else _run_stage(seams, run, parsed, chunk.number, stage)
+            )
             if isinstance(result, DispatchOutcome):
                 return result
             continue
@@ -1038,6 +1124,8 @@ def run_dispatch(seams: Seams, spec: RunSpec) -> DispatchOutcome:
     if not isinstance(parsed, ParsedDispatchPlan):
         raise Tooling("the dispatch plan does not parse")
     chunk = _chunk_of(parsed, spec.chunk)
+    if spec.compressed and not chunk.docs_only:
+        raise NotDocsOnly(spec.chunk)
     plan_sha = _plan_sha256(plan_text)
     if spec.from_state is not None:
         run = _enter_from(seams, spec, chunk, plan_sha)
@@ -1051,7 +1139,13 @@ def run_dispatch(seams: Seams, spec: RunSpec) -> DispatchOutcome:
         )
         # The spec's flags are run-scoped facts: a resume re-derives them
         # from the row, never from a stale argv.
-        run = update_run(seams.ledger, run.run_id, no_merge=spec.no_merge, milestone=spec.milestone)
+        run = update_run(
+            seams.ledger,
+            run.run_id,
+            no_merge=spec.no_merge,
+            milestone=spec.milestone,
+            compressed=spec.compressed,
+        )
     return _drive(seams, run.run_id, parsed, chunk, spec)
 
 
@@ -1153,6 +1247,7 @@ def _spec_of_run(run: Run) -> RunSpec:
         chunk=run.chunk_id,
         no_merge=run.no_merge,
         milestone=run.milestone,
+        compressed=run.compressed,
     )
 
 

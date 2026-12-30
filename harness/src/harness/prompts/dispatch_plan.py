@@ -39,6 +39,12 @@ _EVIDENCE_CLOSE = "EVIDENCE>>>"
 #: The bullets and labels that terminate a Covers/Acceptance block.
 _BLOCK_TERMINATORS = ("- ", "## ", "**Prompt", _EVIDENCE_OPEN, _EVIDENCE_CLOSE)
 
+#: The dispatcher's explicit docs-only marker (stage-1 chunk-9 plan D8):
+#: a Covers-block line starting exactly with this prefix marks the chunk
+#: compressed-eligible; the rest of the line is the justification. Never
+#: inferred, never spelled any other way.
+_DOCS_ONLY_MARKER = "- **docs-only**"
+
 
 class PlanErrorVariant(enum.Enum):
     """The five typed parse errors of D11."""
@@ -99,13 +105,17 @@ class NoChunkHeadings(PlanParseError):
 @dataclass(frozen=True)
 class ParsedChunk:
     """One chunk heading plus its raw Covers/Acceptance lines (the
-    parser does not interpret the items; the drift gate uses counts)."""
+    parser does not interpret the items; the drift gate uses counts).
+    ``docs_only`` is the dispatcher's explicit ``- **docs-only**`` mark
+    in the Covers block — the compressed walk's only eligibility fact
+    (D8); never inferred from the chunk's content."""
 
     number: int
     branch: str
     issue_number: int | None
     covers_lines: tuple[str, ...]
     acceptance_lines: tuple[str, ...]
+    docs_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -156,10 +166,15 @@ def _fenced_body_after(lines: list[str], start: int) -> tuple[str, int] | None:
 def _bullet_block(lines: list[str], start: int) -> tuple[tuple[str, ...], int]:
     """The ``- **Covers**…`` / ``- **Acceptance**…`` bullet's raw lines
     (continuations until the next terminator); trailing blanks stripped,
-    the terminator itself left for the main loop."""
+    the terminator itself left for the main loop. The ``- **docs-only**``
+    marker line is NOT a terminator — it is part of the Covers block it
+    marks (D8)."""
     taken = [lines[start]]
     index = start + 1
-    while index < len(lines) and not lines[index].startswith(_BLOCK_TERMINATORS):
+    while index < len(lines) and not (
+        lines[index].startswith(_BLOCK_TERMINATORS)
+        and not lines[index].startswith(_DOCS_ONLY_MARKER)
+    ):
         taken.append(lines[index])
         index += 1
     while taken and taken[-1].strip() == "":
@@ -258,6 +273,7 @@ def parse_dispatch_plan(text: str) -> ParsedDispatchPlan | PlanParseError:
                 issue_number=chunks[-1].issue_number,
                 covers_lines=block,
                 acceptance_lines=chunks[-1].acceptance_lines,
+                docs_only=any(line.startswith(_DOCS_ONLY_MARKER) for line in block),
             )
             continue
         if chunks and line.startswith("- **Acceptance**"):
@@ -268,6 +284,7 @@ def parse_dispatch_plan(text: str) -> ParsedDispatchPlan | PlanParseError:
                 issue_number=chunks[-1].issue_number,
                 covers_lines=chunks[-1].covers_lines,
                 acceptance_lines=block,
+                docs_only=chunks[-1].docs_only,
             )
             continue
         index += 1

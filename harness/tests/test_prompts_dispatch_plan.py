@@ -218,3 +218,33 @@ def test_fence_patterns_stay_shared_with_report_block() -> None:
     # plan parser imports them (one fence grammar, D11/D14).
     assert re.compile(FENCE_OPENER_PATTERN).match("```text") is not None
     assert re.compile(FENCE_CLOSER_PATTERN).match("```") is not None
+
+
+def test_docs_only_marker_parsed() -> None:
+    # D8's explicit marker: the Covers block carries a line starting
+    # exactly ``- **docs-only**`` — the dispatcher's mark, never
+    # inferred. The marker line is part of the Covers block.
+    marked = _synthetic(
+        "# T\n\n"
+        "## 9. Chunk 9 — the marked chunk (`dx/marked`, #1)\n\n"
+        "- **Covers**: the marked chunk.\n"
+        "- **docs-only**: documentation only, the dispatcher's own mark.\n\n"
+        "**Prompt 9.1 (planning):**\n\n"
+        "```text\nbody\n```\n"
+    )
+    result = parse_dispatch_plan(marked)
+    assert isinstance(result, ParsedDispatchPlan)
+    nine = result.chunks[0]
+    assert nine.docs_only is True
+    assert any(line.startswith("- **docs-only**") for line in nine.covers_lines)
+    # The unmarked chunk stays False (the default; never inferred).
+    unmarked = _synthetic(
+        "# T\n\n"
+        "## 9. Chunk 9 — the plain chunk (`dx/plain`, #1)\n\n"
+        "- **Covers**: the plain chunk.\n\n"
+        "**Prompt 9.1 (planning):**\n\n"
+        "```text\nbody\n```\n"
+    )
+    result = parse_dispatch_plan(unmarked)
+    assert isinstance(result, ParsedDispatchPlan)
+    assert result.chunks[0].docs_only is False

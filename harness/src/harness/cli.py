@@ -2089,6 +2089,7 @@ def _run_dispatch_run(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
         no_merge=flags.get("no_merge") is True,
         milestone=_optional_str(flags, "milestone"),
         from_state=from_state,
+        compressed=compressed,
     )
     orchestrator, ledger, issues_conn = _dispatch_seams(seams)
     with closing(ledger), closing(issues_conn):
