@@ -33,6 +33,14 @@ class PromptNotFound(HarnessError):
 
     exit_code = ExitCode.REFUSED
 
+    def __init__(self, message: str, *, chunk: int, stage: int) -> None:
+        super().__init__(message)
+        self.chunk = chunk
+        self.stage = stage
+
+    def detail(self) -> dict[str, object]:
+        return {"chunk": self.chunk, "stage": self.stage}
+
 
 @dataclass(frozen=True)
 class PromptPart:
@@ -73,9 +81,9 @@ def build_prompt(
         None,
     )
     if found is None:
-        error = PromptNotFound(f"no Prompt {chunk}.{stage} in the parsed plan")
-        error.detail = {"chunk": chunk, "stage": stage}
-        raise error
+        raise PromptNotFound(
+            f"no Prompt {chunk}.{stage} in the parsed plan", chunk=chunk, stage=stage
+        )
     parts = [
         PromptPart(
             kind=KIND_DISCIPLINE, text=discipline if discipline is not None else render_discipline()

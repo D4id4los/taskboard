@@ -28,9 +28,17 @@ class CodingPlanEndpointRefused(HarnessError):
     z.ai's terms limit the Coding Plan to officially supported tools
     (design fact 22, ruling Q3); the harness never sends that plan's
     key, so the refusal precedes any transport and makes no network
-    call. ``detail`` carries ``base_url`` and ``marker``."""
+    call. ``detail()`` carries ``base_url`` and ``marker``."""
 
     exit_code = ExitCode.REFUSED
+
+    def __init__(self, message: str, *, base_url: str, marker: str) -> None:
+        super().__init__(message)
+        self.base_url = base_url
+        self.marker = marker
+
+    def detail(self) -> dict[str, object]:
+        return {"base_url": self.base_url, "marker": self.marker}
 
 
 class Transport(HarnessError):

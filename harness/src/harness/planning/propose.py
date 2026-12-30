@@ -50,6 +50,19 @@ from harness.prompts import templates
 _REJECTED_REASON = "proposal_rejected"
 
 
+class DispatchPlanOutRefused(Usage):
+    """The proposal's ``--out`` basename ends in ``-dispatch-plan`` (exit
+    4): a proposal is an input to acceptance, never a dispatch plan
+    (AGENTS §7, D10). ``detail()`` carries the refused path."""
+
+    def __init__(self, message: str, *, out: str) -> None:
+        super().__init__(message)
+        self.out = out
+
+    def detail(self) -> dict[str, object]:
+        return {"out": self.out}
+
+
 @dataclass(frozen=True)
 class DossierEntry:
     """One dossier row: the ranked facts plus the body excerpt (D10)."""
@@ -239,9 +252,9 @@ def _refuse_dispatch_plan_out(out_json: Path, out_md: Path) -> None:
             if stem.endswith(suffix):
                 stem = stem[: -len(suffix)]
         if stem.endswith("-dispatch-plan"):
-            error = Usage("the proposal's --out basename may not end in -dispatch-plan")
-            error.detail = {"out": str(path)}
-            raise error
+            raise DispatchPlanOutRefused(
+                "the proposal's --out basename may not end in -dispatch-plan", out=str(path)
+            )
 
 
 def _log(

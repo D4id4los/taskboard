@@ -45,14 +45,16 @@ SCHEMA_NAME = "response"
 
 
 class LlmHttpError(HarnessError):
-    """A 4xx reply — typed, never retried (exit 5). ``detail`` carries the status."""
+    """A 4xx reply — typed, never retried (exit 5). ``detail()`` carries the status."""
 
     exit_code = ExitCode.TOOLING
 
     def __init__(self, status: int) -> None:
         super().__init__(f"HTTP {status}")
         self.status = status
-        self.detail = {"status": status}
+
+    def detail(self) -> dict[str, object]:
+        return {"status": self.status}
 
 
 @dataclass(frozen=True)
@@ -103,9 +105,10 @@ def _refuse_coding_plan(base_url: str) -> None:
         return
     error = CodingPlanEndpointRefused(
         f"base_url carries the Coding Plan marker {marker} "
-        f"(refused markers: {', '.join(CODING_PLAN_MARKERS)})"
+        f"(refused markers: {', '.join(CODING_PLAN_MARKERS)})",
+        base_url=base_url,
+        marker=marker,
     )
-    error.detail = {"base_url": base_url, "marker": marker}
     raise error
 
 

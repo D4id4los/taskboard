@@ -104,11 +104,32 @@ class ConfigUnsupported(HarnessError):
 
     exit_code = ExitCode.TOOLING
 
+    def __init__(self, message: str, *, version: object) -> None:
+        super().__init__(message)
+        self.version = version
+
+    def detail(self) -> dict[str, object]:
+        # A non-int version stays out of the payload: the detail mapping
+        # carries typed scalar evidence only.
+        return {"version": self.version if isinstance(self.version, int) else None}
+
 
 class ConfigInvalid(HarnessError):
-    """A malformed provider table (exit 5). ``detail`` names the table."""
+    """A malformed provider table (exit 5). ``detail()`` names the table
+    when the failure is one table's; a whole-file parse failure carries
+    no table."""
 
     exit_code = ExitCode.TOOLING
+
+    def __init__(self, cause: str, *, table: str | None = None) -> None:
+        super().__init__(cause)
+        self.cause = cause
+        self.table = table
+
+    def detail(self) -> dict[str, object]:
+        if self.table is None:
+            return {}
+        return {"table": self.table}
 
 
 @dataclass(frozen=True)
@@ -132,9 +153,7 @@ class ProviderConfig:
 
 
 def _invalid(table: str, why: str) -> ConfigInvalid:
-    error = ConfigInvalid(f"provider table {table!r} is malformed: {why}")
-    error.detail = {"table": table}
-    return error
+    return ConfigInvalid(f"provider table {table!r} is malformed: {why}", table=table)
 
 
 def _refuse_at_load(base_url: str) -> None:
@@ -142,9 +161,11 @@ def _refuse_at_load(base_url: str) -> None:
     marker = coding_plan_marker_of(base_url)
     if marker is None:
         return
-    error = CodingPlanEndpointRefused(f"configured base_url carries the marker {marker}")
-    error.detail = {"base_url": base_url, "marker": marker}
-    raise error
+    raise CodingPlanEndpointRefused(
+        f"configured base_url carries the marker {marker}",
+        base_url=base_url,
+        marker=marker,
+    )
 
 
 def _guard_key_file(key_file: str) -> None:
@@ -261,9 +282,9 @@ def load_provider_config(
         raise ConfigInvalid(f"config.toml does not parse: {error.__class__.__name__}") from error
     version = raw.get("version")
     if version != 1:
-        version_error = ConfigUnsupported(f"config.toml version {version!r} is not supported")
-        version_error.detail = {"version": version if isinstance(version, int) else None}
-        raise version_error
+        raise ConfigUnsupported(
+            f"config.toml version {version!r} is not supported", version=version
+        )
     return ProviderConfig(
         http=_http_table(raw.get("http")), runners=_runner_tables(raw.get("runner"))
     )
