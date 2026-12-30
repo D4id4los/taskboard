@@ -201,3 +201,65 @@ def pr_checks_json(*names: str) -> bytes:
             for name in names
         ]
     ).encode()
+
+
+def pr_view_object(**fields: Any) -> bytes:
+    """A single-object CLI read stdout (``gh pr view --json``); the
+    caller supplies exactly the fields its carrier expects (F-P4)."""
+    return json.dumps(dict(fields)).encode()
+
+
+def ruleset_list_json(*rows: dict[str, Any]) -> bytes:
+    """F-P7: the ``repos/<slug>/rulesets`` list rows (no ``rules`` key)."""
+    return json.dumps(list(rows)).encode()
+
+
+def ruleset_list_row(
+    *,
+    ruleset_id: int,
+    enforcement: str = "active",
+    target: str = "branch",
+) -> dict[str, Any]:
+    """One F-P7 list row: ``state`` is null in practice — the active
+    flag is ``enforcement``."""
+    return {
+        "id": ruleset_id,
+        "name": "the ruleset",
+        "enforcement": enforcement,
+        "target": target,
+        "state": None,
+        "source": "repository",
+        "source_type": "Repository",
+    }
+
+
+def ruleset_detail_json(*, ruleset_id: int, contexts: list[str]) -> bytes:
+    """F-P8: one ruleset detail. The measured rule set carries the four
+    rule types; only ``required_status_checks`` carries contexts."""
+    return json.dumps(
+        {
+            "id": ruleset_id,
+            "name": "the ruleset",
+            "enforcement": "active",
+            "target": "branch",
+            "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+            "rules": [
+                {"type": "deletion"},
+                {"type": "non_fast_forward"},
+                {
+                    "type": "pull_request",
+                    "parameters": {"required_approving_review_count": 1},
+                },
+                {
+                    "type": "required_status_checks",
+                    "parameters": {
+                        "do_not_enforce_on_create": False,
+                        "strict_required_status_checks_policy": True,
+                        "required_status_checks": [
+                            {"context": context, "integration_id": None} for context in contexts
+                        ],
+                    },
+                },
+            ],
+        }
+    ).encode()

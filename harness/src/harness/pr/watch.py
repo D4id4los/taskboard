@@ -1,0 +1,291 @@
+"""The ``pr-watch.sh`` wrappers: the status parser, status/wait/rebase.
+
+The script is called, never ported (design §10): its ``--json``
+document is the only check-state source and its exit contract
+(``scripts/pr-watch.sh:46``) is the exit contract. Every child rides
+the injected :class:`harness.runner.SubprocessRunner` as
+``["bash", <script path>, <subcommand>, …]``; the script path resolves
+through :func:`harness.config.script_path` — the copy of the checkout
+the runner sits in. The script's human stdout is never parsed (F-P3).
+
+Every script child logs one ``gate.run`` event after completion (D14);
+the two writing children of the ``pr`` layer additionally log their
+intent before the child runs.
+"""
+
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from harness.clock import Clock
+from harness.errors import ExitCode, Tooling, Usage
+from harness.gh.client import Transport
+from harness.logstore import EventKind, EventStore, append, make_event
+from harness.runner import RunResult, SubprocessRunner
+
+#: The script's own defaults (F-P3), passed through explicitly in argv.
+WAIT_TIMEOUT_MINUTES = 90
+WAIT_INTERVAL_SECONDS = 30
+
+
+# --- the shared script-child seam (used by watch/bundle/merge) ---
+
+
+def log_script_intent(
+    store: EventStore, clock: Clock, *, argv: Sequence[str], subcommand: str
+) -> None:
+    """The before-event of a writing child (D14): the intent survives a
+    kill mid-write."""
+    _log_gate_run(store, clock, argv=argv, subcommand=subcommand, returncode=None)
+
+
+def run_script_child(
+    runner: SubprocessRunner,
+    argv: Sequence[str],
+    *,
+    subcommand: str,
+    store: EventStore,
+    clock: Clock,
+) -> RunResult:
+    """Run one script child and log its ``gate.run`` event after
+    completion (D14: argv, subcommand, returncode)."""
+    result = runner.run(argv)
+    _log_gate_run(store, clock, argv=argv, subcommand=subcommand, returncode=result.returncode)
+    return result
+
+
+def _log_gate_run(
+    store: EventStore,
+    clock: Clock,
+    *,
+    argv: Sequence[str],
+    subcommand: str,
+    returncode: int | None,
+) -> None:
+    data: dict[str, object] = {"argv": list(argv), "subcommand": subcommand}
+    if returncode is not None:
+        data["returncode"] = returncode
+    append(store, make_event(EventKind.GATE_RUN, "harness", data, clock=clock))
+
+
+# --- the typed status surface (D2) ---
+
+
+@dataclass(frozen=True)
+class StatusCounts:
+    """The script's ``counts`` object (``pass`` is a Python keyword, so
+    the field carries the past-participle spelling; the wire keys stay
+    the script's)."""
+
+    passed: int
+    failed: int
+    pending: int
+    skipped: int
+
+
+@dataclass(frozen=True)
+class CheckRow:
+    """One ``checks`` row: class and name required (identity), the
+    duration and url lenient (the script legitimately emits nulls)."""
+
+    name: str
+    check_class: str
+    duration_seconds: int | None
+    url: str | None
+
+
+@dataclass(frozen=True)
+class FailedExcerpt:
+    """One ``failedExcerpts`` row."""
+
+    name: str
+    excerpt: str
+
+
+@dataclass(frozen=True)
+class PrStatus:
+    """The parsed ``status --json`` document."""
+
+    pr: int
+    state: str
+    merge_state_status: str
+    behind: bool
+    head_ref_name: str
+    base_ref_name: str
+    head_ref_oid: str
+    counts: StatusCounts
+    checks: tuple[CheckRow, ...]
+    failed_excerpts: tuple[FailedExcerpt, ...]
+
+
+@dataclass(frozen=True)
+class StatusResult:
+    """The ``pr status`` outcome: the typed status and the script's
+    passthrough exit code (D3)."""
+
+    status: PrStatus
+    exit_code: int
+
+
+def _required_str_field(row: Mapping[str, object], key: str) -> str:
+    value = row.get(key)
+    if not isinstance(value, str):
+        raise Transport(f"the script's document field {key!r} is not a string")
+    return value
+
+
+def _required_bool_field(row: Mapping[str, object], key: str) -> bool:
+    value = row.get(key)
+    if not isinstance(value, bool):
+        raise Transport(f"the script's document field {key!r} is not a boolean")
+    return value
+
+
+def _required_list_field(row: Mapping[str, object], key: str) -> list[object]:
+    value = row.get(key)
+    if not isinstance(value, list):
+        raise Transport(f"the script's document field {key!r} is not an array")
+    return value
+
+
+def _required_count(row: Mapping[str, object], key: str) -> int:
+    value = row.get(key)
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    raise Transport(f"the script's counts field {key!r} is not an integer")
+
+
+def _optional_int_field(row: Mapping[str, object], key: str) -> int | None:
+    value = row.get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _optional_str_field(row: Mapping[str, object], key: str) -> str | None:
+    value = row.get(key)
+    return value if isinstance(value, str) else None
+
+
+def _counts_of(document: Mapping[str, object]) -> StatusCounts:
+    raw = document.get("counts")
+    if not isinstance(raw, dict):
+        raise Transport("the script's document field 'counts' is not an object")
+    return StatusCounts(
+        passed=_required_count(raw, "pass"),
+        failed=_required_count(raw, "fail"),
+        pending=_required_count(raw, "pending"),
+        skipped=_required_count(raw, "skip"),
+    )
+
+
+def _checks_of(document: Mapping[str, object]) -> tuple[CheckRow, ...]:
+    rows: list[CheckRow] = []
+    for raw in _required_list_field(document, "checks"):
+        if not isinstance(raw, dict):
+            raise Transport("a check row is not an object")
+        rows.append(
+            CheckRow(
+                name=_required_str_field(raw, "name"),
+                check_class=_required_str_field(raw, "class"),
+                duration_seconds=_optional_int_field(raw, "durationSeconds"),
+                url=_optional_str_field(raw, "url"),
+            )
+        )
+    return tuple(rows)
+
+
+def _excerpts_of(document: Mapping[str, object]) -> tuple[FailedExcerpt, ...]:
+    rows: list[FailedExcerpt] = []
+    for raw in _required_list_field(document, "failedExcerpts"):
+        if not isinstance(raw, dict):
+            raise Transport("an excerpt row is not an object")
+        rows.append(
+            FailedExcerpt(
+                name=_required_str_field(raw, "name"),
+                excerpt=_required_str_field(raw, "excerpt"),
+            )
+        )
+    return tuple(rows)
+
+
+def parse_status_document(raw: bytes) -> PrStatus:
+    """Parse the script's ``--json`` document into the typed status.
+
+    Identity fields fail loudly on wire drift (D2.15's law applied to
+    the script's wire); ``pr`` arrives as a JSON string (F-P2) and must
+    be a digit string.
+    """
+    try:
+        loaded: object = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise Transport(f"the script's stdout was not JSON: {error.msg}") from error
+    if not isinstance(loaded, dict):
+        raise Transport("the script's document was not a JSON object")
+    raw_pr = _required_str_field(loaded, "pr")
+    if not raw_pr.isdigit():
+        raise Transport("the script's document field 'pr' is not a digit string")
+    return PrStatus(
+        pr=int(raw_pr),
+        state=_required_str_field(loaded, "state"),
+        merge_state_status=_required_str_field(loaded, "mergeStateStatus"),
+        behind=_required_bool_field(loaded, "behind"),
+        head_ref_name=_required_str_field(loaded, "headRefName"),
+        base_ref_name=_required_str_field(loaded, "baseRefName"),
+        head_ref_oid=_required_str_field(loaded, "headRefOid"),
+        counts=_counts_of(loaded),
+        checks=_checks_of(loaded),
+        failed_excerpts=_excerpts_of(loaded),
+    )
+
+
+# --- the verb wrappers ---
+
+
+def status_child_argv(script_path: Path, pr: int) -> list[str]:
+    """The ``status --json`` child argv (D1)."""
+    return ["bash", str(script_path), "status", str(pr), "--json"]
+
+
+def wait_child_argv(
+    script_path: Path, pr: int, *, timeout_minutes: int, interval_seconds: int
+) -> list[str]:
+    """The ``wait`` child argv with the explicit defaults (D4)."""
+    return [
+        "bash",
+        str(script_path),
+        "wait",
+        str(pr),
+        "--timeout",
+        str(timeout_minutes),
+        "--interval",
+        str(interval_seconds),
+    ]
+
+
+def rebase_argv(script_path: Path, pr: int, worktree: Path, *, branch: str | None) -> list[str]:
+    """The ``rebase`` child argv; ``--branch`` rides through when given (D5)."""
+    argv = ["bash", str(script_path), "rebase", str(pr), str(worktree)]
+    if branch is not None:
+        argv.extend(["--branch", branch])
+    return argv
+
+
+def pr_status(
+    runner: SubprocessRunner,
+    script: Path,
+    pr: int,
+    *,
+    store: EventStore,
+    clock: Clock,
+) -> StatusResult:
+    """``pr-watch.sh status <pr> --json`` with D3's exit mapping: the
+    script's 0/1/2/3 pass through as-is; 4 is usage; anything else is
+    could-not-check."""
+    result = run_script_child(
+        runner, status_child_argv(script, pr), subcommand="status", store=store, clock=clock
+    )
+    if result.returncode == int(ExitCode.USAGE):
+        raise Usage
+    if result.returncode not in (0, 1, 2, 3):
+        raise Tooling(f"pr-watch.sh status exited {result.returncode}")
+    return StatusResult(status=parse_status_document(result.stdout), exit_code=result.returncode)
