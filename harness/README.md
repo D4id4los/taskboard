@@ -100,6 +100,57 @@ Live reads against the real repository run only with `HARNESS_SMOKE=1`
 HARNESS_SMOKE=1 uv run pytest tests/smoke
 ```
 
+## The pr verbs (chunk 5)
+
+`harness pr status · wait · rebase · open · bundle · watch-merge ·
+merge` over `src/harness/pr/`. **Wrap, never port**: `pr status`/`wait`/
+`rebase` call `scripts/pr-watch.sh` as children (`["bash", <script>,
+…]`); the script's `--json` document is the *only* check-state source
+and its exit contract (0 ok / 1 red / 2 pending / 3 behind / 4 usage /
+5 conflict) passes through unmapped — `pr status` prints the typed
+table and exits with the script's code. The script's human output is
+never parsed. Script children and the two writes (the rebase child,
+which pushes with `--force-with-lease`, and `pr open`'s `git push -u`)
+log `gate.run` events — intent before a writing child, outcome after.
+
+`pr open` is idempotent by detection: an open PR for the head is
+returned without a push or a second create; otherwise push with `-u`
+first, then the repo-pinned `gh pr create --base main` (the body rides
+`--body-file`, never argv), then a read-back of the head listing.
+
+`pr bundle` is the one-call failure dossier: failed checks with
+excerpts, per Actions-linked failure the full `gh run view
+--log-failed` log (redacted; the last 400 lines in
+`<HARNESS_HOME>/runs/<run>/bundles/bundle-<n>.md`, the complete log
+beside it, numbering monotonic per run directory).
+
+`pr watch-merge` polls `gh pr view --json state,mergeCommit` until
+`MERGED` or `CLOSED` (60 s interval, 600 s timeout — typed
+`WatchTimedOut`, exit 2). It **never merges**.
+
+`pr merge <pr> --verified-sha <sha>` is the only code in the package
+that merges (operator ruling 2026-12-29). Snapshot first (status
+document, draft read, required contexts read live from the repository
+rulesets — never hard-coded), then the guard list, first match wins,
+each a typed refusal with zero merge argv and one `refusal` event:
+`PrNotOpen`, `Draft`, `BaseNotMain`, `RequiredChecksUnknown`,
+`HeadDrifted`, `ChecksFailing`, `ChecksPending` (pending rows *or* a
+required context with no check row), `MergeStateNotClean`. The argv is
+exactly `gh pr merge <n> --repo D4id4los/taskboard --rebase` — never
+`--admin`, never `--auto`, never another method; a GitHub refusal is
+the typed `MergeRefused` and is never retried; the merge is confirmed
+through `watch-merge`. Known debt: the script's `wait` can exit 0 in
+the seconds after a push before any check has registered (#2415) —
+`pr wait` inherits that false green (wrap, never port); `pr merge` is
+immune (the zero-check snapshot refuses above).
+
+Exit codes: `status` passes the script's 0/1/2/3 through (4 usage, 5
+tooling); `wait` 0 green/closed, 1 failing, 2 pending-timeout, 3
+behind-or-dirty; `rebase` 0, 4 (usage), 5 (`RebaseConflict`, the
+script's conflict contract); `open` 0 (3 refusing main); `bundle` 0;
+`watch-merge` 0 terminal / 2 timed out; `merge` 0 confirmed / 3
+refused / 2 confirmation timed out / 5 transport.
+
 ## The commit verbs (chunk 6)
 
 The commit-message and commit-diff lints (design §11) over the
