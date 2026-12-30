@@ -366,3 +366,21 @@ rules it produced live in §2 and §3.
   caps hold, and it runs in the pre-commit hook and one CI step
   (#1834: provided it does not lengthen the CI full run; it is a few
   grep/awk calls, no build).
+
+* 10. The pipeline harness (2026-12-30, #2391)
+
+The mechanical duties this file assigns to the dispatcher — the
+admission caps and staggers (§2), the CI watch and the merge on
+green, the teardown and the at-merge closures (§2), stage-exit
+verification and resume-over-redo (§3, §4) — run as =harness
+dispatch= commands from the =harness/= package (pipeline-harness
+chunks 8-9). What stays human: the acceptance gates before
+dispatch (design, UX rulings, the chunking decision), the choice
+of what to dispatch and when, and every operator ruling this file
+records. The agent-facing read-only surface is the workspace skill
+=.agents/skills/harness-read/SKILL.md=; =harness status=, =harness
+usage report= and =harness milestone progress= are the reporting
+verbs. Design:
+=.artifacts/plans/2026-12-29-pipeline-harness-design-plan.md=;
+dispatch:
+=.artifacts/plans/2026-12-29-pipeline-harness-implementation-dispatch-plan.md=.
