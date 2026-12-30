@@ -118,6 +118,31 @@ def pull_get(client: GhClient, ref: int | str) -> Pull:
     return Pull.from_cli_json(payload)
 
 
+def pull_body_argv(number: int) -> list[str]:
+    """The body read's argv (stage-1 plan D18): the gh field spelling
+    stays in the gh layer, so ``dispatch/`` never sees it."""
+    return [
+        "gh",
+        "pr",
+        "view",
+        str(number),
+        "--repo",
+        REPOSITORY_SLUG,
+        "--json",
+        "body",
+    ]
+
+
+def pull_body(client: GhClient, number: int) -> str:
+    """The PR body text (D18): a null body reads as the empty string —
+    the caller decides what emptiness means."""
+    payload = client.call_json(pull_body_argv(number), write=False)
+    if not isinstance(payload, dict):
+        raise Transport("gh pr view stdout was not a JSON object")
+    body = optional_str(payload, "body")
+    return body if body is not None else ""
+
+
 def pull_checks(client: GhClient, number: int) -> tuple[Check, ...]:
     rows = rows_of(
         client.call_json(pull_checks_argv(number), write=False),
