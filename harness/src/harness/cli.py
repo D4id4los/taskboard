@@ -86,6 +86,7 @@ from harness.dispatch.scheduler import (
     SchedulerSeams,
     run_ready_chunks,
 )
+from harness.dispatch.usage import aggregate_usage, usage_rows
 from harness.errors import ExitCode, HarnessError, Refused, Tooling, Usage, exit_code_for
 from harness.gates.status import GateStatus, gates_status
 from harness.gh.client import GhClient
@@ -2288,6 +2289,86 @@ VERBS_DISPATCH: dict[tuple[str, str], VerbSpec] = {
     ),
 }
 
+
+# --- chunk-9 usage verb wiring (stage-1 chunk-9 plan D5): the report
+# --- reads the ledger's stage runs and folds them; exit 0 always (a
+# --- report never refuses). ---
+
+
+def _usage_cell(value: int | None) -> str:
+    return "-" if value is None else str(value)
+
+
+def _run_usage_report(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    since_raw = _optional_str(flags, "since")
+    since: str | None = None
+    if since_raw is not None:
+        # The same --until grammar as issue snooze (D5), over the
+        # injected clock's now.
+        since = issues_due.parse_until(since_raw, now=seams.clock.now()).isoformat()
+    home = harness_home(seams.env)
+    ledger = dispatch_ledger.connect(home / dispatch_ledger.LEDGER_DB_NAME)
+    dispatch_ledger.migrate(ledger)
+    with closing(ledger):
+        rows = usage_rows(ledger, since_started_at=since)
+    groups = aggregate_usage(rows)
+    return VerbOutput(
+        json_payload={
+            "count": len(groups),
+            "groups": [
+                {
+                    "chunk": group.chunk,
+                    "stage": group.stage,
+                    "model": group.model,
+                    "attempts": group.attempts,
+                    "retries": group.retries,
+                    "prompt_tokens": group.prompt_tokens,
+                    "completion_tokens": group.completion_tokens,
+                    "total_tokens": group.total_tokens,
+                    "unknown_stages": group.unknown_stages,
+                }
+                for group in groups
+            ],
+        },
+        headers=(
+            "chunk",
+            "stage",
+            "model",
+            "attempts",
+            "retries",
+            "prompt",
+            "completion",
+            "total",
+            "unknown",
+        ),
+        rows=tuple(
+            (
+                str(group.chunk),
+                str(group.stage),
+                group.model or "-",
+                str(group.attempts),
+                str(group.retries),
+                _usage_cell(group.prompt_tokens),
+                _usage_cell(group.completion_tokens),
+                _usage_cell(group.total_tokens),
+                str(group.unknown_stages),
+            )
+            for group in groups
+        ),
+    )
+
+
+#: The chunk-9 usage verb (stage-1 chunk-9 plan D5).
+VERBS_USAGE: dict[tuple[str, str], VerbSpec] = {
+    ("usage", "report"): VerbSpec(
+        noun="usage",
+        verb="report",
+        schema="harness/usage/report",
+        flags=(FlagSpec(name="--since", dest="since"),),
+        run=_run_usage_report,
+    ),
+}
+
 # --- chunk-4 worktree/cache/gates verb wiring: construct the seams,
 # --- call the library verbs, map the typed results to a VerbOutput
 # --- (D17's exit codes live here; the library stays contract-free). ---
@@ -2756,7 +2837,8 @@ VERBS_LLM: dict[tuple[str, str], VerbSpec] = {
 #: The whole surface: foundation plus the chunk-2 gh verbs, chunk 3's
 #: store verbs, chunk 4's worktree/cache/gates verbs, the chunk-6
 #: commit verbs, the chunk-5 pr verbs, the chunk-7 llm/plan/prompt
-#: verbs, chunk 10's git verbs, and chunk 8's dispatch verbs.
+#: verbs, chunk 10's git verbs, chunk 8's dispatch verbs, and chunk 9's
+#: usage verb.
 VERBS: dict[tuple[str, str], VerbSpec] = {
     **_VERBS_FOUNDATION,
     **VERBS_GH,
@@ -2766,6 +2848,7 @@ VERBS: dict[tuple[str, str], VerbSpec] = {
     **VERBS_LLM,
     **VERBS_GIT,
     **VERBS_DISPATCH,
+    **VERBS_USAGE,
 }
 
 
