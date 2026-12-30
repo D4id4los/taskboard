@@ -44,9 +44,7 @@ from harness.planning.proposal import (
     from_mapping,
     validate_proposal,
 )
-
-#: The proposal templates live beside the gh templates (D1).
-_TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates" / "prompts"
+from harness.prompts import templates
 
 #: The refusal detail's reason kind for an exhausted loop.
 _REJECTED_REASON = "proposal_rejected"
@@ -176,9 +174,9 @@ def render_dossier_markdown(dossier: Dossier) -> str:
 
 
 def render_prompt(dossier: Dossier) -> str:
-    """The ``propose.md`` template over the dossier (the gh/templates idiom:
-    a missing template fails loudly)."""
-    template = (_TEMPLATE_DIR / "propose.md").read_text(encoding="utf-8")
+    """The ``propose.md`` template over the dossier (the shared prompt
+    loader; a missing template fails loudly)."""
+    template = templates.load("propose.md")
     return template.format(
         max_issues_per_chunk=MAX_CHUNK_ISSUES,
         max_chunks=MAX_PROPOSED_CHUNKS,
