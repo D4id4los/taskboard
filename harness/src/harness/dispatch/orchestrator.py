@@ -5,9 +5,10 @@ decisions D5-D9, D14-D16): ``dispatch run``, ``finish``, ``resume``,
 The law this module implements:
 
 - The harness merges ONLY through chunk 5's guarded ``pr merge`` —
-  never around it, never with a pending or failing check; the
-  supervised ``--no-merge`` run parks at ``ready_for_merge`` and the
-  dispatcher performs the first merge by hand (design §17 point B).
+  never around it, never with a pending or failing check;
+  ``--no-merge`` parks at ``ready_for_merge``. The §17 point-B
+  staging (first merge by hand) ended with chunk 9 (#2391): the
+  default is the unattended merge through the same guards.
 - It waits where an agent would have been killed (a floor, a stagger,
   a CI watch) and never asks an agent to wait (P3).
 - Every state transition is written to the ledger before it is applied
