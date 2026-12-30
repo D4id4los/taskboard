@@ -1,0 +1,10 @@
+┌────────────┬─────────────────────────────────┐
+│ section    │ summary                         │
+├────────────┬─────────────────────────────────┤
+│ due        │ 1 due                           │
+│ queue      │ 4 cached; top: #2182 actionable │
+│ milestones │ 2 milestones; 3 open / 1 closed │
+│ worktrees  │ 3 lanes; 1 active, 1 dirty      │
+│ runs       │ 1 in flight                     │
+│ prs        │ 1 watched; 1 green              │
+└────────────┴─────────────────────────────────┘

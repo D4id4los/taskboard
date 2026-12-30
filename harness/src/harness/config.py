@@ -91,6 +91,10 @@ FIXUP_MAX_ATTEMPTS = 3
 #: the wait between polls when a launch is blocked on a completion.
 SCHEDULER_POLL_SECONDS = 30
 
+#: The status view's ranked-queue depth (stage-1 chunk-9 plan D4): the
+#: entries the JSON carries; the summary cell counts the whole queue.
+STATUS_QUEUE_TOP = 5
+
 #: The scheduler's default parallelism (ruling Q4's default, stage-1
 #: chunk-9 plan D1); ``--max-parallel`` overrides it, the cap of
 #: MAX_LIVE_SESSIONS bounds it.
