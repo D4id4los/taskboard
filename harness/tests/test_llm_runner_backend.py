@@ -72,6 +72,39 @@ def test_builds_argv_from_spec() -> None:
     assert argv == ["opencode", "run", "--format", "json", "reply with json"]
 
 
+def test_model_flag_selects_the_model_before_the_prompt() -> None:
+    # D4 extension (recorded): a runner that serves several models takes
+    # the selection on its command line — opencode's --model flag (fact
+    # 5) — inserted before the trailing positional prompt.
+    spec = RunnerSpec(
+        command="opencode",
+        argv_prefix=("run", "--format", "json"),
+        argv_suffix=(),
+        model_flag=("--model",),
+        text_key="text",
+        usage_key="",
+        models=("lmstudio/glm-4.7-flash",),
+    )
+    argv = build_argv(spec, "reply", model="lmstudio/glm-4.7-flash")
+    assert argv == [
+        "opencode",
+        "run",
+        "--format",
+        "json",
+        "--model",
+        "lmstudio/glm-4.7-flash",
+        "reply",
+    ]
+    # No model_flag (or no model): the selection is the tool's default.
+    assert build_argv(_SPEC, "reply", model="whatever") == [
+        "opencode",
+        "run",
+        "--format",
+        "json",
+        "reply",
+    ]
+
+
 def test_zcode_shape_takes_the_prompt_after_prompt_flag() -> None:
     spec = RunnerSpec(
         command="zcode-cli",

@@ -17,6 +17,7 @@ The provider file is ``<harness_home>/config.toml`` (never committed;
     [runner.opencode]                        # one table per runner backend
     argv_prefix = ["run", "--format", "json"]
     argv_suffix = []
+    model_flag = ["--model"]                 # the model selection lands before the prompt
     text_key  = "text"                       # documented-contract default; the probe verifies
     usage_key = ""
     models    = ["lmstudio/qwen/qwen3-coder-30b"]
@@ -76,6 +77,7 @@ _RUNNER_DEFAULTS: Mapping[str, RunnerSpec] = {
         text_key="text",
         usage_key="",
         models=(),
+        model_flag=("--model",),
     ),
     "zcode-cli": RunnerSpec(
         command="zcode-cli",
@@ -212,7 +214,12 @@ def _runner_spec(name: str, value: object) -> RunnerSpec:
     )
     prefix = value.get("argv_prefix", list(default.argv_prefix))
     suffix = value.get("argv_suffix", list(default.argv_suffix))
-    for label, tokens in (("argv_prefix", prefix), ("argv_suffix", suffix)):
+    model_flag = value.get("model_flag", list(default.model_flag))
+    for label, tokens in (
+        ("argv_prefix", prefix),
+        ("argv_suffix", suffix),
+        ("model_flag", model_flag),
+    ):
         if not isinstance(tokens, list) or not all(isinstance(token, str) for token in tokens):
             raise _invalid(f"runner.{name}", f"{label} must be an array of strings")
     text_key = value.get("text_key", default.text_key)
@@ -232,6 +239,7 @@ def _runner_spec(name: str, value: object) -> RunnerSpec:
         text_key=text_key,
         usage_key=usage_key,
         models=tuple(models),
+        model_flag=tuple(model_flag),
     )
 
 
