@@ -61,6 +61,43 @@ PREWARM_TIMEOUT_SECONDS = 3600
 #: The ``wt status --watch`` refresh interval (D18).
 STATUS_WATCH_SECONDS = 30
 
+# --- the dispatch orchestrator's bounds (stage-1 plan D8, §7): the
+# --- project's numeric facts sit in exactly one module (design §4). ---
+
+#: The admission's memory floor, cross-referenced with the memory
+#: gate's own ``MEMORY_GATE_MIN_AVAIL_MIB`` default (memory-gate.sh) —
+#: never re-derived (P2).
+MEMORY_FLOOR_MIB = 8192
+
+#: The resource law's cap (docs/agent_dispatch.org §2): live stage
+#: sessions in the ledger plus the dispatcher's own suite run.
+MAX_LIVE_SESSIONS = 3
+
+#: The staggered-starts bound of the resource law: the last live start
+#: must be at least this many seconds ago (agent_dispatch §2).
+STAGGER_SECONDS = 180
+
+#: The admission wait loop's total deadline; exceeding it fails the run
+#: resumably (``resume`` re-enters admission).
+ADMISSION_WAIT_SECONDS = 3600
+
+#: The admission loop's poll interval when a non-stagger wait applies.
+ADMISSION_POLL_SECONDS = 30
+
+#: The harness's dead-child backstop for one agent stage (agent_dispatch
+#: §7: L-sized chunks run 90-210 minutes — the bound is wide margin).
+AGENT_TIMEOUT_SECONDS = 14400
+
+#: The fixup loop's attempt bound (design §13: at most three attempts).
+FIXUP_MAX_ATTEMPTS = 3
+
+#: The prompt ceiling before any spawn (D13): a single argv element's
+#: MAX_ARG_STRLEN (128 KiB) with margin. A refusal, never a truncation.
+PROMPT_MAX_BYTES = 122880
+
+#: The abort path's SIGTERM-to-SIGKILL grace (D8).
+ABORT_GRACE_SECONDS = 10
+
 
 @dataclass(frozen=True)
 class VersionInfo:
