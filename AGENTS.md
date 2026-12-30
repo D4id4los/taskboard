@@ -208,6 +208,21 @@ implementation specs into the root directory or source folders.
   (`.artifacts/templates/stage-digests/<planner|implementer|reviewer>.md`,
   adopted 2026-12-12, #1832); `scripts/stage-digest-check.sh` is the
   digests' drift gate.
+- **The pipeline harness (2026-12-30, #2391)**: the dispatch
+  protocol's mechanical duties run as a script — the `harness/`
+  package at the repository root. `harness dispatch
+  run/status/resume/finish/abort` drives a chunk through the three
+  stages, admission (cap + stagger), the CI watch, the merge on green,
+  the at-merge closures and the teardown; `harness status`,
+  `harness usage report` and `harness milestone progress` report.
+  What stays human: the acceptance gates before dispatch (design, UX
+  rulings, the chunking decision), the dispatch decision itself, and
+  every operator ruling this file records. The agent-facing read-only
+  surface is the workspace skill
+  `.agents/skills/harness-read/SKILL.md`. Design:
+  `.artifacts/plans/2026-12-29-pipeline-harness-design-plan.md`;
+  dispatch:
+  `.artifacts/plans/2026-12-29-pipeline-harness-implementation-dispatch-plan.md`.
 - **UX journey plans**: a plan or design round that adds or changes a
   user-visible capability (any new verb, badge, view, or setting a human
   can perceive or act on; pure engine/storage/sync internals exempt)
