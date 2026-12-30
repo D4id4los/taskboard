@@ -333,6 +333,23 @@ def test_refusal_merge_state_not_clean(
     assert isinstance(error, MergeStateNotClean) and error.state == "BEHIND"
 
 
+def test_refusal_zero_check_snapshot_is_pending_missing_all(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock, sleeper_recorder: RecordingSleeper
+) -> None:
+    # The post-push window where no check has registered yet (#2415's
+    # zero-check document): every required context has no check row, so
+    # the merge refuses as ChecksPending with all contexts missing —
+    # the exact snapshot the false green would have waved through.
+    path = _merge_script(fake_runner, document=status_document(state="OPEN", head_ref_oid=_HEAD))
+    error = _guard_expected(
+        fake_runner, path, tmp_path, fake_clock, sleeper_recorder, expected=ChecksPending
+    )
+    assert isinstance(error, ChecksPending)
+    assert error.pending == ()
+    assert error.missing_required == _MEASURED
+    _no_merge_argv(fake_runner)
+
+
 def _no_merge_argv(runner: FakeRunner) -> None:
     pairs = {(call[i], call[i + 1]) for call in runner.calls for i in range(len(call) - 1)}
     assert ("pr", "merge") not in pairs

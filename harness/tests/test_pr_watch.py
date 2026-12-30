@@ -245,6 +245,9 @@ def test_wait_child_argv_carries_defaults_and_overrides() -> None:
 def test_wait_green_on_child_exit_0_open(
     fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
 ) -> None:
+    # The default document carries zero checks: exit 0 + OPEN + an empty
+    # table is the script's post-push false green (#2415) — the wrapper
+    # passes it through (D4's table); pr merge refuses this snapshot.
     path = _script_wait(fake_runner, returncode=0, document=status_document())
     outcome = pr_wait(
         fake_runner,
