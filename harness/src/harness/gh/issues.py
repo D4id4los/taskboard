@@ -30,13 +30,19 @@ from harness.gh.client import (
     unlink_quietly,
 )
 from harness.gh.labels import (
+    FLAKY_EXCEPTION_SET,
     LABEL_KINDS,
     OPTIONAL_LABELS,
     LabelSchemaViolation,
     UnknownLabel,
     validate_labels,
 )
-from harness.gh.templates import render_evidence_comment, render_issue_body
+from harness.gh.templates import (
+    render_evidence_comment,
+    render_flaky_issue_body,
+    render_flaky_observation,
+    render_issue_body,
+)
 
 
 @dataclass(frozen=True)
@@ -670,3 +676,113 @@ def issue_link(client: GhClient, a: int, b: int, *, kind: str) -> CommentRef:
         return existing
     line = LINK_LINE_FORMATS[kind].format(number=b)
     return _post_marked_comment(client, a, verb="issue_link", key=key, body=line)
+
+
+# --- the flaky-test bookkeeping (D14-D18): search first, then one
+# --- idempotent observation on the existing issue or exactly one new
+# --- issue carrying exactly the validator's exception set. A flaky
+# --- record is bookkeeping around a judgement that stays human: no
+# --- test is fixed, no product file changes. ---
+
+
+#: The search-first scan's cap (D15): hitting it means the scan would
+#: be partial and could file a duplicate — typed Tooling, never a
+#: silent partial record (the ``issues_labels_scan`` floor law).
+FLAKY_SEARCH_LIMIT = 30
+
+
+def flaky_title(binary: str, test: str, context: str) -> str:
+    """The recorded title grammar (D14): ``flaky-test: <binary> <test>
+    (<context>)`` — design §7's grammar, the watchlist pass's house
+    convention; ``context`` is the Why-filed slot."""
+    return f"flaky-test: {binary} {test} ({context})"
+
+
+def flaky_search_argv(test: str, *, limit: int) -> list[str]:
+    """The search-first carrier (D15): open ``flaky-test`` issues only —
+    closed flaky issues are archived (AGENTS §7) and the recorder never
+    reopens, so both paths agree on the corpus."""
+    return [
+        "gh",
+        "search",
+        "issues",
+        "--repo",
+        REPOSITORY_SLUG,
+        test,
+        "--label",
+        "flaky-test",
+        "--state",
+        "open",
+        "--limit",
+        str(limit),
+        "--json",
+        "number,title,state,updatedAt",
+    ]
+
+
+def match_flaky_issue(test: str, issues: Iterable[Issue]) -> Issue | None:
+    """The first issue (number ascending — a total order independent of
+    gh's relevance order) whose title contains ``test`` (case-sensitive:
+    test ids are code identifiers); ``None`` otherwise (D15)."""
+    for issue in sorted(issues, key=lambda row: row.number):
+        if test in issue.title:
+            return issue
+    return None
+
+
+@dataclass(frozen=True)
+class Appended:
+    """The observation landed on the existing flaky issue."""
+
+    issue: int
+    title: str
+    comment: CommentRef
+
+
+@dataclass(frozen=True)
+class Recorded:
+    """A new flaky issue was filed."""
+
+    title: str
+    issue: IssueRef
+
+
+FlakyOutcome = Appended | Recorded
+
+
+def issue_flaky_record(
+    client: GhClient,
+    *,
+    test: str,
+    observation: str,
+    binary: str | None = None,
+    context: str | None = None,
+) -> FlakyOutcome:
+    """Search first (D15); a hit appends one marked observation comment
+    (D16 — a replay returns the existing comment with zero writes); no
+    hit files exactly one issue with exactly ``{flaky-test, watchlist,
+    testing}`` (D17 — ``issue_create``'s full validator and duplicate
+    guard stay in force). ``binary``/``context`` are required only on
+    the create path, after the search and before any write (D18)."""
+    rows = rows_of(
+        client.call_json(flaky_search_argv(test, limit=FLAKY_SEARCH_LIMIT), write=False),
+        "gh search issues stdout was not a JSON array of objects",
+    )
+    if len(rows) >= FLAKY_SEARCH_LIMIT:
+        raise Tooling("flaky-issue search hit the limit; the scan would be partial")
+    hit = match_flaky_issue(test, (Issue.from_cli_json(row) for row in rows))
+    if hit is not None:
+        comment = issue_comment(
+            client, hit.number, render_flaky_observation(test=test, observation=observation)
+        )
+        return Appended(issue=hit.number, title=hit.title, comment=comment)
+    if binary is None or context is None:
+        raise Usage("flaky-record needs --binary and --context to file a new issue")
+    title = flaky_title(binary, test, context)
+    ref = issue_create(
+        client,
+        title=title,
+        body=render_flaky_issue_body(test=test, observation=observation, context=context),
+        labels=sorted(FLAKY_EXCEPTION_SET),
+    )
+    return Recorded(title=title, issue=ref)
