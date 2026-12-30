@@ -1,0 +1,675 @@
+"""The orchestrator loop (stage-1 plan §11, §13 phase F; design §13).
+
+Every test runs the whole fixture world: real git in the throwaway
+repository pair, the scripted agent runner, scripted ``gh``/``bash``
+children, the ledger and the injected clock and sleeper. Typed
+assertions on the ledger rows, the outcome verdicts and the recorded
+child argvs — never message text.
+"""
+
+import json
+from pathlib import Path
+
+import pytest
+from fixtures.agent_runner import AgentPlaybook
+from fixtures.dispatch_world import ISSUE, World, make_world, stage_report_text
+from fixtures.gh_json import api_ok
+
+from harness.config import FIXUP_MAX_ATTEMPTS
+from harness.dispatch.ledger import (
+    RunState,
+    get_or_create_run,
+    get_run,
+    record_exit,
+    record_spawn,
+)
+from harness.dispatch.orchestrator import (
+    RunSpec,
+    Verdict,
+    abort_run,
+    finish_run,
+    resume_run,
+    run_dispatch,
+)
+from harness.errors import Usage
+from harness.logstore import EventKind, show_events
+from harness.runner import FakeResult
+
+_MERGE_SHA = "merge" + "0" * 37
+
+
+def _spec(
+    world: World,
+    *,
+    no_merge: bool = True,
+    milestone: str | None = None,
+    from_state: RunState | None = None,
+) -> RunSpec:
+    return RunSpec(
+        plan_path=world.plan_path,
+        chunk=9,
+        no_merge=no_merge,
+        milestone=milestone,
+        from_state=from_state,
+    )
+
+
+def _gh_pulls(world: World, count: int, head_oid: str = "0" * 40) -> None:
+    """Plain pull-row reads (entry points that never verify a body)."""
+    for _ in range(count):
+        world.script_gh(FakeResult(returncode=0, stdout=world.pull_row(ISSUE, head_oid)))
+
+
+def _stage3_reads(world: World, *, parked_pulls: int = 1) -> None:
+    """The stage-3 verification's reads (pull row + body) plus the
+    fresh P6 record read, plus the parked outcome's URL reads."""
+    world.script_pull()
+    world.script_gh(
+        FakeResult(returncode=0, stdout=json.dumps({"body": f"Closes #{ISSUE}"}).encode())
+    )
+    world.script_pull()
+    for _ in range(parked_pulls):
+        world.script_pull()
+
+
+def _merge_children(world: World) -> None:
+    """The gh children of a successful guarded merge plus the inline
+    finish's confirmation: draft read, rulesets list + detail, the merge
+    call, the merge confirmation, the finish confirmation."""
+    world.script_gh(
+        FakeResult(returncode=0, stdout=json.dumps({"isDraft": False}).encode()),
+        api_ok(b'[{"id": 1, "enforcement": "active", "target": "branch"}]'),
+        api_ok(
+            b'{"rules": [{"type": "required_status_checks",'
+            b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
+        ),
+        FakeResult(returncode=0),  # the merge call itself
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": _MERGE_SHA}}).encode(),
+        ),
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": _MERGE_SHA}}).encode(),
+        ),
+    )
+
+
+def _refusal_children(world: World) -> None:
+    """The merge guards pass; the merge call itself is refused."""
+    world.script_gh(
+        FakeResult(returncode=0, stdout=json.dumps({"isDraft": False}).encode()),
+        api_ok(b'[{"id": 1, "enforcement": "active", "target": "branch"}]'),
+        api_ok(
+            b'{"rules": [{"type": "required_status_checks",'
+            b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
+        ),
+        FakeResult(returncode=1, stderr=b"refused"),
+    )
+
+
+def _closure_children(world: World, *, body: str) -> None:
+    world.script_gh(
+        FakeResult(returncode=0, stdout=json.dumps({"body": body}).encode()),
+        api_ok(b"[]"),  # the marker scan
+        api_ok(b'{"id": 501, "html_url": "https://x/c/501"}'),  # the POST
+        api_ok(b"{}"),  # the close PATCH
+    )
+
+
+def _merge_argv_count(world: World) -> int:
+    return len([argv for argv in world.runner.calls if "merge" in argv and "pr" in argv])
+
+
+def _remove_argv_count(world: World) -> int:
+    return len([argv for argv in world.runner.calls if "worktree" in argv and "remove" in argv])
+
+
+def test_happy_path_parks_at_ready_for_merge_with_no_merge(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    _stage3_reads(world)
+    world.script_watch_green()
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    assert outcome.verdict is Verdict.PARKED
+    assert outcome.pr == ISSUE
+    # The --no-merge park: zero merge argv anywhere on the recording
+    # runner (dispatch §9 acceptance).
+    assert _merge_argv_count(world) == 0
+    # The three stages spawned once each, all verified.
+    assert world.agent.spawn_count("planner") == 1
+    assert world.agent.spawn_count("implementer") == 1
+    assert world.agent.spawn_count("reviewer") == 1
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.verified_sha == world.head()
+    assert row.no_merge is True
+
+
+def test_happy_path_merges_tears_down_closes(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    _stage3_reads(world, parked_pulls=0)
+    world.script_watch_green()
+    world.script_merge_children(_MERGE_SHA)
+    _merge_children(world)
+    world.script_pull()  # the finish flow's URL read
+    _closure_children(world, body=f"Closes #{ISSUE}")
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    # The guarded merge argv appears exactly once.
+    assert _merge_argv_count(world) == 1
+    # The guarded teardown removal argv once; the worktree is gone.
+    assert _remove_argv_count(world) == 1
+    assert not world.worktree.exists()
+    # The closure POST precedes the PATCH (the evidence-first order).
+    calls = world.runner.calls
+    post_index = next(i for i, argv in enumerate(calls) if "POST" in argv)
+    patch_index = next(i for i, argv in enumerate(calls) if "PATCH" in argv)
+    assert post_index < patch_index
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.state is RunState.DONE
+
+
+def test_fixup_path_fail_bundle_fixup_green(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    world.agent.playbooks[("fixer", 1)] = AgentPlaybook(final_text="fixed", session_id="ses_f1")
+    _stage3_reads(world, parked_pulls=0)
+    world.script_watch_failing()  # wait(1) + the failing status read
+    world.script_status(check="FAIL")  # the fixup task's pr_status read
+    world.script_status(check="FAIL")  # the bundle's status child
+    world.script_diffstat()  # the bundle's diffstat read
+    world.script_pull()  # the fixer prompt's pull read
+    world.script_watch_green()
+    world.script_pull()  # the parked outcome's URL read
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.fixup_attempts == 1
+    assert world.agent.spawn_count("fixer") == 1
+    fixer_calls = world.agent.calls_of("fixer")
+    assert "<<<DISCIPLINE" in fixer_calls[0].prompt
+    assert "FAILURE_BUNDLE" in fixer_calls[0].prompt
+
+
+def test_fixup_exhaustion_caps_at_three(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    world.agent.playbooks.update(
+        {
+            ("fixer", attempt): AgentPlaybook(exit_code=1, final_text="still broken")
+            for attempt in range(1, FIXUP_MAX_ATTEMPTS + 1)
+        }
+    )
+    _stage3_reads(world, parked_pulls=0)
+    world.script_watch_failing()  # the one watch that enters the loop
+    for _round in range(FIXUP_MAX_ATTEMPTS):
+        world.script_status(check="FAIL")  # the fixup task's read
+        world.script_status(check="FAIL")  # the bundle's status child
+        world.script_diffstat()
+        world.script_pull()
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.FAILED
+    assert outcome.error_reason == "fixup_exhausted"
+    # The bound is asserted on the exhaustion path: three spawns, no fourth.
+    assert world.agent.spawn_count("fixer") == FIXUP_MAX_ATTEMPTS
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.fixup_attempts == FIXUP_MAX_ATTEMPTS
+
+
+def test_conflict_path_rebase_then_watch(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    _stage3_reads(world, parked_pulls=0)
+    # watch exit 3 (behind/dirty, no failed checks) + the status read.
+    world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
+    world.script_status()
+    world.script_bash(FakeResult(returncode=0, stdout=b"rebased\n"))  # the rebase child
+    world.script_watch_green()
+    world.script_pull()
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    # The rebase child ran; no fixer was ever spawned.
+    assert any("rebase" in argv for argv in world.runner.calls)
+    assert world.agent.spawn_count("fixer") == 0
+
+
+def test_rebase_conflict_becomes_fixup(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    world.agent.playbooks[("fixer", 1)] = AgentPlaybook(final_text="rebased by hand")
+    _stage3_reads(world, parked_pulls=0)
+    world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
+    world.script_status()
+    world.script_bash(FakeResult(returncode=5, stdout=b"conflict\n"))  # EX_CONFLICT
+    # The fixup round's pr_status (no failed checks → the rebase task).
+    world.script_status()
+    world.script_pull()  # the fixer prompt's pull
+    world.script_watch_green()
+    world.script_pull()
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    assert world.agent.spawn_count("fixer") == 1
+
+
+def test_watch_timeout_fails_with_pr_recorded(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    _stage3_reads(world)
+    world.script_bash(FakeResult(returncode=2, stdout=b"pending\n"))
+    world.script_status(check="PENDING")
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.FAILED
+    assert outcome.error_reason == "watch_timeout"
+    assert outcome.pr == ISSUE
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.pr == ISSUE
+
+
+def test_abort_stops_only_recorded_pids_and_removes_nothing(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    run = get_or_create_run(
+        world.ledger,
+        plan_path=str(world.plan_path),
+        plan_sha256="sha-this",
+        chunk_id=9,
+        clock=world.clock,
+    )
+    world.ledger.execute(
+        "UPDATE run SET state = 'stage2_running', worktree = ? WHERE run_id = ?",
+        (str(world.worktree), run.run_id),
+    )
+    record_spawn(
+        world.ledger,
+        run_id=run.run_id,
+        stage=1,
+        attempt=1,
+        agent_kind="planner",
+        model=None,
+        session_id=None,
+        pid=501,
+        boot_id="boot-w",
+        startticks=777,
+        clock=world.clock,
+    )
+    record_spawn(
+        world.ledger,
+        run_id=run.run_id,
+        stage=2,
+        attempt=1,
+        agent_kind="implementer",
+        model=None,
+        session_id=None,
+        pid=502,  # no proc entry: dead
+        boot_id="boot-w",
+        startticks=888,
+        clock=world.clock,
+    )
+    foreign = get_or_create_run(
+        world.ledger,
+        plan_path=str(world.plan_path),
+        plan_sha256="sha-foreign",
+        chunk_id=9,
+        clock=world.clock,
+    )
+    record_spawn(
+        world.ledger,
+        run_id=foreign.run_id,
+        stage=1,
+        attempt=1,
+        agent_kind="planner",
+        model=None,
+        session_id=None,
+        pid=601,
+        boot_id="boot-w",
+        startticks=999,
+        clock=world.clock,
+    )
+    _plant_proc(world.proc, 501, 777)
+    _plant_proc(world.proc, 601, 999)
+    outcome = abort_run(world.seams, run.run_id)
+    assert outcome.state is RunState.ABORTED
+    # Only this run's live recorded pid was signalled; the dead one and
+    # the foreign run's child were never signalled.
+    assert outcome.signalled == (501,)
+    # Abort removes nothing: zero removal argv.
+    assert _remove_argv_count(world) == 0
+    foreign_row = get_run(world.ledger, foreign.run_id)
+    assert foreign_row is not None
+    assert foreign_row.state is RunState.ADMITTED
+
+
+def _plant_proc(proc: Path, pid: int, startticks: int) -> None:
+    pid_dir = proc / str(pid)
+    pid_dir.mkdir(exist_ok=True)
+    fields = " ".join(str(i) for i in range(3, 22))
+    (pid_dir / "stat").write_text(f"{pid} (agent) {fields} {startticks} 0 0\n", encoding="utf-8")
+
+
+def _parked_run(world: World, *, issue: int = ISSUE) -> str:
+    """A run row parked at READY_FOR_MERGE over the pushed branch."""
+    run = get_or_create_run(
+        world.ledger,
+        plan_path=str(world.plan_path),
+        plan_sha256="sha-parked",
+        chunk_id=9,
+        clock=world.clock,
+    )
+    world.ledger.execute(
+        "UPDATE run SET state = 'ready_for_merge', branch = ?, worktree = ?, pr = ?, "
+        "verified_sha = ?, no_merge = 1 WHERE run_id = ?",
+        (world.branch, str(world.worktree), issue, world._current_head(), run.run_id),
+    )
+    return run.run_id
+
+
+def test_finish_after_byhand_merge_closes_and_tears_down(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    world.create_worktree()
+    world.commit_plan()
+    world.commit_change()
+    world.push_branch()
+    run_id = _parked_run(world)
+    world.script_gh(
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": _MERGE_SHA}}).encode(),
+        ),  # watch-merge confirms
+        FakeResult(returncode=0, stdout=world.pull_row(ISSUE, world.head())),  # the URL read
+    )
+    _closure_children(world, body=f"Closes #{ISSUE}")
+    outcome = finish_run(world.seams, run_id)
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    calls = world.runner.calls
+    post_index = next(i for i, argv in enumerate(calls) if "POST" in argv)
+    patch_index = next(i for i, argv in enumerate(calls) if "PATCH" in argv)
+    assert post_index < patch_index
+    assert _remove_argv_count(world) == 1
+    assert not world.worktree.exists()
+
+
+def test_finish_replay_makes_zero_writes(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    world.create_worktree()
+    world.commit_plan()
+    world.commit_change()
+    world.push_branch()
+    run_id = _parked_run(world)
+    world.script_gh(
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": _MERGE_SHA}}).encode(),
+        ),
+        FakeResult(returncode=0, stdout=world.pull_row(ISSUE, world.head())),
+    )
+    _closure_children(world, body=f"Closes #{ISSUE}")
+    first = finish_run(world.seams, run_id)
+    assert first.state is RunState.DONE
+    before = len(world.runner.calls)
+    second = finish_run(world.seams, run_id)
+    assert second.state is RunState.DONE
+    # The replay: zero new children (no POST/PATCH, no removal).
+    assert len(world.runner.calls) == before
+
+
+def _milestone_children(
+    world: World, *, milestones_page: bytes, issue_milestone: str | None, assign: bool
+) -> None:
+    world.script_gh(api_ok(milestones_page))  # milestone_create's list (state=all)
+    if milestones_page == b"[]":
+        world.script_gh(
+            api_ok(json.dumps({"number": 7, "title": "pipeline-harness"}).encode())
+        )  # the create POST
+    # The REST shape: the milestone rides as {"title": ...} or null.
+    issue_row = {
+        "number": ISSUE,
+        "title": "the fixture issue",
+        "state": "OPEN",
+        "milestone": {"title": issue_milestone} if issue_milestone is not None else None,
+    }
+    world.script_gh(api_ok(json.dumps(issue_row).encode()))  # issue_get
+    if issue_milestone is None:
+        # issue_milestone_set resolves the name over the list first; the
+        # create just made it, so the resolution read sees it.
+        world.script_gh(
+            api_ok(
+                json.dumps([{"number": 7, "title": "pipeline-harness", "state": "open"}]).encode()
+            )
+        )
+        if assign:
+            world.script_gh(FakeResult(returncode=0))  # gh issue edit --milestone
+
+
+def test_milestone_ensured_and_assigned_once(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    _milestone_children(world, milestones_page=b"[]", issue_milestone=None, assign=True)
+    _stage3_reads(world)
+    world.script_watch_green()
+    outcome = run_dispatch(world.seams, _spec(world, milestone="pipeline-harness"))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    calls = world.runner.calls
+    create_posts = [
+        argv
+        for argv in calls
+        if "POST" in argv and any("milestones" in element for element in argv)
+    ]
+    assert len(create_posts) == 1
+    edits = [argv for argv in calls if "--milestone" in argv]
+    assert len(edits) == 1
+
+    # The second run (the first is parked, so the test marks it done,
+    # and the world drops the created lane so the forward create can run
+    # again): the milestone exists and the issue carries it — zero write
+    # calls (the fake scripts reads only; a write would run dry loudly).
+    world.ledger.execute("UPDATE run SET state = 'done' WHERE run_id = ?", (outcome.run_id,))
+    from fixtures.git_repo import git
+
+    git("worktree", "remove", "--force", str(world.worktree), cwd=world.main)
+    git("branch", "-D", world.branch, cwd=world.main)
+    git("update-ref", "-d", f"refs/remotes/origin/{world.branch}", cwd=world.main)
+    # The upstream's copy too — the next fetch --prune would restore it.
+    git("branch", "-D", world.branch, cwd=world.upstream)
+    before = len(world.runner.calls)
+    _milestone_children(
+        world,
+        milestones_page=json.dumps(
+            [{"number": 7, "title": "pipeline-harness", "state": "open"}]
+        ).encode(),
+        issue_milestone="pipeline-harness",
+        assign=False,
+    )
+    _stage3_reads(world)
+    world.script_watch_green()
+    second = run_dispatch(world.seams, _spec(world, milestone="pipeline-harness"))
+    assert second.state is RunState.READY_FOR_MERGE
+    writes_after = [
+        argv
+        for argv in world.runner.calls[before:]
+        if "--method" in argv and ("POST" in argv or "PATCH" in argv)
+    ]
+    assert writes_after == []
+
+
+def test_milestone_skips_issue_with_milestone(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    _milestone_children(
+        world,
+        milestones_page=json.dumps(
+            [{"number": 7, "title": "pipeline-harness", "state": "open"}]
+        ).encode(),
+        issue_milestone="other-milestone",
+        assign=False,
+    )
+    _stage3_reads(world)
+    world.script_watch_green()
+    outcome = run_dispatch(world.seams, _spec(world, milestone="pipeline-harness"))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    # Zero edit calls (the issue already carries a milestone); the note
+    # event landed in the JSONL log.
+    assert not [argv for argv in world.runner.calls if "--milestone" in argv]
+    notes = [
+        event
+        for event in show_events(world.home)
+        if event.kind is EventKind.NOTE and event.data.get("verb") == "dispatch.milestone"
+    ]
+    assert len(notes) == 1
+
+
+def test_resume_does_not_rerun_verified_stages(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    world.create_worktree()
+    world.commit_plan()
+    world.commit_change()
+    world.push_branch()
+    run = get_or_create_run(
+        world.ledger,
+        plan_path=str(world.plan_path),
+        plan_sha256="sha-resume",
+        chunk_id=9,
+        clock=world.clock,
+    )
+    world.ledger.execute(
+        "UPDATE run SET state = 'stage2_verified', branch = ?, worktree = ?, no_merge = 1 "
+        "WHERE run_id = ?",
+        (world.branch, str(world.worktree), run.run_id),
+    )
+    # The pre-crash stage history: exits recorded (§6a's facts).
+    first = record_spawn(
+        world.ledger,
+        run_id=run.run_id,
+        stage=1,
+        attempt=1,
+        agent_kind="planner",
+        model=None,
+        session_id="ses_p1",
+        pid=4242,
+        boot_id=None,
+        startticks=None,
+        clock=world.clock,
+    )
+    record_exit(world.ledger, first, exit_code=0, clock=world.clock)
+    second = record_spawn(
+        world.ledger,
+        run_id=run.run_id,
+        stage=2,
+        attempt=1,
+        agent_kind="implementer",
+        model=None,
+        session_id="ses_i1",
+        pid=4243,
+        boot_id=None,
+        startticks=None,
+        clock=world.clock,
+    )
+    record_exit(world.ledger, second, exit_code=0, clock=world.clock)
+    _stage3_reads(world)
+    world.script_watch_green()
+    outcome = resume_run(world.seams, run.run_id)
+    assert outcome.state is RunState.READY_FOR_MERGE
+    # Stages 1 and 2 never re-ran; stage 3 ran exactly once.
+    assert world.agent.calls_of("planner") == []
+    assert world.agent.calls_of("implementer") == []
+    assert world.agent.spawn_count("reviewer") == 1
+
+
+def test_resume_dead_session_with_landed_commits_sends_resume_message(
+    tmp_path: Path,
+) -> None:
+    world = make_world(tmp_path)
+    world.create_worktree()
+    world.commit_plan()
+    world.commit_change()
+    run = get_or_create_run(
+        world.ledger,
+        plan_path=str(world.plan_path),
+        plan_sha256="sha-dead",
+        chunk_id=9,
+        clock=world.clock,
+    )
+    world.ledger.execute(
+        "UPDATE run SET state = 'stage2_running', branch = ?, worktree = ?, no_merge = 1 "
+        "WHERE run_id = ?",
+        (world.branch, str(world.worktree), run.run_id),
+    )
+    record_spawn(
+        world.ledger,
+        run_id=run.run_id,
+        stage=2,
+        attempt=1,
+        agent_kind="implementer",
+        model=None,
+        session_id="ses_i1",
+        pid=4242,  # not planted in the fake proc tree: dead
+        boot_id="boot-w",
+        startticks=777,
+        clock=world.clock,
+    )
+    world.agent.playbooks[("implementer", 2)] = AgentPlaybook(
+        final_text=stage_report_text(
+            9,
+            2,
+            gates_rows='    - {cmd: "uv run pytest .", exit: 0, passed: 2, failed: 0}\n',
+        ),
+        session_id="ses_i2",
+    )
+    _stage3_reads(world)
+    world.script_watch_green()
+    outcome = resume_run(world.seams, run.run_id)
+    assert outcome.state is RunState.READY_FOR_MERGE
+    # The resume (not a fresh spawn) carried the session and the
+    # LANDED_STATE part (docs/agent_dispatch.org §4).
+    resumes = [call for call in world.agent.calls if call.verb == "resume"]
+    assert len(resumes) == 1
+    assert resumes[0].session_id == "ses_i1"
+    assert "<<<LANDED_STATE" in resumes[0].prompt
+
+
+def test_resume_from_watch_timeout_reenters_watching(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    run_id = _parked_run(world)
+    world.ledger.execute(
+        "UPDATE run SET state = 'failed', error_reason = 'watch_timeout' WHERE run_id = ?",
+        (run_id,),
+    )
+    _gh_pulls(world, 1)
+    world.script_watch_green()
+    outcome = resume_run(world.seams, run_id)
+    assert outcome.state is RunState.READY_FOR_MERGE
+    assert outcome.verdict is Verdict.PARKED
+
+
+def test_from_pr_open_supervised_entry(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    world.create_worktree()
+    world.push_branch()
+    _gh_pulls(world, 3)
+    world.script_watch_green()
+    outcome = run_dispatch(world.seams, _spec(world, from_state=RunState.PR_OPEN))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    assert outcome.verdict is Verdict.PARKED
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.worktree == str(world.worktree)
+    assert row.pr == ISSUE
+    assert row.verified_sha == world.head()
+
+
+def test_from_terminal_state_refuses(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    with pytest.raises(Usage):
+        run_dispatch(world.seams, _spec(world, from_state=RunState.DONE))
+
+
+def test_merge_guard_refusal_other_than_unclean_fails(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    _stage3_reads(world, parked_pulls=0)
+    world.script_watch_green()
+    world.script_merge_children(_MERGE_SHA)
+    _refusal_children(world)
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
+    assert outcome.state is RunState.FAILED
+    assert outcome.error_reason is not None
+    assert outcome.error_reason.startswith("merge_refused:")
+    # Never a second merge argv: the refusal is terminal (§16).
+    assert _merge_argv_count(world) == 1

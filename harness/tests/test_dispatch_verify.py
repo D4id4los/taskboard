@@ -7,12 +7,12 @@ subprocess seam. Typed findings only — never message text.
 """
 
 import json
-from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from conftest import RecordingSleeper
+from fixtures.intercept import InterceptRunner
 
 from harness.clock import FrozenClock
 from harness.dispatch.verify import (
@@ -23,7 +23,7 @@ from harness.dispatch.verify import (
 )
 from harness.gh.client import GhClient
 from harness.logstore import EventStore
-from harness.runner import FakeResult, RealRunner, RunResult
+from harness.runner import FakeResult
 
 _NOW = FrozenClock(datetime(2026, 12, 30, 12, 0, 0, tzinfo=UTC))
 
@@ -53,36 +53,6 @@ def _report_text(stage: int = 2) -> str:
         f"  {json.dumps(body, indent=2).replace(chr(10), chr(10) + '  ')}\n"
         "```\n"
     )
-
-
-class InterceptRunner:
-    """Real children for git; scripted results for the ``uv`` gate
-    children and the ``gh`` reads (design §15's fakes-over-mocks).
-    Composition over the real runner keeps the Protocol's contravariant
-    argv type."""
-
-    def __init__(self) -> None:
-        self._real = RealRunner()
-        self.calls: list[list[str]] = []
-        self.cwds: list[Path | None] = []
-        self._scripted: dict[str, list[FakeResult]] = {}
-
-    def script(self, prefix: str, results: list[FakeResult]) -> None:
-        self._scripted[prefix] = list(results)
-
-    def run(self, argv: Sequence[str], *, cwd: Path | None = None) -> RunResult:
-        self.calls.append(list(argv))
-        self.cwds.append(cwd)
-        scripted = self._scripted.get(argv[0])
-        if scripted:
-            result = scripted.pop(0)
-            return RunResult(
-                argv=tuple(argv),
-                returncode=result.returncode,
-                stdout=result.stdout,
-                stderr=result.stderr,
-            )
-        return self._real.run(argv, cwd=cwd)
 
 
 @pytest.fixture
@@ -374,7 +344,7 @@ def test_stage3_findings(repo: Path, tmp_path: Path) -> None:
     # PrMissing: the gh read fails (typed could-not-check at the gh
     # layer) — the verifier names the miss instead of crashing.
     runner3 = _runner(tmp_path, repo)
-    runner3.script("gh", [FakeResult(returncode=1) for _ in range(4)])
+    runner3.script("gh", [FakeResult(returncode=1) for _ in range(6)])
     missing = verify_stage(
         runner3,
         stage=3,
