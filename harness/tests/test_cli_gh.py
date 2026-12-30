@@ -16,9 +16,11 @@ from fixtures.gh_json import (
     api_ok,
     cli_json,
     comments_json,
+    issue_cli_json,
     issue_rest_json,
     milestone_rest_json,
     milestones_json,
+    search_json,
     transport_failure,
 )
 
@@ -505,3 +507,43 @@ def test_issue_link_kind_is_enforced_at_the_cli(
     assert code == 4
     assert _sub(document, "error")["kind"] == "Usage"
     assert fake_runner.calls == []
+
+
+def test_issue_flaky_record_envelope(
+    fake_runner: FakeRunner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    observation = _body_file(tmp_path, "obs.md", "second occurrence, 2026-12-30 run")
+    scripted = FakeRunner(
+        [
+            FakeResult(
+                returncode=0,
+                stdout=search_json(
+                    issue_cli_json(number=5, title="flaky-test: taskboard-app test_x (gate)")
+                ),
+            ),
+            api_ok(b"[]"),  # the marker scan: no comments yet
+            api_ok(json.dumps({"id": 77, "html_url": "https://github.com/x#c77"}).encode()),
+        ]
+    )
+    code, document = _run(
+        ["--json", "issue", "flaky-record", "--test", "test_x", "--observation-file", observation],
+        scripted,
+        tmp_path,
+        capsys,
+    )
+    assert code == 0
+    assert document["schema"] == "harness/issue/flaky-record"
+    assert document["v"] == 1
+    assert document["outcome"] == "Appended"
+    assert document["issue"] == 5
+    assert document["comment_id"] == 77
+    assert document["url"] == "https://github.com/x#c77"
+    assert document["title"] == "flaky-test: taskboard-app test_x (gate)"
+    # Missing --test is usage (exit 4) before any gh call.
+    assert (
+        main(
+            ["--json", "issue", "flaky-record", "--observation-file", observation],
+            seams=_seams(FakeRunner([]), tmp_path),
+        )
+        == 4
+    )

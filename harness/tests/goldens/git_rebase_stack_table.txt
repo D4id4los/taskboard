@@ -1,0 +1,11 @@
+┌──────────────┬──────────────────────────────────────────┐
+│ field        │ value                                    │
+├──────────────┬──────────────────────────────────────────┤
+│ branch       │ stack-b                                  │
+│ dropped      │ 2                                        │
+│ rewritten    │ yes                                      │
+│ verified     │ yes                                      │
+│ pushed       │ yes                                      │
+│ failed-stage │ -                                        │
+│ head         │ ffffffffffffffffffffffffffffffffffffffff │
+└──────────────┴──────────────────────────────────────────┘

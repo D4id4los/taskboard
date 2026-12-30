@@ -61,3 +61,17 @@ def test_live_labels_check_runs(capsys: pytest.CaptureFixture[str]) -> None:
     assert document["schema"] == "harness/issue/labels-check"
     assert document["v"] == 1
     assert code in {0, 1}
+
+
+def test_live_issue_sync_then_flaky_search(capsys: pytest.CaptureFixture[str]) -> None:
+    # The chunk-10 acceptance's live read: the store-backed search over
+    # the synced repository; structure only, never green.
+    code = main(["--json", "issue", "sync"], seams=_seams())
+    capsys.readouterr()
+    assert code == 0
+    code = main(["--json", "issue", "search", "flaky:"], seams=_seams())
+    captured = capsys.readouterr()
+    document = json.loads(captured.out)
+    assert document["schema"] == "harness/issue/search"
+    assert document["v"] == 1
+    assert code in {0, 1}

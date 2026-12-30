@@ -2,7 +2,13 @@
 (D2.9), at the template layer — the write verbs exercise the same
 renderers end-to-end in test_gh_issues.py."""
 
-from harness.gh.templates import render_closure_comment, render_evidence_comment, render_issue_body
+from harness.gh.templates import (
+    render_closure_comment,
+    render_evidence_comment,
+    render_flaky_issue_body,
+    render_flaky_observation,
+    render_issue_body,
+)
 
 
 def test_issue_body_template_renders_marker_and_fields() -> None:
@@ -29,3 +35,20 @@ def test_closure_template_renders_pr_fields() -> None:
     assert "PR #17" in rendered
     assert "abc123" in rendered
     assert "at-merge closures done" in rendered
+
+
+def test_flaky_observation_template_renders_fields() -> None:
+    # Markerless by design (D16): the comment carrier prepends its own.
+    rendered = render_flaky_observation(test="test_x", observation="the log excerpt")
+    assert "**Test:** `test_x`" in rendered
+    assert "the log excerpt" in rendered
+
+
+def test_flaky_issue_body_template_renders_sections() -> None:
+    # The inner sections (D17); issue_create wraps them with the marker.
+    rendered = render_flaky_issue_body(test="test_x", observation="the excerpt", context="why")
+    assert "**Test:** `test_x`" in rendered
+    assert "## First observation" in rendered
+    assert "the excerpt" in rendered
+    assert "## Why filed" in rendered
+    assert "why" in rendered
