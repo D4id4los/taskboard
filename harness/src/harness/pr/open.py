@@ -17,7 +17,7 @@ from pathlib import Path
 from harness.config import REPOSITORY_SLUG
 from harness.errors import Refused, Tooling
 from harness.gh.client import GhClient, Transport, optional_str, required_int, rows_of
-from harness.pr.watch import log_script_intent, run_script_child
+from harness.pr.watch import log_script_intent, log_script_outcome
 from harness.runner import SubprocessRunner
 
 #: The default ``ux_line`` of every chunk body (D8): this dispatch has
@@ -151,8 +151,9 @@ def pr_open(
 
     push = _push_argv(worktree, branch)
     log_script_intent(client.store, client.clock, argv=push, subcommand="push")
-    push_result = run_script_child(
-        runner, push, subcommand="push", store=client.store, clock=client.clock
+    push_result = runner.run(push)
+    log_script_outcome(
+        client.store, client.clock, argv=push, subcommand="push", returncode=push_result.returncode
     )
     if push_result.returncode != 0:
         raise Tooling("git push failed")
