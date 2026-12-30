@@ -103,8 +103,8 @@ def test_queued_error_is_typed_refused_with_outbox_id(
     assert error.exit_code == ExitCode.REFUSED
     assert isinstance(error, HarnessError)
     pending = _pending(tmp_store)
-    assert error.detail["outbox_id"] == pending[0].id
-    assert error.detail["verb"] == "issue_comment"
+    assert error.detail()["outbox_id"] == pending[0].id
+    assert error.detail()["verb"] == "issue_comment"
 
 
 def test_replay_posts_once_and_marks_sent(
