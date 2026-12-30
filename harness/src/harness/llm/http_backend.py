@@ -271,9 +271,10 @@ class HttpBackend:
         completion: Completion | None,
         payload: dict[str, object],
     ) -> None:
-        """One ``llm.call`` event per attempt: usage or an explicit null,
-        never silently dropped (the chunk's own law, design §12)."""
-        usage = usage_document(completion.usage if completion is not None else None)
+        """One ``llm.call`` event per attempt: its usage object when the
+        call produced one, an explicit null when it did not — never
+        silently dropped (the chunk's own law, design §12)."""
+        usage = usage_document(completion.usage) if completion is not None else None
         event = make_event(
             EventKind.LLM_CALL,
             "harness",
