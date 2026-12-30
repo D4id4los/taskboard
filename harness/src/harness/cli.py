@@ -61,7 +61,7 @@ from harness.config import (
 )
 from harness.dispatch import ledger as dispatch_ledger
 from harness.dispatch.agents import OpencodeRunner, PopenSpawner
-from harness.dispatch.ledger import RunState
+from harness.dispatch.ledger import TERMINAL_STATES, RunState
 from harness.dispatch.orchestrator import (
     DispatchOutcome,
     RunSpec,
@@ -158,6 +158,7 @@ from harness.pr.watch import (
     PendingTimeout,
     PrClosed,
     PrStatus,
+    StatusCounts,
     pr_rebase,
     pr_status,
     pr_wait,
@@ -166,6 +167,11 @@ from harness.prompts.assemble import build_prompt
 from harness.prompts.dispatch_plan import ParsedDispatchPlan, parse_dispatch_plan
 from harness.runner import RealRunner, RunResult, SubprocessRunner
 from harness.sleep import Sleeper, SystemSleeper
+from harness.status import (
+    compose_status_document,
+    milestone_progress,
+    status_summary_rows,
+)
 from harness.worktrees.collect import WorktreeFacts, collect
 from harness.worktrees.doctor import check as doctor_check
 from harness.worktrees.lifecycle import (
@@ -2369,6 +2375,132 @@ VERBS_USAGE: dict[tuple[str, str], VerbSpec] = {
     ),
 }
 
+
+# --- chunk-9 status-view verb wiring (stage-1 chunk-9 plan D4/D6): the
+# --- handlers GATHER with the existing read functions and compose; the
+# --- view module folds. No verb logic here beyond the gather. ---
+
+
+def _pr_counts_document(counts: StatusCounts) -> dict[str, int]:
+    """The checks row (D4's shape): the script's counts mapped onto the
+    view's field names (the wire spelling of ``passed`` stays in the
+    pr layer)."""
+    return {
+        "total": counts.passed + counts.failed + counts.pending + counts.skipped,
+        "success": counts.passed,
+        "pending": counts.pending,
+        "failed": counts.failed,
+        "skipped": counts.skipped,
+    }
+
+
+def _status_prs(seams: Seams, runs: Sequence[dispatch_ledger.Run]) -> list[dict[str, object]]:
+    """One ``pr_status`` child per in-flight run's PR (D4: the harness's
+    own watch targets); a failed read is an unknown row — a report
+    never refuses on a check it could not make (the ``gates_status``
+    parity law). The script path resolves lazily: no runs, no child,
+    no resolution."""
+    rows: list[dict[str, object]] = []
+    store = EventStore(home=harness_home(seams.env))
+    for run in runs:
+        if run.pr is None:
+            continue
+        try:
+            result = pr_status(
+                seams.runner,
+                script_path(seams.runner, "pr-watch.sh"),
+                run.pr,
+                store=store,
+                clock=seams.clock,
+            )
+        except HarnessError:
+            rows.append({"pr": run.pr, "state": None, "merge_state_status": None, "checks": None})
+            continue
+        status = result.status
+        rows.append(
+            {
+                "pr": run.pr,
+                "state": status.state,
+                "merge_state_status": status.merge_state_status,
+                "checks": _pr_counts_document(status.counts),
+            }
+        )
+    return rows
+
+
+def _run_status(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    del flags
+    now = seams.clock.now()
+    with closing(_store(seams)) as conn:
+        issues = issues_store.all_issues(conn)
+        due = issues_due.due_rows(conn, now=now)
+        ranked = issues_rank.rank(_rank_rows(conn), now=now, milestone_order=MILESTONE_ORDER)
+    lanes = _wt_lanes(seams)
+    home = harness_home(seams.env)
+    ledger = dispatch_ledger.connect(home / dispatch_ledger.LEDGER_DB_NAME)
+    dispatch_ledger.migrate(ledger)
+    try:
+        runs = [run for run in dispatch_status(ledger) if run.state not in TERMINAL_STATES]
+    finally:
+        ledger.close()
+    payload = compose_status_document(
+        due=due,
+        queue_top=ranked,
+        milestones=milestone_progress(issues),
+        worktrees=[status_row_document(fact, cls) for fact, cls in lanes],
+        runs=runs,
+        prs=_status_prs(seams, runs),
+        generated_at=now.isoformat(),
+    )
+    return VerbOutput(
+        json_payload=payload,
+        headers=("section", "summary"),
+        rows=status_summary_rows(payload),
+    )
+
+
+def _run_milestone_progress(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    del flags
+    with closing(_store(seams)) as conn:
+        issues = issues_store.all_issues(conn)
+    rows = milestone_progress(issues)
+    counted = [issue.fetched_at for issue in issues if issue.milestone is not None]
+    document: dict[str, object] = {
+        "count": len(rows),
+        # The P6 display law: a cached read shows its fetched_at (the
+        # max over the counted rows; None when the cache carries no
+        # milestone-bearing row).
+        "fetched_at": max(counted) if counted else None,
+        "milestones": [
+            {"milestone": row.milestone, "open": row.open, "closed": row.closed} for row in rows
+        ],
+    }
+    return VerbOutput(
+        json_payload=document,
+        headers=("milestone", "open", "closed"),
+        rows=tuple((row.milestone, str(row.open), str(row.closed)) for row in rows),
+    )
+
+
+#: The chunk-9 status-view verbs (stage-1 chunk-9 plan D4/D6): the
+#: aggregate view noun and the cache-only milestone progress verb.
+VERBS_STATUS: dict[tuple[str, str], VerbSpec] = {
+    ("status", ""): VerbSpec(
+        noun="status",
+        verb="",
+        schema="harness/status",
+        flags=(),
+        run=_run_status,
+    ),
+    ("milestone", "progress"): VerbSpec(
+        noun="milestone",
+        verb="progress",
+        schema="harness/milestone/progress",
+        flags=(),
+        run=_run_milestone_progress,
+    ),
+}
+
 # --- chunk-4 worktree/cache/gates verb wiring: construct the seams,
 # --- call the library verbs, map the typed results to a VerbOutput
 # --- (D17's exit codes live here; the library stays contract-free). ---
@@ -2838,7 +2970,7 @@ VERBS_LLM: dict[tuple[str, str], VerbSpec] = {
 #: store verbs, chunk 4's worktree/cache/gates verbs, the chunk-6
 #: commit verbs, the chunk-5 pr verbs, the chunk-7 llm/plan/prompt
 #: verbs, chunk 10's git verbs, chunk 8's dispatch verbs, and chunk 9's
-#: usage verb.
+#: usage and status-view verbs.
 VERBS: dict[tuple[str, str], VerbSpec] = {
     **_VERBS_FOUNDATION,
     **VERBS_GH,
@@ -2849,6 +2981,7 @@ VERBS: dict[tuple[str, str], VerbSpec] = {
     **VERBS_GIT,
     **VERBS_DISPATCH,
     **VERBS_USAGE,
+    **VERBS_STATUS,
 }
 
 

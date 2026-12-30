@@ -341,6 +341,13 @@ def search_issues(conn: sqlite3.Connection, needle: str, *, limit: int) -> tuple
     return tuple(_stored_issue(tuple(row)) for row in rows)
 
 
+def all_issues(conn: sqlite3.Connection) -> tuple[StoredIssue, ...]:
+    """Every cached row, in number order — the aggregate view's full
+    scan (D6: milestone progress reads the cache, never gh)."""
+    rows = conn.execute(f"SELECT {_ISSUE_COLUMNS} FROM issue ORDER BY number").fetchall()
+    return tuple(_stored_issue(tuple(row)) for row in rows)
+
+
 def get_enrichment(conn: sqlite3.Connection, number: int) -> Enrichment | None:
     row = conn.execute(
         "SELECT number, next_look_at, upstream_last_checked_at, upstream_note, "
