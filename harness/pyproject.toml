@@ -3,9 +3,11 @@ name = "taskboard-harness"
 version = "0.1.0"
 description = "The taskboard pipeline harness: typed seams, tri-mode output, the JSONL log store, and the scripted dispatch verbs."
 requires-python = ">=3.12"
-# Runtime dependencies stay empty by law (design D2) until chunk 7 adds
-# the package's single one (PyYAML).
-dependencies = []
+# Runtime dependencies: exactly one by law (design D2, stage-1 plan D5)
+# — PyYAML for the stage hand-off block, exact-pinned like the dev set.
+dependencies = [
+    "pyyaml==6.0.5",
+]
 
 [project.scripts]
 harness = "harness.cli:main"
@@ -14,10 +16,12 @@ harness = "harness.cli:main"
 dev = [
     # Pins per the stage-1 plan D14: the dev box's verified versions;
     # exact pins so uv.lock is reproducible across dev box and CI.
+    # types-PyYAML is tooling (mypy stubs), never a runtime dependency.
     "ruff==0.15.19",
     "mypy==2.5.0",
     "pytest==9.0.2",
     "hypothesis==6.148.2",
+    "types-PyYAML==6.0.12.20261229",
 ]
 
 [tool.ruff]
