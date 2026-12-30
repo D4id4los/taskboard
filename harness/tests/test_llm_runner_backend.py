@@ -165,6 +165,99 @@ def test_empty_usage_key_reads_no_usage(sleeper_recorder: RecordingSleeper, tmp_
     assert completion.usage is None
 
 
+_OPENCODE_SHAPE_LINES = (
+    json.dumps(
+        {
+            "type": "step_start",
+            "timestamp": 1798595168048,
+            "sessionID": "ses_fixture",
+            "part": {
+                "id": "prt_start",
+                "messageID": "msg_1",
+                "sessionID": "ses_fixture",
+                "type": "step-start",
+            },
+        }
+    ),
+    json.dumps(
+        {
+            "type": "text",
+            "timestamp": 1798595168441,
+            "sessionID": "ses_fixture",
+            "part": {
+                "id": "prt_text",
+                "messageID": "msg_1",
+                "sessionID": "ses_fixture",
+                "type": "text",
+                "text": '{"ok": true}',
+                "time": {"start": 1798595168048},
+            },
+        }
+    ),
+    json.dumps(
+        {
+            "type": "step_finish",
+            "timestamp": 1798595168441,
+            "sessionID": "ses_fixture",
+            "part": {
+                "id": "prt_finish",
+                "reason": "stop",
+                "messageID": "msg_1",
+                "sessionID": "ses_fixture",
+                "type": "step-finish",
+                "tokens": {"total": 12158, "input": 12135, "output": 6, "reasoning": 17},
+                "cost": 0,
+            },
+        }
+    ),
+)
+
+
+def test_measured_opencode_shape_extracts_text_and_tokens_by_dotted_key(
+    sleeper_recorder: RecordingSleeper, tmp_path: Path
+) -> None:
+    # The live probe's measured shape (opencode 1.18.32, `--format json`):
+    # the reply text lives at part.text on the text-type line, the token
+    # accounting at part.tokens on the step-finish line — different lines,
+    # so the last object CARRYING the configured key wins per key.
+    spec = RunnerSpec(
+        command="opencode",
+        argv_prefix=("run", "--format", "json"),
+        argv_suffix=(),
+        model_flag=("--model",),
+        text_key="part.text",
+        usage_key="part.tokens",
+        models=(),
+    )
+    stdout = ("\n".join(_OPENCODE_SHAPE_LINES) + "\n").encode()
+    runner = FakeRunner([FakeResult(returncode=0, stdout=stdout)])
+    backend = _backend(runner, sleeper_recorder, EventStore(home=tmp_path / "home"), spec=spec)
+    completion = backend.complete((Message(role="user", content="say ok"),), model=_MODEL)
+    assert completion.text == '{"ok": true}'
+    assert completion.usage is not None
+    # The tool's token names are input/output/total; the lenient wire
+    # mapping reads the aliases.
+    assert completion.usage.prompt_tokens == 12135
+    assert completion.usage.completion_tokens == 6
+    assert completion.usage.total_tokens == 12158
+
+
+def test_dotted_key_resolves_through_mappings() -> None:
+    stdout = json.dumps({"part": {"text": "nested"}}).encode()
+    spec = RunnerSpec(
+        command="opencode",
+        argv_prefix=(),
+        argv_suffix=(),
+        text_key="part.text",
+        usage_key="",
+        models=(),
+    )
+    output = parse_runner_output(
+        spec, RunResult(argv=("opencode",), returncode=0, stdout=stdout, stderr=b"")
+    )
+    assert output.text == "nested"
+
+
 def test_last_json_line_wins(sleeper_recorder: RecordingSleeper, tmp_path: Path) -> None:
     lines = "\n".join(
         (

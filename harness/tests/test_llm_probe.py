@@ -216,15 +216,39 @@ def test_latency_from_injected_clock(tmp_path: Path) -> None:
     assert all(row.latency_seconds == 0.0 for row in result.rows)
 
 
-def test_runner_probe_records_observed_fields(tmp_path: Path) -> None:
-    document = json.dumps(
-        {
-            "id": "call-1",
-            "text": '{"ok": true}',
-            "usage": {"total_tokens": 9},
-        }
+def _opencode_stdout(text: str = '{"ok": true}') -> bytes:
+    """The live probe's measured opencode 1.18.32 ``--format json``
+    shape: event lines; the reply at part.text, the tokens at
+    part.tokens on the step-finish line."""
+    lines = (
+        json.dumps(
+            {"type": "step_start", "sessionID": "ses", "part": {"id": "1", "type": "step-start"}}
+        ),
+        json.dumps(
+            {
+                "type": "text",
+                "sessionID": "ses",
+                "part": {"id": "2", "type": "text", "text": text},
+            }
+        ),
+        json.dumps(
+            {
+                "type": "step_finish",
+                "sessionID": "ses",
+                "part": {
+                    "id": "3",
+                    "type": "step-finish",
+                    "reason": "stop",
+                    "tokens": {"total": 21, "input": 16, "output": 5},
+                },
+            }
+        ),
     )
-    runner = FakeRunner([FakeResult(returncode=0, stdout=(document + "\n").encode())])
+    return ("\n".join(lines) + "\n").encode()
+
+
+def test_runner_probe_records_observed_fields(tmp_path: Path) -> None:
+    runner = FakeRunner([FakeResult(returncode=0, stdout=_opencode_stdout())])
     config = _config_with_opencode_runner(tmp_path)
     result = probe(
         config,
@@ -239,7 +263,11 @@ def test_runner_probe_records_observed_fields(tmp_path: Path) -> None:
     assert row.model == _RUNNER_MODEL
     assert row.outcome == "ok"
     assert row.extractable is True
-    assert row.observed_fields == ("id", "text", "usage")
+    # The last event line's top-level keys — the observed-fields
+    # evidence the report records.
+    assert row.observed_fields == ("part", "sessionID", "type")
+    assert row.usage_present is True
+    assert row.usage_fields["prompt_tokens"] == 16
     assert runner.calls and all(argv[:2] == ["opencode", "run"] for argv in runner.calls)
     assert result.verified_count == 1
 
@@ -264,8 +292,7 @@ def test_unreachable_server_is_provider_unavailable_row_and_exit_pending(
 
 def test_probe_never_passes_a_key(tmp_path: Path) -> None:
     poster = ScriptedPoster(scripted=[_reply(200, _reply_body()) for _ in range(4)])
-    document = json.dumps({"text": '{"ok": true}', "usage": {"total_tokens": 9}})
-    runner = FakeRunner([FakeResult(returncode=0, stdout=(document + "\n").encode())])
+    runner = FakeRunner([FakeResult(returncode=0, stdout=_opencode_stdout())])
     config = _config_with_http_and_runner(tmp_path)
     result = probe(
         config,
@@ -283,8 +310,7 @@ def test_probe_never_passes_a_key(tmp_path: Path) -> None:
 
 def test_probe_logs_one_llm_call_event_per_call(tmp_path: Path) -> None:
     poster = ScriptedPoster(scripted=[_reply(200, _reply_body()) for _ in range(4)])
-    document = json.dumps({"text": '{"ok": true}', "usage": {"total_tokens": 9}})
-    runner = FakeRunner([FakeResult(returncode=0, stdout=(document + "\n").encode())])
+    runner = FakeRunner([FakeResult(returncode=0, stdout=_opencode_stdout())])
     config = _config_with_http_and_runner(tmp_path)
     home = tmp_path / "home"
     probe(
@@ -303,8 +329,7 @@ def test_probe_logs_one_llm_call_event_per_call(tmp_path: Path) -> None:
 def test_report_rows_cover_every_backend_model_rung(tmp_path: Path) -> None:
     poster = ScriptedPoster(scripted=[_reply(200, _reply_body()) for _ in range(4)])
     config = _config_with_http_and_runner(tmp_path)
-    document = json.dumps({"text": '{"ok": true}', "usage": {"total_tokens": 9}})
-    runner = FakeRunner([FakeResult(returncode=0, stdout=(document + "\n").encode())])
+    runner = FakeRunner([FakeResult(returncode=0, stdout=_opencode_stdout())])
     result = probe(
         config,
         clock=_CLOCK,

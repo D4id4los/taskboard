@@ -20,6 +20,39 @@ from harness.logstore import EventKind, show_events
 from harness.runner import FakeResult, FakeRunner
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _opencode_stdout(text: str) -> bytes:
+    """The live probe's measured opencode 1.18.32 ``--format json``
+    shape: event lines; the reply at part.text, the tokens at
+    part.tokens on the step-finish line."""
+    lines = (
+        json.dumps(
+            {"type": "step_start", "sessionID": "ses", "part": {"id": "1", "type": "step-start"}}
+        ),
+        json.dumps(
+            {
+                "type": "text",
+                "sessionID": "ses",
+                "part": {"id": "2", "type": "text", "text": text},
+            }
+        ),
+        json.dumps(
+            {
+                "type": "step_finish",
+                "sessionID": "ses",
+                "part": {
+                    "id": "3",
+                    "type": "step-finish",
+                    "reason": "stop",
+                    "tokens": {"total": 21, "input": 16, "output": 5},
+                },
+            }
+        ),
+    )
+    return ("\n".join(lines) + "\n").encode()
+
+
 _LIVE_PLAN = (
     _REPO_ROOT
     / ".artifacts"
@@ -185,9 +218,7 @@ def test_cli_plan_propose_happy_path(tmp_path: Path, capsys: pytest.CaptureFixtu
         'version = 1\n\n[runner.opencode]\nmodels = ["lmstudio/qwen3"]\n',
         encoding="utf-8",
     )
-    document_stdout = (
-        json.dumps({"text": json.dumps(_PROPOSAL_DOCUMENT), "usage": {"total_tokens": 9}}) + "\n"
-    ).encode()
+    document_stdout = _opencode_stdout(json.dumps(_PROPOSAL_DOCUMENT))
     runner = FakeRunner([FakeResult(returncode=0, stdout=document_stdout)])
     seams = _seams(runner=runner, env={"HARNESS_HOME": str(home)})
     exit_code = main(
@@ -244,7 +275,7 @@ def test_cli_plan_propose_rejected_exit_5(
         'version = 1\n\n[runner.opencode]\nmodels = ["lmstudio/qwen3"]\n',
         encoding="utf-8",
     )
-    garbage = (json.dumps({"text": "not json", "usage": {"total_tokens": 9}}) + "\n").encode()
+    garbage = _opencode_stdout("not json")
     runner = FakeRunner([FakeResult(returncode=0, stdout=garbage) for _ in range(2)])
     seams = _seams(runner=runner, env={"HARNESS_HOME": str(home)})
     exit_code = main(
@@ -291,9 +322,7 @@ def test_cli_llm_probe_exit_ok_on_verified_runner(
     )
     toplevel = tmp_path / "repo"
     toplevel.mkdir()
-    document_stdout = (
-        json.dumps({"text": '{"ok": true}', "usage": {"total_tokens": 9}}) + "\n"
-    ).encode()
+    document_stdout = _opencode_stdout('{"ok": true}')
     # Call 1: git rev-parse for the default report path; call 2: the probe.
     runner = FakeRunner(
         [
@@ -312,7 +341,7 @@ def test_cli_llm_probe_exit_ok_on_verified_runner(
     assert document["rows"][0]["cause"] == "unconfigured"
     assert document["rows"][1]["outcome"] == "ok"
     assert document["rows"][1]["extractable"] is True
-    assert document["rows"][1]["observed_fields"] == ["text", "usage"]
+    assert document["rows"][1]["observed_fields"] == ["part", "sessionID", "type"]
 
 
 def test_cli_prompt_parse_report_exit_codes(
