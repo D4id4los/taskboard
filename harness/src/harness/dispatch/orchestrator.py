@@ -30,10 +30,10 @@ from __future__ import annotations
 import contextlib
 import enum
 import hashlib
-import json
 import os
 import signal
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -59,10 +59,14 @@ from harness.dispatch.ledger import (
     get_or_create_run,
     get_run,
     increment_fixup_attempts,
+    last_refusal_kind,
+    latest_run_id_for,
     latest_stage_run,
     log_run_event,
     record_exit,
     record_spawn,
+    set_stage_report_path,
+    unended_signal_triples,
     update_run,
 )
 from harness.dispatch.report_block import StageReport
@@ -73,6 +77,7 @@ from harness.gh.client import GhClient
 from harness.gh.issues import issue_get
 from harness.gh.milestones import issue_milestone_set, milestone_create
 from harness.gh.pulls import pull_get
+from harness.issues.store import record_chunk_link
 from harness.logstore import EventKind, EventStore
 from harness.pr.bundle import pr_bundle
 from harness.pr.merge import MergeStateNotClean, pr_merge
@@ -136,6 +141,9 @@ class Seams:
     script: Path
     target_env: dict[str, str]
     issues_conn: sqlite3.Connection | None = None
+    #: The one way a recorded child is signalled (abort's seam — tests
+    #: inject a recorder; production kills the real pid).
+    signal_pid: Callable[[int, int], None] = os.kill
 
 
 @dataclass(frozen=True)
@@ -408,9 +416,7 @@ def _persist_stage2_evidence(seams: Seams, run_id: str, attempt: int, report: St
     path.write_text(_evidence_text(report), encoding="utf-8")
     row = latest_stage_run(seams.ledger, run_id, 2)
     if row is not None:
-        seams.ledger.execute(
-            "UPDATE stage_run SET report_path = ? WHERE id = ?", (str(path), row.id)
-        )
+        set_stage_report_path(seams.ledger, row.id, str(path))
 
 
 def _stage2_evidence(seams: Seams, run_id: str) -> str | None:
@@ -688,12 +694,14 @@ def _reenter_watching(seams: Seams, run_id: str, note: str) -> None:
     )
 
 
-def _merge(seams: Seams, run: Run) -> Literal["merged", "failed"]:
+def _merge(seams: Seams, run: Run) -> None:
     """The ONLY merge call under ``dispatch/`` (the grep-law): chunk 5's
     guarded ``pr_merge`` — never past a failing or pending check, never
     a second argv after a guard refusal. A strict-policy refusal (main
-    moved) rebases and re-enters watching; an unconfirmed merge
-    re-enters watching (the merge was accepted)."""
+    moved) rebases and re-enters watching — a conflicting rebase hands
+    over to the fixup task (§13's loop); an unconfirmed merge re-enters
+    watching (the merge was accepted). The loop re-reads the row, so
+    the walk continues from wherever the row now sits."""
     pr = _pr_of(run)
     try:
         outcome = pr_merge(
@@ -707,26 +715,48 @@ def _merge(seams: Seams, run: Run) -> Literal["merged", "failed"]:
             store=seams.store,
         )
     except MergeStateNotClean:
-        pr_rebase(
-            seams.runner,
-            seams.script,
-            pr,
-            _worktree_of(run),
-            branch=run.branch,
-            store=seams.store,
-            clock=seams.clock,
-        )
+        try:
+            pr_rebase(
+                seams.runner,
+                seams.script,
+                pr,
+                _worktree_of(run),
+                branch=run.branch,
+                store=seams.store,
+                clock=seams.clock,
+            )
+        except RebaseConflict:
+            # main moved under the merge and the rebase conflicts: the
+            # watch path's fixup task takes over (design §13). The table
+            # has no MERGING→FIXUP_RUNNING edge; the reconciliation
+            # writer walks MERGING→WATCHING, the table's conflict row
+            # then does WATCHING→FIXUP_RUNNING.
+            _reenter_watching(seams, run.run_id, "merge_rebase_reenter")
+            apply_transition(
+                seams.ledger,
+                store=seams.store,
+                clock=seams.clock,
+                run_id=run.run_id,
+                event=DispatchEvent(
+                    DispatchEventKind.WATCH_OUTCOME,
+                    outcome="conflict",
+                ),
+            )
+            return
+        except HarnessError:
+            _fail(seams, run.run_id, "rebase_failed")
+            return
         _reenter_watching(seams, run.run_id, "merge_rebase_reenter")
-        return "merged"
+        return
     except WatchTimedOut:
         _reenter_watching(seams, run.run_id, "merge_unconfirmed_reenter")
-        return "merged"
+        return
     except HarnessError:
         _fail(seams, run.run_id, f"merge_refused:{_last_guard_name(seams)}")
-        return "failed"
+        return
     if not outcome.merged:
         _fail(seams, run.run_id, "merge_unconfirmed")
-        return "failed"
+        return
     apply_transition(
         seams.ledger,
         store=seams.store,
@@ -734,25 +764,14 @@ def _merge(seams: Seams, run: Run) -> Literal["merged", "failed"]:
         run_id=run.run_id,
         event=DispatchEvent(DispatchEventKind.MERGE_CONFIRMED),
     )
-    return "merged"
 
 
 def _last_guard_name(seams: Seams) -> str:
     """The last ``pr_merge`` refusal event's reason kind — the guard's
     typed name rides the refusal event the merge verb already logged
     (P5), so the run row's error_reason names it without a second
-    read. The client's events carry no run_id (the client is verb-
-    scoped), so the query keys on the event's verb."""
-    rows = seams.ledger.execute(
-        "SELECT data_json FROM event WHERE kind = ? ORDER BY id DESC LIMIT 12",
-        (EventKind.REFUSAL.value,),
-    ).fetchall()
-    for row in rows:
-        data = json.loads(str(row[0]))
-        if data.get("verb") == "pr_merge":
-            kind = data.get("reason_kind")
-            return kind if isinstance(kind, str) else "guard"
-    return "guard"
+    read."""
+    return last_refusal_kind(seams.ledger, "pr_merge") or "guard"
 
 
 def _pull_url(seams: Seams, pr: int) -> str | None:
@@ -996,9 +1015,8 @@ def _record_pr_facts(seams: Seams, run_id: str, chunk: ParsedChunk) -> None:
     verified = head.stdout.decode(errors="replace").strip()
     update_run(seams.ledger, run_id, pr=pull.number, verified_sha=verified)
     if chunk.issue_number is not None and seams.issues_conn is not None:
-        seams.issues_conn.execute(
-            "INSERT OR IGNORE INTO chunk_link (run_id, chunk_id, number) VALUES (?, ?, ?)",
-            (run_id, str(chunk.number), chunk.issue_number),
+        record_chunk_link(
+            seams.issues_conn, run_id=run_id, chunk_id=str(chunk.number), number=chunk.issue_number
         )
 
 
@@ -1047,13 +1065,9 @@ def _enter_from(seams: Seams, spec: RunSpec, chunk: ParsedChunk, plan_sha: str) 
         raise Usage("--from requires a state")
     if state in TERMINAL_STATES:
         raise Usage("--from refuses terminal states")
-    existing = seams.ledger.execute(
-        "SELECT run_id FROM run WHERE plan_sha256 = ? AND chunk_id = ? "
-        "ORDER BY created_at DESC, rowid DESC LIMIT 1",
-        (plan_sha, spec.chunk),
-    ).fetchone()
+    existing = latest_run_id_for(seams.ledger, plan_sha256=plan_sha, chunk_id=spec.chunk)
     if existing is not None:
-        run_id = str(existing[0])
+        run_id = existing
         current = _require_row(seams, run_id)
         if current.state is not state:
             force_state(
@@ -1309,6 +1323,11 @@ def _reconcile_stage(
         run_id=run.run_id,
         event=DispatchEvent(DispatchEventKind.STAGE_VERIFIED, stage=stage),
     )
+    if stage == 2 and verification.report is not None:
+        # The resumed stage 2 spills the evidence too: stage 3's §3
+        # handoff must not depend on whether the stage ran in this
+        # process or was reconciled after a crash.
+        _persist_stage2_evidence(seams, run.run_id, attempt, verification.report)
 
 
 def _stage_landed(seams: Seams, run: Run, stage: int) -> bool:
@@ -1360,46 +1379,36 @@ def finish_run(seams: Seams, run_id: str) -> DispatchOutcome:
 
 def abort_run(seams: Seams, run_id: str) -> AbortOutcome:
     """``dispatch abort`` (design §13): stop only the children the
-    harness itself started, by their recorded pid, identity re-checked
-    before each signal; remove nothing. The transition lands first; a
-    terminal run refuses through the table's deny."""
+    harness itself started, by their recorded pid, the identity triple
+    re-checked before each signal; remove nothing. The transition is
+    written first (plan §8 / D4) — a terminal run refuses through the
+    table's deny before anything is signalled."""
     _require_row(seams, run_id)
-    rows = seams.ledger.execute(
-        "SELECT id, pid, boot_id, startticks FROM stage_run "
-        "WHERE run_id = ? AND ended_at IS NULL AND pid IS NOT NULL",
-        (run_id,),
-    ).fetchall()
-    signalled: list[int] = []
-    identities: dict[int, int] = {}
-    for _row_id, pid, boot_id, startticks in rows:
-        pid = int(pid)
-        identity = identity_for(pid, seams.proc_root)
-        if (
-            identity is None
-            or boot_id is None
-            or startticks is None
-            or identity.boot_id != str(boot_id)
-            or identity.startticks != int(startticks)
-        ):
-            continue  # a recycled pid is never signalled
-        signalled.append(pid)
-        identities[pid] = int(startticks)
-        # The child may already be gone; nothing to escalate then.
-        with contextlib.suppress(ProcessLookupError):
-            os.kill(pid, signal.SIGTERM)
-    seams.sleeper.sleep(ABORT_GRACE_SECONDS)
-    for pid, startticks in identities.items():
-        identity = identity_for(pid, seams.proc_root)
-        if identity is not None and identity.startticks == startticks:
-            with contextlib.suppress(ProcessLookupError):
-                os.kill(pid, signal.SIGKILL)
-    aborted = apply_transition(
+    apply_transition(
         seams.ledger,
         store=seams.store,
         clock=seams.clock,
         run_id=run_id,
         event=DispatchEvent(DispatchEventKind.ABORT),
     )
+    candidates: list[tuple[int, str, int]] = []
+    signalled: list[int] = []
+    for pid, boot_id, startticks in unended_signal_triples(seams.ledger, run_id):
+        identity = identity_for(pid, seams.proc_root)
+        if identity is None or identity.boot_id != boot_id or identity.startticks != startticks:
+            continue  # a recycled pid is never signalled
+        candidates.append((pid, boot_id, startticks))
+        signalled.append(pid)
+        # The child may already be gone; nothing to escalate then.
+        with contextlib.suppress(ProcessLookupError):
+            seams.signal_pid(pid, signal.SIGTERM)
+    seams.sleeper.sleep(ABORT_GRACE_SECONDS)
+    for pid, boot_id, startticks in candidates:
+        identity = identity_for(pid, seams.proc_root)
+        if identity is None or identity.boot_id != boot_id or identity.startticks != startticks:
+            continue  # died inside the grace window, or the identity was recycled
+        with contextlib.suppress(ProcessLookupError):
+            seams.signal_pid(pid, signal.SIGKILL)
     log_run_event(
         seams.ledger,
         seams.store,
@@ -1408,7 +1417,7 @@ def abort_run(seams: Seams, run_id: str) -> AbortOutcome:
         data={"verb": "dispatch.abort", "signalled": signalled},
         run_id=run_id,
     )
-    return AbortOutcome(run_id=run_id, state=aborted.state, signalled=tuple(signalled))
+    return AbortOutcome(run_id=run_id, state=RunState.ABORTED, signalled=tuple(signalled))
 
 
 def dispatch_status(conn: sqlite3.Connection) -> tuple[Run, ...]:

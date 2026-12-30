@@ -8,6 +8,7 @@ child argvs — never message text.
 """
 
 import json
+import signal
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ from harness.dispatch.ledger import (
     RunState,
     get_or_create_run,
     get_run,
+    latest_stage_run,
     record_exit,
     record_spawn,
 )
@@ -338,11 +340,54 @@ def test_abort_stops_only_recorded_pids_and_removes_nothing(tmp_path: Path) -> N
     # Only this run's live recorded pid was signalled; the dead one and
     # the foreign run's child were never signalled.
     assert outcome.signalled == (501,)
+    # The escalation law (D8): SIGTERM first, and SIGKILL follows only
+    # for a pid whose identity still matches after the grace sleep.
+    assert world.killer.signals == [(501, signal.SIGTERM), (501, signal.SIGKILL)]
     # Abort removes nothing: zero removal argv.
     assert _remove_argv_count(world) == 0
     foreign_row = get_run(world.ledger, foreign.run_id)
     assert foreign_row is not None
     assert foreign_row.state is RunState.ADMITTED
+
+
+def test_abort_sigterm_death_in_grace_skips_sigkill(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    run = get_or_create_run(
+        world.ledger,
+        plan_path=str(world.plan_path),
+        plan_sha256="sha-grace",
+        chunk_id=9,
+        clock=world.clock,
+    )
+    world.ledger.execute(
+        "UPDATE run SET state = 'stage3_running', worktree = ? WHERE run_id = ?",
+        (str(world.worktree), run.run_id),
+    )
+    record_spawn(
+        world.ledger,
+        run_id=run.run_id,
+        stage=3,
+        attempt=1,
+        agent_kind="reviewer",
+        model=None,
+        session_id="ses_r1",
+        pid=701,
+        boot_id="boot-w",
+        startticks=1234,
+        clock=world.clock,
+    )
+    _plant_proc(world.proc, 701, 1234)
+    # The SIGTERM lands: the child dies inside the grace window (the
+    # fake proc entry goes away), so no SIGKILL ever fires.
+    world.killer.on_signal = lambda pid, sig: _kill_fake_proc(world.proc, pid)
+    outcome = abort_run(world.seams, run.run_id)
+    assert outcome.state is RunState.ABORTED
+    assert outcome.signalled == (701,)
+    assert world.killer.signals == [(701, signal.SIGTERM)]
+
+
+def _kill_fake_proc(proc: Path, pid: int) -> None:
+    (proc / str(pid) / "stat").unlink(missing_ok=True)
 
 
 def _plant_proc(proc: Path, pid: int, startticks: int) -> None:
@@ -629,6 +674,17 @@ def test_resume_dead_session_with_landed_commits_sends_resume_message(
     assert len(resumes) == 1
     assert resumes[0].session_id == "ses_i1"
     assert "<<<LANDED_STATE" in resumes[0].prompt
+    # The resumed stage 2 spilled the evidence too: stage 3's §3 handoff
+    # is data on disk, not process memory — the reviewer prompt carries
+    # the spilled text verbatim.
+    stage2 = latest_stage_run(world.ledger, run.run_id, 2)
+    assert stage2 is not None
+    assert stage2.report_path is not None
+    spill = Path(stage2.report_path).read_text(encoding="utf-8")
+    reviewers = world.agent.calls_of("reviewer")
+    assert len(reviewers) == 1
+    assert "<<<EVIDENCE" in reviewers[0].prompt
+    assert spill in reviewers[0].prompt
 
 
 def test_resume_from_watch_timeout_reenters_watching(tmp_path: Path) -> None:
@@ -679,3 +735,41 @@ def test_merge_guard_refusal_other_than_unclean_fails(tmp_path: Path) -> None:
     assert outcome.error_reason.startswith("merge_refused:")
     # Never a second merge argv: the refusal is terminal (§16).
     assert _merge_argv_count(world) == 1
+
+
+def test_merge_rebase_conflict_becomes_fixup(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    world.agent.playbooks[("fixer", 1)] = AgentPlaybook(final_text="rebased by hand")
+    _stage3_reads(world, parked_pulls=0)
+    world.script_watch_green()
+    # The merge snapshot says BEHIND (main moved) — the guard refuses
+    # before any merge call; the rebase child then exits 5 (conflict).
+    world.script_status(merge_state="BEHIND")
+    world.script_gh(
+        FakeResult(returncode=0, stdout=json.dumps({"isDraft": False}).encode()),
+        api_ok(b'[{"id": 1, "enforcement": "active", "target": "branch"}]'),
+        api_ok(
+            b'{"rules": [{"type": "required_status_checks",'
+            b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
+        ),
+    )
+    world.script_bash(FakeResult(returncode=5, stdout=b"conflict\n"))  # the conflicting rebase
+    # The fixup round: pr_status (no failed checks → the rebase task).
+    world.script_status()
+    world.script_pull()  # the fixer prompt's pull read
+    # The fixup pushed: the second watch is green and the merge runs
+    # for real — through the guards to the finish.
+    world.script_watch_green()
+    world.script_merge_children(_MERGE_SHA)
+    _merge_children(world)
+    world.script_pull()  # the finish flow's URL read
+    _closure_children(world, body=f"Closes #{ISSUE}")
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
+    assert outcome.state is RunState.DONE
+    # The first attempt's guard refused pre-call: exactly one merge
+    # argv ran, and only after the fixup.
+    assert _merge_argv_count(world) == 1
+    assert world.agent.spawn_count("fixer") == 1
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.fixup_attempts == 1

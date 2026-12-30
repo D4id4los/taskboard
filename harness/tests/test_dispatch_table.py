@@ -39,11 +39,14 @@ _RUN_EVENTS: tuple[DispatchEvent, ...] = tuple(
 
 
 def _applicable(state: RunState, event: DispatchEvent) -> Transition | None:
+    """The table matcher's run-path mirror — the abort wildcard denies
+    terminal states exactly as ``ledger._matches`` does, so the walk
+    model is the real lookup, not a looser superset."""
     for row in RUN_PATH_TRANSITIONS:
         matches = (
             row.event is event.kind
             and (row.outcome is None or row.outcome == event.outcome)
-            and (row.state is state or row.state is None)
+            and (row.state is state or (row.state is None and state not in TERMINAL_STATES))
         )
         if matches:
             return row

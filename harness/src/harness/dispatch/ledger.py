@@ -561,6 +561,17 @@ def get_or_create_run(
     return run
 
 
+def latest_run_id_for(conn: sqlite3.Connection, *, plan_sha256: str, chunk_id: int) -> str | None:
+    """The newest run row for the ``(plan_sha256, chunk_id)`` pair —
+    the ``--from`` entry's lookup (the row may sit in any state)."""
+    row = conn.execute(
+        "SELECT run_id FROM run WHERE plan_sha256 = ? AND chunk_id = ? "
+        "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        (plan_sha256, chunk_id),
+    ).fetchone()
+    return str(row[0]) if row is not None else None
+
+
 def update_run(
     conn: sqlite3.Connection,
     run_id: str,
@@ -712,23 +723,30 @@ def record_exit(
     exit_code: int,
     usage: TokenUsage | None = None,
     transcript_path: str | None = None,
-    report_path: str | None = None,
     clock: Clock,
 ) -> None:
-    """Fill the exit facts; ``ended_at`` rides the injected clock."""
+    """Fill the exit facts; ``ended_at`` rides the injected clock. The
+    parsed block's spill path is written later by
+    :func:`set_stage_report_path` — it exists only once verification
+    parsed the report."""
     document = json.dumps(usage_document(usage))
     conn.execute(
         "UPDATE stage_run SET ended_at = ?, exit_code = ?, usage_json = ?, "
-        "transcript_path = ?, report_path = ? WHERE id = ?",
+        "transcript_path = ? WHERE id = ?",
         (
             clock.now().isoformat(),
             exit_code,
             document,
             transcript_path,
-            report_path,
             stage_run_id,
         ),
     )
+
+
+def set_stage_report_path(conn: sqlite3.Connection, stage_run_id: int, path: str) -> None:
+    """Pin the spilled evidence file beside the stage's exit row (the
+    resume path re-reads it — the §3 evidence handoff is data)."""
+    conn.execute("UPDATE stage_run SET report_path = ? WHERE id = ?", (path, stage_run_id))
 
 
 def stage_run_by_id(conn: sqlite3.Connection, stage_run_id: int) -> StageRun | None:
@@ -748,6 +766,22 @@ def latest_stage_run(conn: sqlite3.Connection, run_id: str, stage: int) -> Stage
 
 def stage_runs(conn: sqlite3.Connection, run_id: str) -> tuple[StageRun, ...]:
     return _stage_runs_of(conn, "WHERE run_id = ? ORDER BY id", (run_id,))
+
+
+def unended_signal_triples(
+    conn: sqlite3.Connection, run_id: str
+) -> tuple[tuple[int, str, int], ...]:
+    """The ``(pid, boot_id, startticks)`` triples of this run's
+    unfinished stage children — abort's only signal candidates (the
+    recorded pids; a child without a full recorded triple is never
+    signalled)."""
+    rows = conn.execute(
+        "SELECT pid, boot_id, startticks FROM stage_run "
+        "WHERE run_id = ? AND ended_at IS NULL "
+        "AND pid IS NOT NULL AND boot_id IS NOT NULL AND startticks IS NOT NULL",
+        (run_id,),
+    ).fetchall()
+    return tuple((_int_cell(row[0]), str(row[1]), _int_cell(row[2])) for row in rows)
 
 
 def live_stage_runs(conn: sqlite3.Connection, *, proc_root: Path) -> tuple[StageRun, ...]:
@@ -804,6 +838,24 @@ def log_run_event(
         ),
     )
     return event
+
+
+def last_refusal_kind(conn: sqlite3.Connection, verb: str) -> str | None:
+    """The most recent refusal event's reason kind for the verb (a
+    bounded recent window) — the merge guard's typed name for the run
+    row's ``error_reason``. The gh client's events carry no run id, so
+    the verb keys the scan."""
+    rows = conn.execute(
+        "SELECT data_json FROM event WHERE kind = ? ORDER BY id DESC LIMIT 12",
+        (EventKind.REFUSAL.value,),
+    ).fetchall()
+    for row in rows:
+        data = json.loads(str(row[0]))
+        if data.get("verb") == verb:
+            kind = data.get("reason_kind")
+            if isinstance(kind, str):
+                return kind
+    return None
 
 
 def apply_transition(

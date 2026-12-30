@@ -70,8 +70,32 @@ class ScriptedAgentRunner:
         )
         return AgentHandle(pid=pid, identity=None, _wait=lambda: exit_)
 
-    def _record(self, verb: str, **kwargs: object) -> AgentHandle:
-        call = AgentCall(verb=verb, **kwargs)  # type: ignore[arg-type]
+    def _record(
+        self,
+        verb: str,
+        *,
+        kind: str,
+        prompt: str,
+        worktree: Path,
+        model: str,
+        variant: str | None,
+        stage: int,
+        attempt: int,
+        run_id: str,
+        session_id: str | None,
+    ) -> AgentHandle:
+        call = AgentCall(
+            verb=verb,
+            kind=kind,
+            prompt=prompt,
+            worktree=worktree,
+            model=model,
+            variant=variant,
+            stage=stage,
+            attempt=attempt,
+            run_id=run_id,
+            session_id=session_id,
+        )
         self.calls.append(call)
         return self._handle(call)
 
