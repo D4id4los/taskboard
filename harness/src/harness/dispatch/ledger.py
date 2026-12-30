@@ -803,6 +803,31 @@ def live_stage_runs(conn: sqlite3.Connection, *, proc_root: Path) -> tuple[Stage
     return tuple(live)
 
 
+# --- the scheduler's chunk-level reads (stage-1 chunk-9 plan D2) ---
+
+
+def done_chunk_ids(conn: sqlite3.Connection) -> frozenset[int]:
+    """The chunk ids holding a ``done`` run row — any plan sha (the plan
+    file may have drifted since the dep ran; the merged-PR read is the
+    designed cover, D2's rule "done runs in the ledger or merged PRs")."""
+    rows = conn.execute(
+        "SELECT DISTINCT chunk_id FROM run WHERE state = ?", (RunState.DONE.value,)
+    ).fetchall()
+    return frozenset(_int_cell(row[0]) for row in rows)
+
+
+def live_run_chunk_ids(conn: sqlite3.Connection) -> frozenset[int]:
+    """The chunk ids holding a non-terminal run row: a crashed mid-flight
+    run is ``dispatch resume``'s business — the scheduler reports it
+    active, never adopts it (the SessionLive leniency one level up)."""
+    placeholders = ", ".join("?" for _ in TERMINAL_STATES)
+    rows = conn.execute(
+        f"SELECT DISTINCT chunk_id FROM run WHERE state NOT IN ({placeholders})",
+        tuple(state.value for state in TERMINAL_STATES),
+    ).fetchall()
+    return frozenset(_int_cell(row[0]) for row in rows)
+
+
 # --- the event sinks (D3: JSONL first, ledger row second) ---
 
 

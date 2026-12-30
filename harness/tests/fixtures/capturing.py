@@ -38,6 +38,21 @@ class MutableClock:
         self._instant = self._instant + delta
 
 
+class ClockAdvancingSleeper:
+    """The recording sleeper that advances a mutable clock by exactly
+    the requested wait (design §15's virtual-time sleeper — the
+    ``tokio::time::advance`` analogue): waits move virtual time, never
+    the wall clock, so wait-bearing loops terminate deterministically."""
+
+    def __init__(self, clock: MutableClock) -> None:
+        self.clock = clock
+        self.requested: list[float] = []
+
+    def sleep(self, seconds: float) -> None:
+        self.requested.append(seconds)
+        self.clock.tick(timedelta(seconds=seconds))
+
+
 class CapturingRunner(FakeRunner):
     """FakeRunner that records every ``--input`` file's parsed content."""
 

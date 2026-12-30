@@ -44,7 +44,9 @@ from harness.commitlint.lint import (
 )
 from harness.commitlint.range import RangeFindings, lint_range
 from harness.config import (
+    DEFAULT_MAX_PARALLEL,
     DOCTOR_SCRATCH_DIR,
+    MAX_LIVE_SESSIONS,
     MILESTONE_ORDER,
     STATUS_WATCH_SECONDS,
     TARGET_ROOT,
@@ -77,6 +79,12 @@ from harness.dispatch.report_block import (
     ReportBlockError,
     StageReport,
     parse_stage_report,
+)
+from harness.dispatch.scheduler import (
+    PopenRunSpawner,
+    SchedulerOutcome,
+    SchedulerSeams,
+    run_ready_chunks,
 )
 from harness.errors import ExitCode, HarnessError, Refused, Tooling, Usage, exit_code_for
 from harness.gates.status import GateStatus, gates_status
@@ -528,6 +536,19 @@ def _required_int(flags: Mapping[str, object], key: str) -> int:
 def _optional_str(flags: Mapping[str, object], key: str) -> str | None:
     value = flags.get(key)
     return value if isinstance(value, str) else None
+
+
+def _optional_int(flags: Mapping[str, object], key: str) -> int | None:
+    value = flags.get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _needs_rows(flags: Mapping[str, object]) -> tuple[str, ...]:
+    """The repeatable ``--needs <n>=<a,b,c>`` rows (D2), in argv order."""
+    value = flags.get("needs")
+    if isinstance(value, list):
+        return tuple(item for item in value if isinstance(item, str))
+    return ()
 
 
 def _label_values(flags: Mapping[str, object]) -> tuple[str, ...]:
@@ -2030,17 +2051,34 @@ def _dispatch_outcome_output(outcome: DispatchOutcome) -> VerbOutput:
 
 def _run_dispatch_run(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
     plan = _required_str(flags, "plan")
-    chunk = _required_int(flags, "chunk")
-    from_state: RunState | None = None
+    all_ready = flags.get("all_ready") is True
+    compressed = flags.get("compressed") is True
     raw_from = _optional_str(flags, "from")
+    needs_rows = _needs_rows(flags)
+    max_parallel = _optional_int(flags, "max_parallel")
+    # The conflict validations run before any seam opens (D1): usage is
+    # the caller's misusing, never the world's state.
+    if all_ready and flags.get("chunk") is not None:
+        raise Usage
+    if compressed and all_ready:
+        raise Usage
+    if compressed and raw_from is not None:
+        raise Usage
+    if needs_rows and not all_ready:
+        raise Usage
+    if max_parallel is not None and not 1 <= max_parallel <= MAX_LIVE_SESSIONS:
+        raise Usage
+    from_state: RunState | None = None
     if raw_from is not None:
         try:
             from_state = RunState(raw_from)
         except ValueError as error:
             raise Usage from error
+    if all_ready:
+        return _run_dispatch_run_all_ready(seams, plan, needs_rows, max_parallel, flags)
     spec = RunSpec(
         plan_path=Path(plan),
-        chunk=chunk,
+        chunk=_required_int(flags, "chunk"),
         no_merge=flags.get("no_merge") is True,
         milestone=_optional_str(flags, "milestone"),
         from_state=from_state,
@@ -2049,6 +2087,81 @@ def _run_dispatch_run(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
     with closing(ledger), closing(issues_conn):
         outcome = run_dispatch(orchestrator, spec)
     return _dispatch_outcome_output(outcome)
+
+
+def _run_dispatch_run_all_ready(
+    seams: Seams,
+    plan: str,
+    needs_rows: tuple[str, ...],
+    max_parallel: int | None,
+    flags: Mapping[str, object],
+) -> VerbOutput:
+    """The scheduler path (D1): each eligible chunk runs as a child
+    ``dispatch run`` process; the loop owns the cap and the stagger, and
+    the round's ``--no-merge``/``--milestone`` ride through to every
+    child (the unattended merge is the default — design §17 point B)."""
+    orchestrator_seams, ledger, issues_conn = _dispatch_seams(seams)
+    scheduler = SchedulerSeams(
+        client=orchestrator_seams.client,
+        ledger=ledger,
+        clock=seams.clock,
+        sleeper=seams.sleeper,
+        spawner=PopenRunSpawner(),
+        python=sys.executable,
+    )
+    with closing(ledger), closing(issues_conn):
+        outcome = run_ready_chunks(
+            scheduler,
+            plan_path=Path(plan),
+            needs=needs_rows,
+            max_parallel=DEFAULT_MAX_PARALLEL if max_parallel is None else max_parallel,
+            no_merge=flags.get("no_merge") is True,
+            milestone=_optional_str(flags, "milestone"),
+        )
+    return _scheduler_output(outcome)
+
+
+def _scheduler_output(outcome: SchedulerOutcome) -> VerbOutput:
+    """The scheduler outcome's rendering and its contract exit (D1):
+    every child exited 0 → 0; any child nonzero → 1; nothing launchable
+    at entry, nothing in flight and nothing landed → 3 (the ready
+    precondition did not hold; nothing was changed)."""
+    if outcome.started:
+        red = any(entry.exit_code != 0 for entry in outcome.started)
+        exit_code = int(ExitCode.RED) if red else int(ExitCode.OK)
+    elif outcome.landed:
+        exit_code = int(ExitCode.OK)
+    else:
+        exit_code = int(ExitCode.REFUSED)
+    rows: list[tuple[str, ...]] = []
+    for entry in outcome.started:
+        disposition = "failed" if entry.exit_code != 0 else "started"
+        rows.append((str(entry.chunk), disposition, str(entry.exit_code)))
+    for chunk in outcome.landed:
+        rows.append((str(chunk), "landed", "-"))
+    for chunk in outcome.active:
+        rows.append((str(chunk), "active", "-"))
+    for blocked in outcome.blocked:
+        deps = ",".join(str(dep) for dep in sorted(blocked.deps))
+        rows.append((str(blocked.chunk), "blocked", deps))
+    return VerbOutput(
+        json_payload={
+            "mode": "all_ready",
+            "started": [
+                {"chunk": entry.chunk, "exit_code": entry.exit_code} for entry in outcome.started
+            ],
+            "landed": list(outcome.landed),
+            "active": list(outcome.active),
+            "blocked": [
+                {"chunk": blocked.chunk, "deps": sorted(blocked.deps)}
+                for blocked in outcome.blocked
+            ],
+            "failed": list(outcome.failed),
+        },
+        headers=("chunk", "disposition", "detail"),
+        rows=tuple(rows),
+        exit_code=exit_code,
+    )
 
 
 def _run_dispatch_status(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
@@ -2135,6 +2248,10 @@ VERBS_DISPATCH: dict[tuple[str, str], VerbSpec] = {
             FlagSpec(name="--no-merge", dest="no_merge", action="store_true", default=False),
             FlagSpec(name="--milestone", dest="milestone"),
             FlagSpec(name="--from", dest="from"),
+            FlagSpec(name="--all-ready", dest="all_ready", action="store_true", default=False),
+            FlagSpec(name="--max-parallel", dest="max_parallel", type=int),
+            FlagSpec(name="--needs", dest="needs", action="append"),
+            FlagSpec(name="--compressed", dest="compressed", action="store_true", default=False),
         ),
         run=_run_dispatch_run,
     ),

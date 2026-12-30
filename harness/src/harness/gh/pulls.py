@@ -118,6 +118,43 @@ def pull_get(client: GhClient, ref: int | str) -> Pull:
     return Pull.from_cli_json(payload)
 
 
+_PULL_LIST_LIMIT = 200
+
+
+def pull_list_argv(branch: str) -> list[str]:
+    """``gh pr list`` for one head branch (chunk 9's scheduler read,
+    #2391): a list read succeeds empty when the branch holds no merged
+    PR — the existence fact a ``pr view`` read cannot give, since a
+    missing PR and a broken read both exit nonzero there."""
+    return [
+        "gh",
+        "pr",
+        "list",
+        "--head",
+        branch,
+        "--state",
+        "merged",
+        "--limit",
+        str(_PULL_LIST_LIMIT),
+        "--repo",
+        REPOSITORY_SLUG,
+        "--json",
+        "number",
+    ]
+
+
+def branch_has_merged_pull(client: GhClient, branch: str) -> bool:
+    """Whether the branch holds a MERGED pull request. The read is
+    three-valued by construction: rows mean merged, an empty list means
+    none, and a broken read raises Transport — never conflated with
+    either (the lane-watch law: red is not could-not-check)."""
+    rows = rows_of(
+        client.call_json(pull_list_argv(branch), write=False),
+        "gh pr list stdout was not a JSON array of objects",
+    )
+    return bool(rows)
+
+
 def pull_body_argv(number: int) -> list[str]:
     """The body read's argv (stage-1 plan D18): the gh field spelling
     stays in the gh layer, so ``dispatch/`` never sees it."""
