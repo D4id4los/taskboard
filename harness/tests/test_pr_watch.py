@@ -16,14 +16,21 @@ from harness.clock import Clock
 from harness.config import script_path
 from harness.errors import Tooling, Usage
 from harness.gh.client import Transport
-from harness.logstore import EventStore
+from harness.logstore import EventKind, EventStore, show_events
 from harness.pr.watch import (
+    BehindOrDirty,
     CheckRow,
     FailedExcerpt,
+    Failing,
+    Green,
+    PendingTimeout,
+    PrClosed,
     PrStatus,
     StatusCounts,
     StatusResult,
     pr_status,
+    pr_wait,
+    wait_child_argv,
 )
 from harness.runner import FakeResult, FakeRunner
 
@@ -194,3 +201,183 @@ def test_status_exit_5_maps_tooling(
     path = _script_child(fake_runner, returncode=5)
     with pytest.raises(Tooling):
         pr_status(fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock)
+
+
+def _script_wait(
+    runner: FakeRunner,
+    *,
+    returncode: int,
+    document: bytes = b"",
+    read_returncode: int = 0,
+) -> Path:
+    """Script probe + ``wait`` child + the follow-up ``status --json``
+    read (D4: one typed read after the child; the child's own stdout is
+    human progress text and is never parsed)."""
+    runner._scripted.append(FakeResult(returncode=0, stdout=b"/wt\n"))
+    runner._scripted.append(
+        FakeResult(returncode=returncode, stdout=b"12:00:00 2 pass, 1 pending, 0 fail\n")
+    )
+    runner._scripted.append(FakeResult(returncode=read_returncode, stdout=document))
+    return script_path(runner, "pr-watch.sh")
+
+
+def test_wait_child_argv_carries_defaults_and_overrides() -> None:
+    defaults = ["bash", "/s/pr-watch.sh", "wait", "5", "--timeout", "90", "--interval", "30"]
+    assert wait_child_argv(Path("/s/pr-watch.sh"), 5, timeout_minutes=90, interval_seconds=30) == (
+        defaults
+    )
+    assert wait_child_argv(Path("/s/pr-watch.sh"), 7, timeout_minutes=5, interval_seconds=10) == [
+        "bash",
+        "/s/pr-watch.sh",
+        "wait",
+        "7",
+        "--timeout",
+        "5",
+        "--interval",
+        "10",
+    ]
+
+
+def test_wait_green_on_child_exit_0_open(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+) -> None:
+    path = _script_wait(fake_runner, returncode=0, document=status_document())
+    outcome = pr_wait(
+        fake_runner,
+        path,
+        5,
+        timeout_minutes=90,
+        interval_seconds=30,
+        store=_store(tmp_path),
+        clock=fake_clock,
+    )
+    assert isinstance(outcome, Green)
+
+
+def test_wait_pr_closed_on_child_exit_0_closed(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+) -> None:
+    path = _script_wait(fake_runner, returncode=0, document=status_document(state="CLOSED"))
+    outcome = pr_wait(
+        fake_runner,
+        path,
+        5,
+        timeout_minutes=90,
+        interval_seconds=30,
+        store=_store(tmp_path),
+        clock=fake_clock,
+    )
+    assert isinstance(outcome, PrClosed)
+
+
+def test_wait_failing_on_child_exit_1(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+) -> None:
+    path = _script_wait(
+        fake_runner,
+        returncode=1,
+        document=status_document(
+            checks=(check_row(check_class="FAIL", name="CI Test"),),
+            failed_excerpts=(excerpt_row(name="CI Test", excerpt="error: nope"),),
+        ),
+    )
+    outcome = pr_wait(
+        fake_runner,
+        path,
+        5,
+        timeout_minutes=90,
+        interval_seconds=30,
+        store=_store(tmp_path),
+        clock=fake_clock,
+    )
+    assert outcome == Failing(checks=(FailedExcerpt(name="CI Test", excerpt="error: nope"),))
+
+
+def test_wait_behind_or_dirty_on_child_exit_3(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+) -> None:
+    path = _script_wait(
+        fake_runner,
+        returncode=3,
+        document=status_document(behind=True, merge_state_status="BEHIND"),
+    )
+    outcome = pr_wait(
+        fake_runner,
+        path,
+        5,
+        timeout_minutes=90,
+        interval_seconds=30,
+        store=_store(tmp_path),
+        clock=fake_clock,
+    )
+    assert outcome == BehindOrDirty(merge_state="BEHIND")
+
+
+def test_wait_pending_timeout_on_child_exit_2(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+) -> None:
+    path = _script_wait(
+        fake_runner,
+        returncode=2,
+        document=status_document(checks=(check_row(check_class="PENDING"),)),
+    )
+    outcome = pr_wait(
+        fake_runner,
+        path,
+        5,
+        timeout_minutes=90,
+        interval_seconds=30,
+        store=_store(tmp_path),
+        clock=fake_clock,
+    )
+    assert isinstance(outcome, PendingTimeout)
+
+
+def test_wait_exit_2_with_merged_readback_is_green(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+) -> None:
+    path = _script_wait(fake_runner, returncode=2, document=status_document(state="MERGED"))
+    outcome = pr_wait(
+        fake_runner,
+        path,
+        5,
+        timeout_minutes=90,
+        interval_seconds=30,
+        store=_store(tmp_path),
+        clock=fake_clock,
+    )
+    assert isinstance(outcome, Green)
+
+
+def test_wait_usage_on_child_exit_4(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+) -> None:
+    path = _script_wait(fake_runner, returncode=4)
+    with pytest.raises(Usage):
+        pr_wait(
+            fake_runner,
+            path,
+            5,
+            timeout_minutes=90,
+            interval_seconds=30,
+            store=_store(tmp_path),
+            clock=fake_clock,
+        )
+
+
+def test_status_child_logs_one_gate_run_event(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+) -> None:
+    path = _script_child(fake_runner, returncode=0, document=status_document())
+    pr_status(fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock)
+    events = show_events(tmp_path)
+    assert [event.kind for event in events] == [EventKind.GATE_RUN]
+    assert events[0].data["argv"] == [
+        "bash",
+        "/wt/scripts/pr-watch.sh",
+        "status",
+        "5",
+        "--json",
+    ]
+    assert events[0].data["subcommand"] == "status"
+    assert events[0].data["returncode"] == 0
