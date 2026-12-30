@@ -94,5 +94,5 @@ class _RaisingRunner:
     """The RealRunner's spawn-failure shape: a missing executable raises
     OSError from subprocess.run."""
 
-    def run(self, argv: Sequence[str]) -> RunResult:
+    def run(self, argv: Sequence[str], *, cwd: Path | None = None) -> RunResult:
         raise FileNotFoundError(2, "No such file or directory", "memory-gate.sh")

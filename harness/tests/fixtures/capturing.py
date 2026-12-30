@@ -45,14 +45,14 @@ class CapturingRunner(FakeRunner):
         super().__init__(scripted)
         self.request_payloads: list[dict[str, object]] = []
 
-    def run(self, argv: Sequence[str]) -> RunResult:
+    def run(self, argv: Sequence[str], *, cwd: Path | None = None) -> RunResult:
         elements = list(argv)
         for index, element in enumerate(elements):
             if element == "--input" and index + 1 < len(elements):
                 self.request_payloads.append(
                     json.loads(Path(elements[index + 1]).read_text(encoding="utf-8"))
                 )
-        return super().run(argv)
+        return super().run(argv, cwd=cwd)
 
 
 class RecordingRealRunner(RealRunner):
@@ -60,10 +60,12 @@ class RecordingRealRunner(RealRunner):
 
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
+        self.cwds: list[Path | None] = []
 
-    def run(self, argv: Sequence[str]) -> RunResult:
+    def run(self, argv: Sequence[str], *, cwd: Path | None = None) -> RunResult:
         self.calls.append(list(argv))
-        return super().run(argv)
+        self.cwds.append(cwd)
+        return super().run(argv, cwd=cwd)
 
 
 class ClockAdvancingRunner(FakeRunner):
@@ -80,7 +82,7 @@ class ClockAdvancingRunner(FakeRunner):
         self._clock = clock
         self._step = step
 
-    def run(self, argv: Sequence[str]) -> RunResult:
-        result = super().run(argv)
+    def run(self, argv: Sequence[str], *, cwd: Path | None = None) -> RunResult:
+        result = super().run(argv, cwd=cwd)
         self._clock.tick(self._step)
         return result

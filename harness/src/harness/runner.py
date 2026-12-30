@@ -9,6 +9,7 @@ caller composes the argv.
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
 from harness.errors import Tooling
@@ -36,20 +37,23 @@ class FakeResult:
 class SubprocessRunner(Protocol):
     """The one way the package starts a child process."""
 
-    def run(self, argv: Sequence[str]) -> RunResult:
+    def run(self, argv: Sequence[str], *, cwd: Path | None = None) -> RunResult:
         """Run ``argv`` and capture its streams; never raise for a
-        nonzero child exit."""
+        nonzero child exit. ``cwd=None`` inherits the caller's directory;
+        a path runs the child there (the verification pair executes at
+        the rewritten tip's tree, plan D8)."""
         ...
 
 
 class RealRunner:
     """The production runner around :func:`subprocess.run`."""
 
-    def run(self, argv: Sequence[str]) -> RunResult:
+    def run(self, argv: Sequence[str], *, cwd: Path | None = None) -> RunResult:
         completed = subprocess.run(
             list(argv),
             capture_output=True,
             check=False,
+            cwd=cwd,
         )
         return RunResult(
             argv=tuple(argv),
@@ -66,9 +70,11 @@ class FakeRunner:
         self._scripted = list(scripted)
         self._cursor = 0
         self.calls: list[list[str]] = []
+        self.cwds: list[Path | None] = []
 
-    def run(self, argv: Sequence[str]) -> RunResult:
+    def run(self, argv: Sequence[str], *, cwd: Path | None = None) -> RunResult:
         self.calls.append(list(argv))
+        self.cwds.append(cwd)
         if self._cursor >= len(self._scripted):
             raise Tooling("FakeRunner ran dry: script another result")
         result = self._scripted[self._cursor]

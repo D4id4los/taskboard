@@ -128,9 +128,9 @@ class _RealRecordingShim(RealRunner):
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
 
-    def run(self, argv: Sequence[str]) -> RunResult:
+    def run(self, argv: Sequence[str], *, cwd: Path | None = None) -> RunResult:
         self.calls.append(list(argv))
-        return super().run(argv)
+        return super().run(argv, cwd=cwd)
 
 
 def test_watch_loop_renders_twice_then_stops(tmp_path: Path) -> None:
