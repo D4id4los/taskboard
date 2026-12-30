@@ -35,7 +35,13 @@ from harness.commitlint.lint import (
     lint_commit_message,
 )
 from harness.commitlint.range import RangeFindings, lint_range
-from harness.config import MILESTONE_ORDER, harness_home, issues_db_path, version_info
+from harness.config import (
+    MILESTONE_ORDER,
+    harness_home,
+    issues_db_path,
+    script_path,
+    version_info,
+)
 from harness.errors import ExitCode, HarnessError, Tooling, Usage, exit_code_for
 from harness.gh.client import GhClient
 from harness.gh.issues import (
@@ -66,6 +72,27 @@ from harness.output import (
     error_document,
     render_json,
     render_table,
+)
+from harness.pr.bundle import pr_bundle
+from harness.pr.merge import pr_merge
+from harness.pr.merge_watch import (
+    WATCH_INTERVAL_SECONDS,
+    WATCH_TIMEOUT_SECONDS,
+    pr_watch_merge,
+)
+from harness.pr.open import pr_open
+from harness.pr.watch import (
+    WAIT_INTERVAL_SECONDS,
+    WAIT_TIMEOUT_MINUTES,
+    BehindOrDirty,
+    Failing,
+    Green,
+    PendingTimeout,
+    PrClosed,
+    PrStatus,
+    pr_rebase,
+    pr_status,
+    pr_wait,
 )
 from harness.runner import RealRunner, RunResult, SubprocessRunner
 from harness.sleep import Sleeper, SystemSleeper
@@ -1176,6 +1203,292 @@ VERBS_GH: dict[tuple[str, str], VerbSpec] = {
     ),
 }
 
+# --- pr verb wiring (D16): the script child rides the seams; the gh
+# --- reads ride the client; the CLI renders and maps exit codes only.
+
+
+def _pr_script(seams: Seams) -> Path:
+    return script_path(seams.runner, "pr-watch.sh")
+
+
+def _pr_store(seams: Seams) -> EventStore:
+    return EventStore(home=harness_home(seams.env))
+
+
+def _pr_status_document(status: PrStatus) -> dict[str, object]:
+    return {
+        "pr": status.pr,
+        "state": status.state,
+        "merge_state_status": status.merge_state_status,
+        "behind": status.behind,
+        "head_ref_name": status.head_ref_name,
+        "base_ref_name": status.base_ref_name,
+        "head_ref_oid": status.head_ref_oid,
+        "counts": dataclasses.asdict(status.counts),
+        "checks": [dataclasses.asdict(row) for row in status.checks],
+        "failed_excerpts": [dataclasses.asdict(row) for row in status.failed_excerpts],
+    }
+
+
+def _run_pr_status(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    result = pr_status(
+        seams.runner,
+        _pr_script(seams),
+        _required_int(flags, "pr"),
+        store=_pr_store(seams),
+        clock=seams.clock,
+    )
+    return VerbOutput(
+        json_payload={"status": _pr_status_document(result.status), "exit_code": result.exit_code},
+        headers=("class", "check", "seconds", "url"),
+        rows=tuple(
+            (
+                row.check_class,
+                row.name,
+                "-" if row.duration_seconds is None else str(row.duration_seconds),
+                row.url or "",
+            )
+            for row in result.status.checks
+        ),
+        exit_code=result.exit_code,
+    )
+
+
+#: The wait outcome union mapped onto the contract's exit codes (D4).
+_WAIT_EXIT_CODES: dict[type[object], int] = {
+    Green: 0,
+    Failing: 1,
+    PrClosed: 0,
+    BehindOrDirty: 3,
+    PendingTimeout: 2,
+}
+
+
+def _run_pr_wait(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    outcome = pr_wait(
+        seams.runner,
+        _pr_script(seams),
+        _required_int(flags, "pr"),
+        timeout_minutes=_required_int(flags, "timeout_minutes"),
+        interval_seconds=_required_int(flags, "interval_seconds"),
+        store=_pr_store(seams),
+        clock=seams.clock,
+    )
+    payload: dict[str, object] = {"outcome": type(outcome).__name__}
+    payload.update(dataclasses.asdict(outcome))
+    return VerbOutput(
+        json_payload=payload,
+        headers=("outcome",),
+        rows=((type(outcome).__name__,),),
+        exit_code=_WAIT_EXIT_CODES[type(outcome)],
+    )
+
+
+def _run_pr_rebase(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    pr_rebase(
+        seams.runner,
+        _pr_script(seams),
+        _required_int(flags, "pr"),
+        Path(_required_str(flags, "worktree")),
+        branch=_optional_str(flags, "branch"),
+        store=_pr_store(seams),
+        clock=seams.clock,
+    )
+    return VerbOutput(
+        json_payload={"outcome": "Rebased"},
+        headers=("outcome",),
+        rows=(("Rebased",),),
+    )
+
+
+def _run_pr_open(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    outcome = pr_open(
+        _gh_client(seams),
+        seams.runner,
+        Path(_required_str(flags, "worktree")),
+        title=_required_str(flags, "title"),
+        body_path=Path(_required_str(flags, "body_file")),
+        draft=flags.get("draft") is True,
+    )
+    return VerbOutput(
+        json_payload={
+            "outcome": type(outcome).__name__,
+            "number": outcome.number,
+            "url": outcome.url,
+        },
+        headers=("outcome", "number", "url"),
+        rows=((type(outcome).__name__, str(outcome.number), outcome.url or ""),),
+    )
+
+
+def _run_pr_bundle(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    bundle = pr_bundle(
+        _gh_client(seams),
+        seams.runner,
+        _pr_script(seams),
+        _required_int(flags, "pr"),
+        home=harness_home(seams.env),
+        store=_pr_store(seams),
+        clock=seams.clock,
+        run_id=_optional_str(flags, "run"),
+    )
+    return VerbOutput(
+        json_payload={
+            "bundle_path": str(bundle.bundle_path),
+            "state": bundle.state,
+            "merge_state_status": bundle.merge_state_status,
+            "failed": [
+                {
+                    "name": check.name,
+                    "excerpt": check.excerpt,
+                    "run_id": check.run_id,
+                    "job_id": check.job_id,
+                    "full_log_path": (
+                        str(check.full_log_path) if check.full_log_path is not None else None
+                    ),
+                }
+                for check in bundle.failed
+            ],
+        },
+        headers=("failed-check", "log"),
+        rows=tuple(
+            (
+                check.name,
+                str(check.full_log_path) if check.full_log_path is not None else "",
+            )
+            for check in bundle.failed
+        ),
+    )
+
+
+def _run_pr_watch_merge(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    outcome = pr_watch_merge(
+        _gh_client(seams),
+        _required_int(flags, "pr"),
+        interval_seconds=_required_int(flags, "interval_seconds"),
+        timeout_seconds=_required_int(flags, "timeout_seconds"),
+        sleeper=seams.sleeper,
+        clock=seams.clock,
+    )
+    return VerbOutput(
+        json_payload={"merged": outcome.merged, "merge_commit_sha": outcome.merge_commit_sha},
+        headers=("merged", "merge-commit"),
+        rows=((str(outcome.merged), outcome.merge_commit_sha or ""),),
+    )
+
+
+def _run_pr_merge(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    # Validate before any child runs: a missing flag is Usage (exit 4),
+    # never a runner failure that would mask it as exit 5.
+    number = _required_int(flags, "pr")
+    verified_sha = _required_str(flags, "verified_sha")
+    outcome = pr_merge(
+        _gh_client(seams),
+        seams.runner,
+        _pr_script(seams),
+        number,
+        verified_sha=verified_sha,
+        sleeper=seams.sleeper,
+        clock=seams.clock,
+        store=_pr_store(seams),
+    )
+    return VerbOutput(
+        json_payload={"merged": outcome.merged, "merge_commit_sha": outcome.merge_commit_sha},
+        headers=("merged", "merge-commit"),
+        rows=((str(outcome.merged), outcome.merge_commit_sha or ""),),
+    )
+
+
+#: The chunk-5 verbs (D16's surface table).
+VERBS_PR: dict[tuple[str, str], VerbSpec] = {
+    ("pr", "status"): VerbSpec(
+        noun="pr",
+        verb="status",
+        schema="harness/pr/status",
+        flags=(),
+        run=_run_pr_status,
+        positionals=(PositionalSpec(name="pr", type=int),),
+    ),
+    ("pr", "wait"): VerbSpec(
+        noun="pr",
+        verb="wait",
+        schema="harness/pr/wait",
+        flags=(
+            FlagSpec(
+                name="--timeout-minutes",
+                dest="timeout_minutes",
+                default=WAIT_TIMEOUT_MINUTES,
+                type=int,
+            ),
+            FlagSpec(
+                name="--interval-seconds",
+                dest="interval_seconds",
+                default=WAIT_INTERVAL_SECONDS,
+                type=int,
+            ),
+        ),
+        run=_run_pr_wait,
+        positionals=(PositionalSpec(name="pr", type=int),),
+    ),
+    ("pr", "rebase"): VerbSpec(
+        noun="pr",
+        verb="rebase",
+        schema="harness/pr/rebase",
+        flags=(FlagSpec(name="--branch", dest="branch"),),
+        run=_run_pr_rebase,
+        positionals=(PositionalSpec(name="pr", type=int), PositionalSpec(name="worktree")),
+    ),
+    ("pr", "open"): VerbSpec(
+        noun="pr",
+        verb="open",
+        schema="harness/pr/open",
+        flags=(
+            FlagSpec(name="--worktree", dest="worktree"),
+            FlagSpec(name="--title", dest="title"),
+            FlagSpec(name="--body-file", dest="body_file"),
+            FlagSpec(name="--draft", dest="draft", action="store_true", default=False),
+        ),
+        run=_run_pr_open,
+    ),
+    ("pr", "bundle"): VerbSpec(
+        noun="pr",
+        verb="bundle",
+        schema="harness/pr/bundle",
+        flags=(FlagSpec(name="--run", dest="run"),),
+        run=_run_pr_bundle,
+        positionals=(PositionalSpec(name="pr", type=int),),
+    ),
+    ("pr", "watch-merge"): VerbSpec(
+        noun="pr",
+        verb="watch-merge",
+        schema="harness/pr/watch-merge",
+        flags=(
+            FlagSpec(
+                name="--interval-seconds",
+                dest="interval_seconds",
+                default=WATCH_INTERVAL_SECONDS,
+                type=int,
+            ),
+            FlagSpec(
+                name="--timeout-seconds",
+                dest="timeout_seconds",
+                default=WATCH_TIMEOUT_SECONDS,
+                type=int,
+            ),
+        ),
+        run=_run_pr_watch_merge,
+        positionals=(PositionalSpec(name="pr", type=int),),
+    ),
+    ("pr", "merge"): VerbSpec(
+        noun="pr",
+        verb="merge",
+        schema="harness/pr/merge",
+        flags=(FlagSpec(name="--verified-sha", dest="verified_sha"),),
+        run=_run_pr_merge,
+        positionals=(PositionalSpec(name="pr", type=int),),
+    ),
+}
+
 #: The declarative verb table (D4) — chunk 1's three foundation verbs.
 _VERBS_FOUNDATION: dict[tuple[str, str], VerbSpec] = {
     ("version", ""): VerbSpec(
@@ -1226,9 +1539,14 @@ VERBS_COMMIT: dict[tuple[str, str], VerbSpec] = {
     ),
 }
 
-#: The whole surface: foundation plus the chunk-2 gh verbs and the
-#: chunk-6 commit verbs.
-VERBS: dict[tuple[str, str], VerbSpec] = {**_VERBS_FOUNDATION, **VERBS_GH, **VERBS_COMMIT}
+#: The whole surface: foundation plus the chunk-2 gh verbs plus the
+#: chunk-6 commit verbs and the chunk-5 pr verbs.
+VERBS: dict[tuple[str, str], VerbSpec] = {
+    **_VERBS_FOUNDATION,
+    **VERBS_GH,
+    **VERBS_COMMIT,
+    **VERBS_PR,
+}
 
 
 class _Parser(argparse.ArgumentParser):
