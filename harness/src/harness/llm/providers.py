@@ -18,8 +18,8 @@ The provider file is ``<harness_home>/config.toml`` (never committed;
     argv_prefix = ["run", "--format", "json"]
     argv_suffix = []
     model_flag = ["--model"]                 # the model selection lands before the prompt
-    text_key  = "text"                       # documented-contract default; the probe verifies
-    usage_key = ""
+    text_key  = "part.text"                  # dotted path; the live probe verifies
+    usage_key = "part.tokens"
     models    = ["lmstudio/qwen/qwen3-coder-30b"]
 
     [runner.zcode-cli]
@@ -70,12 +70,16 @@ _DEFAULT_TIMEOUT_SECONDS = LlmPolicy().timeout_seconds
 #: shapes and the output keys are documented-contract defaults whose
 #: verification is the live probe report.
 _RUNNER_DEFAULTS: Mapping[str, RunnerSpec] = {
+    # The opencode keys are the live probe's measured spelling
+    # (2026-12-30, opencode 1.18.32 --format json): the reply at
+    # part.text on the text-type event line, the tokens at part.tokens
+    # on the step-finish line.
     "opencode": RunnerSpec(
         command="opencode",
         argv_prefix=("run", "--format", "json"),
         argv_suffix=(),
-        text_key="text",
-        usage_key="",
+        text_key="part.text",
+        usage_key="part.tokens",
         models=(),
         model_flag=("--model",),
     ),

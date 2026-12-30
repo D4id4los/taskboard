@@ -85,17 +85,20 @@ def compose_prompt(messages: Sequence[Message]) -> str:
     return "\n\n".join(message.content for message in messages)
 
 
-def _document_of(stdout: bytes) -> Mapping[str, object]:
-    """The tool's output document: one JSON object, or JSON-lines with
-    the last parsable object winning (D4)."""
+def _objects_of(stdout: bytes) -> list[Mapping[str, object]]:
+    """Every parsable JSON object in the tool's stdout: the whole-text
+    object when one parses, else each JSON-lines object in document
+    order (D4's tolerant-by-configuration reading, sharpened by the
+    live probe: a tool may emit event streams where the reply text and
+    the token accounting live on different lines)."""
     text = stdout.decode("utf-8", errors="replace")
     try:
         whole = json.loads(text)
     except ValueError:
         whole = None
     if isinstance(whole, dict):
-        return whole
-    last: Mapping[str, object] | None = None
+        return [whole]
+    objects: list[Mapping[str, object]] = []
     for line in text.splitlines():
         stripped = line.strip()
         if not stripped:
@@ -105,29 +108,75 @@ def _document_of(stdout: bytes) -> Mapping[str, object]:
         except ValueError:
             continue
         if isinstance(parsed, dict):
-            last = parsed
-    if last is None:
-        raise RunnerFailure("stdout carries no parsable JSON object")
-    return last
+            objects.append(parsed)
+    return objects
+
+
+def _resolve(document: Mapping[str, object], dotted: str) -> object:
+    """A dotted key path through mappings — ``part.text`` reads
+    ``document["part"]["text"]`` (the measured opencode spelling; a
+    plain key is a one-segment path)."""
+    value: object = document
+    for segment in dotted.split("."):
+        if isinstance(value, dict):
+            value = value.get(segment)
+        else:
+            return None
+    return value
+
+
+def _last_carrying(
+    objects: Sequence[Mapping[str, object]], dotted: str
+) -> Mapping[str, object] | None:
+    """The last object that carries the configured key — per key, so a
+    stream whose text and tokens live on different lines extracts both."""
+    for document in reversed(objects):
+        if _resolve(document, dotted) is not None:
+            return document
+    return None
+
+
+def _token_usage_of_aliases(usage_object: Mapping[str, object]) -> TokenUsage:
+    """The lenient wire mapping (D4): the OpenAI field names first, then
+    the measured tool aliases (opencode's step-finish tokens carry
+    ``input``/``output``/``total``)."""
+    prompt = usage_object.get("prompt_tokens")
+    if prompt is None:
+        prompt = usage_object.get("input")
+    completion = usage_object.get("completion_tokens")
+    if completion is None:
+        completion = usage_object.get("output")
+    total = usage_object.get("total_tokens")
+    if total is None:
+        total = usage_object.get("total")
+    return TokenUsage(
+        prompt_tokens=optional_int(prompt),
+        completion_tokens=optional_int(completion),
+        total_tokens=optional_int(total),
+    )
 
 
 def parse_runner_output(spec: RunnerSpec, result: RunResult) -> RunnerOutput:
-    """Extract text and usage by the configured keys; a missing
-    ``text_key`` (or a non-string under it) is :class:`RunnerFailure`."""
-    document = _document_of(result.stdout)
-    text = document.get(spec.text_key)
+    """Extract text and usage by the configured (dotted) keys; a key no
+    object carries — or a non-string under ``text_key`` — is
+    :class:`RunnerFailure`."""
+    objects = _objects_of(result.stdout)
+    if not objects:
+        raise RunnerFailure("stdout carries no parsable JSON object")
+    text_document = _last_carrying(objects, spec.text_key)
+    if text_document is None:
+        raise RunnerFailure(f"no output object carries {spec.text_key}")
+    text = _resolve(text_document, spec.text_key)
     if not isinstance(text, str):
-        raise RunnerFailure(f"output document carries no {spec.text_key} string")
+        raise RunnerFailure(f"{spec.text_key} does not read as a string")
     usage: TokenUsage | None = None
     if spec.usage_key:
-        usage_object = document.get(spec.usage_key)
-        if isinstance(usage_object, dict):
-            usage = TokenUsage(
-                prompt_tokens=optional_int(usage_object.get("prompt_tokens")),
-                completion_tokens=optional_int(usage_object.get("completion_tokens")),
-                total_tokens=optional_int(usage_object.get("total_tokens")),
-            )
-    return RunnerOutput(document=document, text=text, usage=usage)
+        usage_document = _last_carrying(objects, spec.usage_key)
+        if usage_document is not None:
+            usage_object = _resolve(usage_document, spec.usage_key)
+            if isinstance(usage_object, dict):
+                usage = _token_usage_of_aliases(usage_object)
+    return RunnerOutput(document=objects[-1], text=text, usage=usage)
 
 
 def _payload_of(prompt: str, *, response_text: str) -> dict[str, object]:
