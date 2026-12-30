@@ -135,6 +135,7 @@ class Seams:
     proc_root: Path
     script: Path
     target_env: dict[str, str]
+    issues_conn: sqlite3.Connection | None = None
 
 
 @dataclass(frozen=True)
@@ -721,7 +722,7 @@ def _merge(seams: Seams, run: Run) -> Literal["merged", "failed"]:
         _reenter_watching(seams, run.run_id, "merge_unconfirmed_reenter")
         return "merged"
     except HarnessError:
-        _fail(seams, run.run_id, f"merge_refused:{_last_guard_name(seams, run.run_id)}")
+        _fail(seams, run.run_id, f"merge_refused:{_last_guard_name(seams)}")
         return "failed"
     if not outcome.merged:
         _fail(seams, run.run_id, "merge_unconfirmed")
@@ -736,19 +737,22 @@ def _merge(seams: Seams, run: Run) -> Literal["merged", "failed"]:
     return "merged"
 
 
-def _last_guard_name(seams: Seams, run_id: str) -> str:
-    """The last refusal event's reason kind — the guard's typed name
-    rides the refusal event the merge verb already logged (P5), so the
-    run row's error_reason names it without a second read."""
+def _last_guard_name(seams: Seams) -> str:
+    """The last ``pr_merge`` refusal event's reason kind — the guard's
+    typed name rides the refusal event the merge verb already logged
+    (P5), so the run row's error_reason names it without a second
+    read. The client's events carry no run_id (the client is verb-
+    scoped), so the query keys on the event's verb."""
     rows = seams.ledger.execute(
-        "SELECT data_json FROM event WHERE kind = ? AND run_id = ? ORDER BY id DESC LIMIT 1",
-        (EventKind.REFUSAL.value, run_id),
-    ).fetchone()
-    if rows is None:
-        return "guard"
-    data = json.loads(str(rows[0]))
-    kind = data.get("reason_kind")
-    return kind if isinstance(kind, str) else "guard"
+        "SELECT data_json FROM event WHERE kind = ? ORDER BY id DESC LIMIT 12",
+        (EventKind.REFUSAL.value,),
+    ).fetchall()
+    for row in rows:
+        data = json.loads(str(row[0]))
+        if data.get("verb") == "pr_merge":
+            kind = data.get("reason_kind")
+            return kind if isinstance(kind, str) else "guard"
+    return "guard"
 
 
 def _pull_url(seams: Seams, pr: int) -> str | None:
@@ -891,7 +895,7 @@ def _drive(
                 return result
             continue
         if state is RunState.PR_OPEN:
-            _record_pr_facts(seams, run_id)
+            _record_pr_facts(seams, run_id, chunk)
             apply_transition(
                 seams.ledger,
                 store=seams.store,
@@ -979,9 +983,11 @@ def _drive(
         raise Tooling(f"unhandled run state {state.value}")  # pragma: no cover
 
 
-def _record_pr_facts(seams: Seams, run_id: str) -> None:
-    """At PR-open: read the PR facts fresh (P6) and pin ``pr`` and
-    ``verified_sha`` — the merge guard's expected SHA."""
+def _record_pr_facts(seams: Seams, run_id: str, chunk: ParsedChunk) -> None:
+    """At PR-open: read the PR facts fresh (P6), pin ``pr`` and
+    ``verified_sha`` — the merge guard's expected SHA — and record the
+    run ↔ chunk ↔ issue association (the chunk_link rows the design's
+    §8 table note assigns to the orchestrator)."""
     run = _require_row(seams, run_id)
     if run.branch is None:
         raise Tooling("the run names no branch at PR-open")
@@ -989,6 +995,11 @@ def _record_pr_facts(seams: Seams, run_id: str) -> None:
     head = seams.runner.run(["git", "-C", str(_worktree_of(run)), "rev-parse", "HEAD"])
     verified = head.stdout.decode(errors="replace").strip()
     update_run(seams.ledger, run_id, pr=pull.number, verified_sha=verified)
+    if chunk.issue_number is not None and seams.issues_conn is not None:
+        seams.issues_conn.execute(
+            "INSERT OR IGNORE INTO chunk_link (run_id, chunk_id, number) VALUES (?, ?, ?)",
+            (run_id, str(chunk.number), chunk.issue_number),
+        )
 
 
 def _require_row(seams: Seams, run_id: str) -> Run:
