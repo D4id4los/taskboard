@@ -19,17 +19,12 @@ record; the caller logs the give-up at the verb layer (the
 
 import dataclasses
 import json
-import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
+from harness.dispatch.report_block import fenced_blocks
 from harness.errors import Usage
 from harness.llm.client import ChatClient, Message, Transport
-
-#: A fenced code block's opener: three or more backticks, optional
-#: lowercase info string (D11's fence rule, shared grammar).
-_FENCE_OPENER = re.compile(r"^(`{3,})([a-z]*)\s*$")
-_FENCE_CLOSER = re.compile(r"^(`{3,})\s*$")
 
 #: The attempt bound: the default and the ceiling (D8) — there is no
 #: unbounded loop anywhere in the layer.
@@ -52,33 +47,15 @@ def _fenced_span(text: str) -> str | None:
     """The fenced block whose info string is ``json``, else the first
     fenced block; ``None`` when the reply carries no fenced block.
 
-    A closer ends the block only when its backtick run is at least as
-    long as the opener's (D11's run-length rule), so a four-backtick
-    fence wraps a body containing three-backtick fences."""
-    preferred: str | None = None
-    first: str | None = None
-    lines = text.splitlines()
-    index = 0
-    while index < len(lines):
-        opener = _FENCE_OPENER.match(lines[index])
-        if opener is None:
-            index += 1
-            continue
-        body_lines: list[str] = []
-        closer_index = index + 1
-        while closer_index < len(lines):
-            closer = _FENCE_CLOSER.match(lines[closer_index])
-            if closer is not None and len(closer.group(1)) >= len(opener.group(1)):
-                break
-            body_lines.append(lines[closer_index])
-            closer_index += 1
-        body = "\n".join(body_lines)
-        if preferred is None and opener.group(2) == "json":
-            preferred = body
-        if first is None:
-            first = body
-        index = closer_index + 1 if closer_index < len(lines) else closer_index
-    return preferred if preferred is not None else first
+    The fence grammar is the package's one scanner
+    (:func:`harness.dispatch.report_block.fenced_blocks`, D11/D14)."""
+    blocks = fenced_blocks(text)
+    for info, body in blocks:
+        if info == "json":
+            return body
+    if blocks:
+        return blocks[0][1]
+    return None
 
 
 def _balanced_object_candidates(text: str) -> Sequence[str]:
