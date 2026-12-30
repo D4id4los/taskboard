@@ -281,7 +281,6 @@ def teardown(
     proc_root: Path,
     store: EventStore,
     clock: Clock,
-    scratch_dir: Path,
     run_id: str | None = None,
     force: bool = False,
     reason: str | None = None,
@@ -351,8 +350,8 @@ def create(
     clock: Clock,
     store: EventStore,
     scratch_dir: Path,
-    run_id: str,
-    stage: int,
+    run_id: str | None = None,
+    stage: int | None = None,
     resume: bool = False,
     target_env: Mapping[str, str] | None = None,
 ) -> WorktreeCreated:
@@ -418,7 +417,7 @@ def create(
     added = runner.run(argv)
     if added.returncode != 0:
         raise Tooling("git worktree add failed")
-    mint_lease(leases_home, slug, run_id=run_id, stage=stage, clock=clock)
+    mint_lease(leases_home, slug, run_id=run_id or "", stage=stage or 0, clock=clock)
     return WorktreeCreated(path=wt_path, branch=branch, head=head, target_dir=target_dir)
 
 
@@ -475,18 +474,22 @@ def prewarm(
             output=result.stdout.decode(errors="replace") + result.stderr.decode(errors="replace")
         )
     # The warm mark in the ledger: the gate.run event is the record
-    # until chunk 8's ledger lands (D8's recorded decision).
+    # until chunk 8's ledger lands (D8's recorded decision); a build
+    # failure's output rides the event (the logstore spills > 4 KiB).
+    data: dict[str, object] = {
+        "argv": argv,
+        "exit": result.returncode,
+        "seconds": elapsed,
+        "warm_before": warm_before,
+    }
+    if isinstance(outcome, BuildFailed):
+        data["output"] = outcome.output
     append(
         store,
         make_event(
             EventKind.GATE_RUN,
             "harness",
-            {
-                "argv": argv,
-                "exit": result.returncode,
-                "seconds": elapsed,
-                "warm_before": warm_before,
-            },
+            data,
             clock=clock,
             run_id=run_id,
         ),

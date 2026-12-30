@@ -63,7 +63,6 @@ def _run_teardown(
         proc_root=proc_root if proc_root is not None else tmp_path / "proc-absent",
         store=EventStore(home=tmp_path / "home"),
         clock=_NOW,
-        scratch_dir=tmp_path / "scratch",
         run_id="run-1",
         force=force,
         reason=reason,

@@ -209,6 +209,49 @@ CI's "Commit-Msg Shim Fixture Test" step): a lint finding (exit 1)
 blocks; uv absent or a lint that cannot run skips with a notice and
 never blocks. Cutover — moving it into `.githooks/commit-msg` — is
 chunk 11 (#2395).
+## Worktrees & build cache (chunk 4)
+
+`harness wt` and `harness cache` wrap — never port — the repository's
+own guards (`scripts/worktree-doctor.sh`,
+`scripts/target-dir-for-branch.sh`, `scripts/memory-gate.sh`,
+`scripts/run-quality-gates.sh`): no lock, floor, grace window or
+eviction rule has a second copy in Python, and the only removal the
+package performs is `git -C <main checkout> worktree remove --force
+<absolute path>` confirmed by a `git worktree list` — there is no
+`rm -rf`, no bulk loop.
+
+- `wt status [--watch]` — the lane table: facts, the pure
+  classification (leased over dirty over unpushed over the PR states
+  over stale, `active` the fallback), target-dir size and warmth;
+  `--json` carries every fact per row.
+- `wt create --branch <b> [--resume]` — a CURRENT copy of the doctor
+  (`git show origin/main:…`, `WORKTREE_DOCTOR_ROOT` anchored; #2286)
+  runs first and a nonzero exit refuses before any worktree is created;
+  the explicit start point (`#1185`), the lease mint.
+- `wt prewarm --branch <b>` — the dispatch law's §6 spelling verbatim
+  (`env CARGO_TARGET_DIR=<dir> scripts/memory-gate.sh cargo nextest run
+  --workspace --no-run`); typed `Warmed`/`AlreadyWarm`/`GateTimeout`/
+  `BuildFailed`.
+- `wt teardown --path <p> [--force --reason <text>] [--delete-branch]
+  [--pr <n>]` — the named guard list (branch, path, lease, tree,
+  unpushed) evaluated twice over freshly collected facts, every guard's
+  value logged; removal only after both evaluations pass.
+- `wt prune [--apply]` — without `--apply` the table with the `pr_merged`
+  sweep candidates marked (the doctor is never run for information
+  alone); with `--apply` the doctor runs and the before/after tables
+  render.
+- `cache status` / `cache prune [--apply]` — the scheme-D target-dir
+  table (branch marker, `du -sk` size, warmth markers, the surviving
+  worktree, the doctor-class display mirror); `--apply` IS the doctor
+  run — the harness adds no eviction code.
+- `gates status` — both gate scripts' `--status` documents parsed into
+  typed statuses; a status query never refuses and never acquires a
+  lock.
+
+Leases (`<harness home>/leases/<slug>.json`) are advisory to status and
+binding to teardown: live = pid alive ∧ same `boot_id` ∧ same
+`startticks` (#2210) — a stale lease never blocks teardown, and nothing
+in the package steals or kills a live holder (#1110).
 
 ## Development
 
@@ -225,5 +268,6 @@ uv run pytest .
 
 Tests never touch the network (`gh` and the LLM are fakes; git is real
 only in throwaway fixture repositories), never sleep, and assert typed
-outcomes — the two human tables are pinned byte-for-byte by
-`tests/goldens/`.
+outcomes — the human tables are pinned byte-for-byte by
+`tests/goldens/` (fixed ids/shas and fixed fixture paths in the
+fixtures).
