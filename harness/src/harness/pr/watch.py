@@ -289,3 +289,84 @@ def pr_status(
     if result.returncode not in (0, 1, 2, 3):
         raise Tooling(f"pr-watch.sh status exited {result.returncode}")
     return StatusResult(status=parse_status_document(result.stdout), exit_code=result.returncode)
+
+
+# --- the wait outcome table (D4) ---
+
+
+@dataclass(frozen=True)
+class Green:
+    """All checks green (an open PR), or merged since the child's read."""
+
+
+@dataclass(frozen=True)
+class Failing:
+    """At least one check FAILed; rows from the document's excerpts."""
+
+    checks: tuple[FailedExcerpt, ...]
+
+
+@dataclass(frozen=True)
+class BehindOrDirty:
+    """The PR is BEHIND or DIRTY while no check failed."""
+
+    merge_state: str
+
+
+@dataclass(frozen=True)
+class PendingTimeout:
+    """The child timed out with checks still pending."""
+
+
+@dataclass(frozen=True)
+class PrClosed:
+    """The PR closed (without merging)."""
+
+
+WaitOutcome = Green | Failing | BehindOrDirty | PendingTimeout | PrClosed
+
+
+def pr_wait(
+    runner: SubprocessRunner,
+    script: Path,
+    pr: int,
+    *,
+    timeout_minutes: int = WAIT_TIMEOUT_MINUTES,
+    interval_seconds: int = WAIT_INTERVAL_SECONDS,
+    store: EventStore,
+    clock: Clock,
+) -> WaitOutcome:
+    """``pr-watch.sh wait`` as a child the harness simply waits for (P3),
+    then ONE typed ``status --json`` read whose document feeds the
+    outcome (D4) — the child's own stdout is human progress text and is
+    never parsed (F-P3). Exit 2 with a MERGED read-back is Green: the
+    read is fresher than the child's timeout."""
+    child = run_script_child(
+        runner,
+        wait_child_argv(
+            script, pr, timeout_minutes=timeout_minutes, interval_seconds=interval_seconds
+        ),
+        subcommand="wait",
+        store=store,
+        clock=clock,
+    )
+    if child.returncode == int(ExitCode.USAGE):
+        raise Usage
+    if child.returncode not in (0, 1, 2, 3):
+        raise Tooling(f"pr-watch.sh wait exited {child.returncode}")
+    read = run_script_child(
+        runner, status_child_argv(script, pr), subcommand="status", store=store, clock=clock
+    )
+    document = parse_status_document(read.stdout)
+    if child.returncode == 1:
+        return Failing(checks=document.failed_excerpts)
+    if child.returncode == 3:
+        return BehindOrDirty(merge_state=document.merge_state_status)
+    # Child exit 0 or 2: the document's lifecycle state decides.
+    if document.state == "MERGED":
+        return Green()
+    if document.state == "CLOSED":
+        return PrClosed()
+    if child.returncode == 2:
+        return PendingTimeout()
+    return Green()
