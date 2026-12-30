@@ -354,13 +354,14 @@ def test_probe_writes_report_file(tmp_path: Path) -> None:
             _reply(200, _reply_body(text="not json at all")),
         ]
     )
-    config = load_provider_config(env=_env_with_http(tmp_path))
+    config = _config_with_http_and_runner(tmp_path)
+    runner = FakeRunner([FakeResult(returncode=0, stdout=_opencode_stdout())])
     out = tmp_path / "reports" / "probe.md"
     result = probe(
         config,
         clock=_CLOCK,
         http_poster=poster,
-        runner=FakeRunner([]),
+        runner=runner,
         store_home=tmp_path / "home",
         out_path=out,
     )
