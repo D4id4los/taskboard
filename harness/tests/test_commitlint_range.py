@@ -168,7 +168,7 @@ def test_missing_binary_raises_tooling(tmp_path: Path, monkeypatch: pytest.Monke
     class _AbsentBinaryRunner:
         """The stub whose child never starts (the absent-binary OSError)."""
 
-        def run(self, argv: Sequence[str]) -> RunResult:
+        def run(self, argv: Sequence[str], *, cwd: Path | None = None) -> RunResult:
             raise FileNotFoundError("git")
 
     repo = init_repo(tmp_path, monkeypatch)

@@ -9,6 +9,7 @@ on docstrings).
 """
 
 from collections.abc import Sequence
+from pathlib import Path
 
 from harness.runner import RealRunner, RunResult
 
@@ -21,6 +22,6 @@ class RecordingRunner:
         self._real = RealRunner()
         self.calls: list[list[str]] = []
 
-    def run(self, argv: Sequence[str]) -> RunResult:
+    def run(self, argv: Sequence[str], *, cwd: Path | None = None) -> RunResult:
         self.calls.append(list(argv))
-        return self._real.run(argv)
+        return self._real.run(argv, cwd=cwd)
