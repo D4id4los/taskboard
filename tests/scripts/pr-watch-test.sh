@@ -29,14 +29,40 @@ link2="https://github.com/D4id4los/taskboard/actions/runs/111/job/333"
 link3="https://sonarcloud.io/dashboard?id=D4id4los_taskboard&pullRequest=5"
 
 # fake gh: canned JSON from $FAKE_GH_DIR; unexpected calls fail loudly.
+# Failure scripting (#2465 rows): $FAKE_GH_DIR/fail_next, when present
+# with a count > 0, makes the next N gh calls fail with exit 1 and empty
+# stdout, one unit consumed per call (multiple units queue);
+# fail_checks_next gates only "pr checks" calls the same way. A checks
+# call ordinal n serves checks.<n>.json when present (row 22's pending ->
+# green sequence), else checks.json.
 mkdir -p "$scratch/bin"
 cat >"$scratch/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 d="${FAKE_GH_DIR:?}"
+take() { # take <file>: consume one unit off a count marker; exit 0 = fail
+  local n
+  n="$(cat "$1" 2>/dev/null || echo 0)"
+  (( n > 0 )) || return 1
+  if (( n > 1 )); then printf '%s\n' $(( n - 1 )) >"$1"; else rm -f "$1"; fi
+  return 0
+}
+bump() { # bump <file>: one-based call counter (attempts, not successes)
+  local n
+  n="$(($(cat "$1" 2>/dev/null || echo 0) + 1))"
+  printf '%s\n' "$n" >"$1"
+}
 case "$*" in
-  *"pr view"*)  cat "$d/view.json" ;;
-  *"pr checks"*) cat "$d/checks.json" ;;
+  *"pr view"*)
+    bump "$d/view_calls"
+    if take "$d/fail_next"; then exit 1; fi
+    cat "$d/view.json" ;;
+  *"pr checks"*)
+    if take "$d/fail_next" || take "$d/fail_checks_next"; then exit 1; fi
+    n="$(($(cat "$d/checks_calls" 2>/dev/null || echo 0) + 1))"
+    printf '%s\n' "$n" >"$d/checks_calls"
+    if [[ -f "$d/checks.$n.json" ]]; then cat "$d/checks.$n.json"; else cat "$d/checks.json"; fi ;;
   *"run view"*"--log-failed"*)
+    if take "$d/fail_next"; then exit 1; fi
     cat "$d/failed.log" 2>/dev/null || exit 1 ;;
   *) echo "fake-gh: unexpected call: $*" >&2; exit 99 ;;
 esac
@@ -45,7 +71,42 @@ chmod +x "$scratch/bin/gh"
 mkdir -p "$scratch/gh"
 export FAKE_GH_DIR="$scratch/gh"
 
+# fake git: delegates everything to the real binary, records the
+# subcommands it saw, and honours per-subcommand failure markers
+# ($FAKE_GIT_DIR/fail_<sub>_next, the same count-file idiom) so the
+# rebase rows can script fetch/push blips (#2465 rows 25-26).
+real_git="$(command -v git)"
+cat >"$scratch/bin/git" <<'GITFAKE'
+#!/usr/bin/env bash
+d="${FAKE_GIT_DIR:?}"
+real="${FAKE_GIT_REAL:?}"
+sub="$1"; shift
+take() { # take <file>: consume one unit off a count marker; exit 0 = fail
+  local n
+  n="$(cat "$1" 2>/dev/null || echo 0)"
+  (( n > 0 )) || return 1
+  if (( n > 1 )); then printf '%s\n' $(( n - 1 )) >"$1"; else rm -f "$1"; fi
+  return 0
+}
+printf '%s\n' "$sub" >>"$d/git_calls"
+if take "$d/fail_${sub}_next"; then
+  exit 128
+fi
+exec "$real" "$sub" "$@"
+GITFAKE
+chmod +x "$scratch/bin/git"
+mkdir -p "$scratch/git"
+export FAKE_GIT_DIR="$scratch/git"
+export FAKE_GIT_REAL="$real_git"
+
+reset_git() { # reset_git: clear the fake git's markers and call log
+  rm -f "$scratch/git/fail_fetch_next" "$scratch/git/fail_push_next"
+  : >"$scratch/git/git_calls"
+}
+
 mk_gh_fixtures() { # mk_gh_fixtures <sha> <state> <mergeStateStatus> <checks-file>
+  rm -f "$scratch/gh"/checks.*.json "$scratch/gh/checks_calls" \
+    "$scratch/gh/view_calls" "$scratch/gh/fail_next" "$scratch/gh/fail_checks_next"
   cat >"$scratch/gh/view.json" <<VIEW
 {"state":"$2","mergeStateStatus":"$3","headRefName":"feat/x","baseRefName":"main",
  "headRefOid":"$1","mergeable":"MERGEABLE"}
@@ -286,5 +347,117 @@ PATH="$scratch/bin:$PATH" bash "$script" rebase 5 >/dev/null 2>&1 \
   && rc=0 || rc=$?
 [[ "$rc" == 4 ]] || fail "19: missing worktree exit $rc, want 4"
 echo "ok 19 - usage errors exit 4"
+
+# 20. status absorbs one lookup blip: the view fails once (one internal
+#     retry), then serves green — exit 0, the PASS screen (#2465 A1).
+mk_gh_fixtures "$sha0" OPEN CLEAN "$scratch/c_green"
+echo 1 >"$scratch/gh/fail_next"
+rc=0; out="$(PATH="$scratch/bin:$PATH" bash "$script" status 5)" || rc=$?
+[[ "$rc" == 0 ]] || fail "20: exit $rc, want 0"
+grep -q '^PASS Test Execution' <<<"$out" || fail "20: PASS line missing"
+echo "ok 20 - status absorbs one lookup blip"
+
+# 21. status exits 6 on persistent lookup failure: the view fails the
+#     whole internal bound (3 attempts) -> 6, never 4 (#2465 A2); a
+#     usage-broken invocation still exits 4 (the row-19 boundary pin).
+mk_gh_fixtures "$sha0" OPEN CLEAN "$scratch/c_green"
+echo 3 >"$scratch/gh/fail_next"
+PATH="$scratch/bin:$PATH" bash "$script" status 5 >/dev/null 2>&1 \
+  && rc=0 || rc=$?
+[[ "$rc" == 6 ]] || fail "21: exit $rc, want 6"
+[[ "$(cat "$scratch/gh/view_calls" 2>/dev/null || echo 0)" == "3" ]] \
+  || fail "21: view attempts $(cat "$scratch/gh/view_calls" 2>/dev/null || echo 0), want 3"
+PATH="$scratch/bin:$PATH" bash "$script" >/dev/null 2>&1 && rc=0 || rc=$?
+[[ "$rc" == 4 ]] || fail "21: bare invocation exit $rc, want 4"
+echo "ok 21 - persistent lookup failure exits 6, usage still exits 4"
+
+# 22. wait absorbs failed polls: the view fails three attempts on two
+#     polls, then a PENDING poll, then GREEN — exit 0, one progress line
+#     per failed poll, never 4 (#2465 A3). The checks ordinal 2 serves
+#     the green table for the fourth poll.
+mk_gh_fixtures "$sha0" OPEN CLEAN "$scratch/c_pending_only"
+echo 6 >"$scratch/gh/fail_next"
+cp "$scratch/c_green" "$scratch/gh/checks.2.json"
+rc=0; out="$(PATH="$scratch/bin:$PATH" bash "$script" wait 5 --interval 1 --timeout 5)" || rc=$?
+[[ "$rc" == 0 ]] || fail "22: exit $rc, want 0"
+[[ "$(grep -c 'lookup failed' <<<"$out")" == 2 ]] \
+  || fail "22: progress lines $(grep -c 'lookup failed' <<<"$out"), want 2"
+[[ "$(grep -c 'pass,' <<<"$out")" == 2 ]] \
+  || fail "22: polled success polls $(grep -c 'pass,' <<<"$out"), want 2"
+echo "ok 22 - wait absorbs failed polls"
+
+# 23. wait's deadline is the only exit under a persistent outage: the
+#     view always fails, --timeout 0 -> 2 (EX_PENDING), never 4/6
+#     (#2465 A4).
+mk_gh_fixtures "$sha0" OPEN CLEAN "$scratch/c_pending_only"
+echo 99 >"$scratch/gh/fail_next"
+rc=0; out="$(PATH="$scratch/bin:$PATH" bash "$script" wait 5 --timeout 0)" || rc=$?
+[[ "$rc" == 2 ]] || fail "23: exit $rc, want 2"
+grep -q 'lookup failed' <<<"$out" || fail "23: absorbed-poll progress line missing"
+echo "ok 23 - persistent outage ends wait at its deadline, exit 2"
+
+# 24. a failed checks read is never a green wait: the view succeeds, gh
+#     pr checks fails persistently -> the wait does NOT stop green;
+#     --timeout 0 -> 2 (#2465 A5).
+mk_gh_fixtures "$sha0" OPEN CLEAN "$scratch/c_pass"
+echo 99 >"$scratch/gh/fail_checks_next"
+rc=0; out="$(PATH="$scratch/bin:$PATH" bash "$script" wait 5 --timeout 0)" || rc=$?
+[[ "$rc" == 2 ]] || fail "24: exit $rc, want 2 (a failed checks read is never green)"
+grep -q 'lookup failed' <<<"$out" || fail "24: absorbed-poll progress line missing"
+echo "ok 24 - a failed checks read never stops the wait green"
+
+# 25. rebase retries a fetch blip: the fake git fails fetch twice, then
+#     succeeds — the happy path completes and the remote is updated
+#     (#2465 A6).
+git -C "$repo" checkout -q main
+echo adv2 >"$repo/g2" && git -C "$repo" add g2
+git -C "$repo" commit -q -m adv2
+git -C "$repo" push -q origin main:main 2>/dev/null
+git -C "$repo" checkout -q feat/x
+head_sha="$(git -C "$repo" rev-parse HEAD)"
+mk_gh_fixtures "$head_sha" OPEN CLEAN "$scratch/c_pass"
+reset_git
+echo 2 >"$scratch/git/fail_fetch_next"
+rc=0; out="$(PATH="$scratch/bin:$PATH" bash "$script" rebase 5 "$repo")" || rc=$?
+[[ "$rc" == 0 ]] || fail "25: exit $rc, want 0"
+[[ "$(grep -c '^fetch$' "$scratch/git/git_calls")" == "3" ]] \
+  || fail "25: fetch attempts $(grep -c '^fetch$' "$scratch/git/git_calls"), want 3"
+[[ "$(git -C "$remote" rev-parse refs/heads/feat/x)" == "$(git -C "$repo" rev-parse HEAD)" ]] \
+  || fail "25: remote feat/x not updated"
+echo "ok 25 - rebase retries a fetch blip and completes"
+
+# 26. rebase exits 6 on persistent fetch failure and on persistent push
+#     failure (#2465 A7): fetch exhaustion leaves the rebase not run;
+#     push exhaustion leaves the rebase completed LOCALLY (the outcome
+#     is unknown — the caller reconciles by reading).
+head_sha="$(git -C "$repo" rev-parse HEAD)"
+mk_gh_fixtures "$head_sha" OPEN CLEAN "$scratch/c_pass"
+reset_git
+echo 99 >"$scratch/git/fail_fetch_next"
+PATH="$scratch/bin:$PATH" bash "$script" rebase 5 "$repo" >/dev/null 2>&1 \
+  && rc=0 || rc=$?
+[[ "$rc" == 6 ]] || fail "26: fetch exhaustion exit $rc, want 6"
+[[ "$(grep -c '^fetch$' "$scratch/git/git_calls")" == "3" ]] \
+  || fail "26: fetch attempts $(grep -c '^fetch$' "$scratch/git/git_calls"), want 3"
+git -C "$repo" checkout -q main
+echo adv3 >"$repo/g3" && git -C "$repo" add g3
+git -C "$repo" commit -q -m adv3
+git -C "$repo" push -q origin main:main 2>/dev/null
+git -C "$repo" checkout -q feat/x
+head_sha="$(git -C "$repo" rev-parse HEAD)"
+mk_gh_fixtures "$head_sha" OPEN CLEAN "$scratch/c_pass"
+before_remote="$(git -C "$remote" rev-parse refs/heads/feat/x)"
+reset_git
+echo 99 >"$scratch/git/fail_push_next"
+PATH="$scratch/bin:$PATH" bash "$script" rebase 5 "$repo" >/dev/null 2>&1 \
+  && rc=0 || rc=$?
+[[ "$rc" == 6 ]] || fail "26: push exhaustion exit $rc, want 6"
+[[ "$(grep -c '^push$' "$scratch/git/git_calls")" == "3" ]] \
+  || fail "26: push attempts $(grep -c '^push$' "$scratch/git/git_calls"), want 3"
+git -C "$repo" merge-base --is-ancestor origin/main HEAD \
+  || fail "26: rebase had not completed locally under a failed push"
+[[ "$(git -C "$remote" rev-parse refs/heads/feat/x)" == "$before_remote" ]] \
+  || fail "26: remote changed on a failed push"
+echo "ok 26 - rebase exhaustion exits 6 (fetch and push)"
 
 echo "all pr-watch fixture tests passed"
