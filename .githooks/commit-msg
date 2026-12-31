@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The commit-message lint shim (design §11; ruling Q9: built DISABLED —
-# this file moves into .githooks/commit-msg only at cutover, #2395).
+# The commit-message lint hook (design §11; ruling Q9: live since the
+# cutover, #2395 — installed exactly once at .githooks/commit-msg).
 # Posture = the pre-commit hook's pinned-shellcheck block: uv absent
 # skips with a notice and never blocks; a lint finding (exit 1) blocks;
 # a lint that cannot run (any other nonzero exit) skips with a notice

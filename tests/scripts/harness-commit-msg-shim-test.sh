@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Fixture test for the commit-message lint shim (chunk 6, #2388; design
-# §11, ruling Q9: built DISABLED — the shim lives under
-# harness/hooks/commit-msg, never .githooks/, until cutover #2395).
-# Pins the law, not the notices: with a stub uv on PATH the shim
+# Fixture test for the commit-message lint hook (chunk 6, #2388; design
+# §11; ruling Q9: live since the cutover #2395 — installed at
+# .githooks/commit-msg exactly once).
+# Pins the law, not the notices: with a stub uv on PATH the hook
 # passes the message file through (`commit lint --message-file <path>`),
 # blocks exactly on a lint finding (exit 1), and skips with a notice on
 # anything else (uv absent, lint cannot run) — "could not check" is
-# never conflated with "red". The shim resolves the fixture repo's root
+# never conflated with "red". The hook resolves the fixture repo's root
 # and invokes uv from <root>/harness. Asserted on the stub log shapes,
 # exit codes, and stderr NON-EMPTINESS only (the machine interface,
 # pre-commit-shellcheck-test.sh precedent) — never on notice text.
@@ -19,7 +19,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-shim="$root/harness/hooks/commit-msg"
+shim="$root/.githooks/commit-msg"
 
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
@@ -72,11 +72,13 @@ path_without_uv() { # path_without_uv <prefix> -> prints the filtered PATH
   echo "$filtered"
 }
 
-# Row 0 (structural): the shim exists in the repo, outside .githooks/.
+# Row 0 (structural): the hook is installed at .githooks/commit-msg
+# exactly once — harness/hooks/ no longer carries a drift copy
+# (ruling Q9: live since the cutover, #2395).
 row0() {
-  [[ -f $shim ]] || fail "row 0: $shim does not exist"
-  [[ $shim != */.githooks/* ]] || fail "row 0: the shim must not live under .githooks/"
-  echo "ok 0 - the shim exists under harness/hooks/"
+  [[ -f $root/.githooks/commit-msg ]] || fail "row 0: .githooks/commit-msg is not installed"
+  [[ ! -e $root/harness/hooks/commit-msg ]] || fail "row 0: the drift copy harness/hooks/commit-msg still exists"
+  echo "ok 0 - installed at .githooks/commit-msg exactly once"
 }
 
 # Row 1 (clean lint -> exit 0; the message file passes through).
