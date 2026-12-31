@@ -72,3 +72,45 @@ def test_roster_table_maps_kinds() -> None:
         assert entry.agent_id == f"harness-{kind}"
         assert entry.model == _Q4_MODELS[kind]
         assert entry.variant == "high"
+
+
+def _permissions_of(kind: str) -> list[object]:
+    frontmatter = _frontmatter_of(_ROSTER_DIR / f"harness-{kind}.md")
+    permissions = frontmatter["permissions"]
+    assert isinstance(permissions, list)
+    return permissions
+
+
+def _rule_of(rule: object) -> tuple[str, str, str]:
+    assert isinstance(rule, dict)
+    action = rule["action"]
+    resource = rule["resource"]
+    effect = rule["effect"]
+    assert isinstance(action, str) and isinstance(resource, str) and isinstance(effect, str)
+    return action, resource, effect
+
+
+def test_no_legacy_permission_map_remains() -> None:
+    # The chunk-11 cutover (stage-1 plan D5): the legacy map form
+    # (`edit: allow` / `bash: allow`) is replaced by the V2 list form —
+    # the deny rules need the ordered list.
+    for kind in ("planner", "implementer", "reviewer", "fixer"):
+        frontmatter = _frontmatter_of(_ROSTER_DIR / f"harness-{kind}.md")
+        assert isinstance(frontmatter["permissions"], list), f"{kind}: legacy map form"
+
+
+def test_roster_permissions_carry_the_deny_rules() -> None:
+    # Ruling Q5 (stage-1 plan D5): the roster agents deny `gh *`,
+    # `cargo *` and `git push *` on the shell action. Last match wins,
+    # so the broad allow-`*` rules must precede every deny rule —
+    # asserted as index facts, not prose.
+    for kind in ("planner", "implementer", "reviewer", "fixer"):
+        rules = [_rule_of(rule) for rule in _permissions_of(kind)]
+        assert ("edit", "*", "allow") in rules, f"{kind}: no edit allow"
+        assert ("shell", "*", "allow") in rules, f"{kind}: no shell allow"
+        for pattern in ("gh *", "cargo *", "git push *"):
+            assert ("shell", pattern, "deny") in rules, f"{kind}: no deny for {pattern}"
+        allow_star_index = rules.index(("shell", "*", "allow"))
+        for pattern in ("gh *", "cargo *", "git push *"):
+            deny_index = rules.index(("shell", pattern, "deny"))
+            assert allow_star_index < deny_index, f"{kind}: {pattern} deny precedes the allow"

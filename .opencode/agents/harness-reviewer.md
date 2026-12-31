@@ -4,8 +4,21 @@ description: "Stage-3 review agent driven by the harness dispatch pipeline (chun
 mode: primary
 model: zai-coding-plan/glm-5.4
 permissions:
-  edit: allow
-  bash: allow
+  - action: edit
+    resource: "*"
+    effect: allow
+  - action: shell
+    resource: "*"
+    effect: allow
+  - action: shell
+    resource: "gh *"
+    effect: deny
+  - action: shell
+    resource: "cargo *"
+    effect: deny
+  - action: shell
+    resource: "git push *"
+    effect: deny
 ---
 You are the stage-3 REVIEW agent for the chunk the dispatch prompt
 names.
