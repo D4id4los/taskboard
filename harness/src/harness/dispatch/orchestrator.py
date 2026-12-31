@@ -60,7 +60,6 @@ from harness.dispatch.ledger import (
     get_or_create_run,
     get_run,
     increment_fixup_attempts,
-    last_refusal_kind,
     latest_run_id_for,
     latest_stage_run,
     log_run_event,
@@ -74,7 +73,7 @@ from harness.dispatch.report_block import StageReport
 from harness.dispatch.verify import StageFacts, verify_pr_facts, verify_stage
 from harness.errors import HarnessError, Refused, Tooling, Usage
 from harness.gates.quality import run_package_gates
-from harness.gh.client import GhClient
+from harness.gh.client import GhClient, GhPolicy, Transport
 from harness.gh.issues import issue_get
 from harness.gh.milestones import issue_milestone_set, milestone_create
 from harness.gh.pulls import pull_get
@@ -285,6 +284,44 @@ def _fail(seams: Seams, run_id: str, reason: str) -> DispatchOutcome:
         event=DispatchEvent(DispatchEventKind.FAIL, reason=reason),
     )
     return _outcome_of(run)
+
+
+#: The retry bound the walk's touch points exhaust at (the wrapper
+#: helper and the client share GhPolicy's defaults; the walk injects no
+#: override), recorded in each park NOTE's attempts field (#2465 D4).
+_PARK_ATTEMPTS = GhPolicy().max_attempts
+
+
+def _park_transport(seams: Seams, run_id: str, *, touch: str, attempts: int) -> DispatchOutcome:
+    """The transport park (D4): a Transport at an arm leaves the row in
+    its state — no transition, no ``force_state``, no ledger surgery;
+    exactly one NOTE ``dispatch.park`` event records the trail (the
+    reason, the arm's touch token, the exhausted bound) and the typed
+    pending outcome ends the verb (exit 2 through the CLI's verdict
+    mapping). The outcome's URL read is lenient: a park's URL is
+    garnish, never the walk."""
+    log_run_event(
+        seams.ledger,
+        seams.store,
+        seams.clock,
+        kind=EventKind.NOTE,
+        data={"verb": "dispatch.park", "reason": "transport", "touch": touch, "attempts": attempts},
+        run_id=run_id,
+    )
+    run = _require_row(seams, run_id)
+    url = _pull_url_lenient(seams, run.pr) if run.pr is not None else None
+    return _outcome_of(run, pr_url=url)
+
+
+def _pull_url_lenient(seams: Seams, pr: int) -> str | None:
+    """The URL read that feeds an OUTCOME (row 18 of the touch-point
+    table): a transport failure reads as no URL — it never affects the
+    walk. Used only where the read feeds an outcome, never where it
+    feeds the walk."""
+    try:
+        return pull_get(seams.client, pr).url
+    except Transport:
+        return None
 
 
 def _worktree_of(run: Run) -> Path:
@@ -588,10 +625,15 @@ def _ship(seams: Seams, run: Run, chunk: ParsedChunk) -> DispatchOutcome | None:
     sits at PR_OPEN."""
     try:
         opened = _ship_open(seams, run, chunk)
+    except Transport:
+        return _park_transport(seams, run.run_id, touch="ship", attempts=_PARK_ATTEMPTS)
     except HarnessError as error:
         return _fail(seams, run.run_id, f"ship:{type(error).__name__}")
     facts = StageFacts(worktree=_worktree_of(run), branch=run.branch, final_text=None)
-    verification = verify_pr_facts(seams.runner, facts=facts, client=seams.client)
+    try:
+        verification = verify_pr_facts(seams.runner, facts=facts, client=seams.client)
+    except Transport:
+        return _park_transport(seams, run.run_id, touch="ship", attempts=_PARK_ATTEMPTS)
     if not verification.ok:
         return _fail(
             seams,
@@ -836,6 +878,8 @@ def _fixup_round(seams: Seams, run: Run) -> bool:
                 clock=seams.clock,
                 sleeper=seams.sleeper,
             )
+        except Transport:
+            raise
         except HarnessError as error:
             _fail(seams, run.run_id, f"fixup:{type(error).__name__}")
             return False
@@ -917,6 +961,9 @@ def _merge(seams: Seams, run: Run) -> None:
                 ),
             )
             return
+        except Transport:
+            # The merge-arm rebase's transport parks at MERGING (row 9).
+            raise
         except HarnessError:
             _fail(seams, run.run_id, "rebase_failed")
             return
@@ -925,8 +972,18 @@ def _merge(seams: Seams, run: Run) -> None:
     except WatchTimedOut:
         _reenter_watching(seams, run.run_id, "merge_unconfirmed_reenter")
         return
-    except HarnessError:
-        _fail(seams, run.run_id, f"merge_refused:{_last_guard_name(seams)}")
+    except Transport:
+        # The snapshot's, the reconciliation's or the confirmation's
+        # transport parks at MERGING (rows 12-14) — a transport failure
+        # is never typed as a refusal.
+        raise
+    except HarnessError as error:
+        # The typed guard's name rides the error object in hand (E4,
+        # #2465): the client's refusal event never mirrors into the
+        # ledger, so the old _last_guard_name scan could only ever
+        # yield the generic "guard" fallback — the caught variant is
+        # the honest source.
+        _fail(seams, run.run_id, f"merge_refused:{type(error).__name__}")
         return
     if not outcome.merged:
         _fail(seams, run.run_id, "merge_unconfirmed")
@@ -938,18 +995,6 @@ def _merge(seams: Seams, run: Run) -> None:
         run_id=run.run_id,
         event=DispatchEvent(DispatchEventKind.MERGE_CONFIRMED),
     )
-
-
-def _last_guard_name(seams: Seams) -> str:
-    """The last ``pr_merge`` refusal event's reason kind — the guard's
-    typed name rides the refusal event the merge verb already logged
-    (P5), so the run row's error_reason names it without a second
-    read."""
-    return last_refusal_kind(seams.ledger, "pr_merge") or "guard"
-
-
-def _pull_url(seams: Seams, pr: int) -> str | None:
-    return pull_get(seams.client, pr).url
 
 
 def _finish_flow(seams: Seams, run: Run) -> DispatchOutcome:
@@ -969,7 +1014,7 @@ def _finish_flow(seams: Seams, run: Run) -> DispatchOutcome:
     if run.state is RunState.READY_FOR_MERGE:
         if not outcome.merged:
             # Still open: the run waits parked (typed PENDING, exit 2).
-            return _outcome_of(run, pr_url=_pull_url(seams, pr))
+            return _outcome_of(run, pr_url=_pull_url_lenient(seams, pr))
         apply_transition(
             seams.ledger,
             store=seams.store,
@@ -1066,11 +1111,16 @@ def _drive(
         if state in TERMINAL_STATES:
             return _outcome_of(run)
         if state is RunState.READY_FOR_MERGE and (run.no_merge or spec.no_merge):
-            url = _pull_url(seams, run.pr) if run.pr is not None else None
+            url = _pull_url_lenient(seams, run.pr) if run.pr is not None else None
             return _outcome_of(run, pr_url=url)
         if state is RunState.ADMITTED:
             try:
                 _admit_and_prepare(seams, run, chunk, spec)
+            except Transport:
+                # The precedent arm gains the typed trail (D3 row 17):
+                # the milestone reads/writes park with the NOTE instead
+                # of the silent PENDING.
+                return _park_transport(seams, run_id, touch="milestone", attempts=_PARK_ATTEMPTS)
             except HarnessError:
                 return _outcome_of(_require_row(seams, run_id))
             continue
@@ -1118,7 +1168,10 @@ def _drive(
             # outside — only the resume reconciliation does (§6).
             raise Tooling(f"run {run_id} sits in {state.value} without a resume")
         if state is RunState.WATCHING:
-            event = _watch_event(seams, run)
+            try:
+                event = _watch_event(seams, run)
+            except Transport:
+                return _park_transport(seams, run_id, touch="watch", attempts=_PARK_ATTEMPTS)
             if event.outcome == "conflict":
                 try:
                     pr_rebase(
@@ -1142,13 +1195,15 @@ def _drive(
                         event=event,
                     )
                     continue
+                except Transport:
+                    return _park_transport(seams, run_id, touch="rebase", attempts=_PARK_ATTEMPTS)
                 except HarnessError:
                     return _fail(seams, run_id, "rebase_failed")
             run = apply_transition(
                 seams.ledger, store=seams.store, clock=seams.clock, run_id=run_id, event=event
             )
             if run.state is RunState.FAILED:
-                url = _pull_url(seams, run.pr) if run.pr is not None else None
+                url = _pull_url_lenient(seams, run.pr) if run.pr is not None else None
                 return _outcome_of(run, pr_url=url)
             continue
         if state is RunState.FIXUP_RUNNING:
@@ -1164,7 +1219,15 @@ def _drive(
                     ),
                 )
                 return _outcome_of(failed)
-            if _fixup_round(seams, fresh):
+            try:
+                pushed = _fixup_round(seams, fresh)
+            except Transport:
+                # D7: reads before the increment park WITHOUT consuming
+                # an attempt; the push's transport parks with the
+                # attempt consumed (the round DID spawn and re-run the
+                # gates — counting it is honest).
+                return _park_transport(seams, run_id, touch="fixup", attempts=_PARK_ATTEMPTS)
+            if pushed:
                 apply_transition(
                     seams.ledger,
                     store=seams.store,
@@ -1183,10 +1246,16 @@ def _drive(
             )
             continue
         if state is RunState.MERGING:
-            _merge(seams, run)
+            try:
+                _merge(seams, run)
+            except Transport:
+                return _park_transport(seams, run_id, touch="merge", attempts=_PARK_ATTEMPTS)
             continue
         if state is RunState.MERGED:
-            return _finish_flow(seams, run)
+            try:
+                return _finish_flow(seams, run)
+            except Transport:
+                return _park_transport(seams, run_id, touch="finish", attempts=_PARK_ATTEMPTS)
         if state is RunState.FINISHING:
             _teardown_run(seams, run)
             continue
@@ -1233,9 +1302,16 @@ def _drive_guarded(
     seams: Seams, run_id: str, parsed: ParsedDispatchPlan, chunk: ParsedChunk, spec: RunSpec
 ) -> DispatchOutcome:
     """``_drive`` behind the crash guard (#2460): a ``HarnessError``
-    that escapes the loop's arms records the failure, then re-raises."""
+    that escapes the loop's arms records the failure, then re-raises.
+    A ``Transport`` PARKS instead (D4, #2465 — the safety net for a
+    touch point the arms missed): for a program fault the truth is "the
+    run is broken here" -> ``failed``; for a transport failure the
+    truth is "still at the row's state, could not proceed" — the row's
+    state IS the truth, and failing it would be the disagreement."""
     try:
         return _drive(seams, run_id, parsed, chunk, spec)
+    except Transport:
+        return _park_transport(seams, run_id, touch="unguarded", attempts=_PARK_ATTEMPTS)
     except HarnessError as error:
         _record_crash(seams, run_id, error)
         raise
@@ -1244,9 +1320,12 @@ def _drive_guarded(
 def _finish_guarded(seams: Seams, run: Run) -> DispatchOutcome:
     """``_finish_flow`` behind the same guard — the finish is the walk's
     own tail; ``abort`` is deliberately unguarded (its transition is
-    written first, its tail signals recorded pids only)."""
+    written first, its tail signals recorded pids only). The transport
+    arm parks, exactly like the drive guard's."""
     try:
         return _finish_flow(seams, run)
+    except Transport:
+        return _park_transport(seams, run.run_id, touch="unguarded", attempts=_PARK_ATTEMPTS)
     except HarnessError as error:
         _record_crash(seams, run.run_id, error)
         raise
