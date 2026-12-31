@@ -13,12 +13,20 @@ outcome after (D14) — through the client's own store and clock.
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
+from harness.clock import Clock
 from harness.config import REPOSITORY_SLUG
 from harness.errors import Refused, Tooling
 from harness.gh.client import GhClient, Transport, optional_str, required_int, rows_of
+from harness.logstore import EventStore
 from harness.pr.watch import log_script_intent, log_script_outcome
 from harness.runner import SubprocessRunner
+
+#: How the branch's push spells itself (D2.3): a plain ``-u`` push, or
+#: ``--force-with-lease -u`` when history was rewritten — never a plain
+#: ``--force`` (AGENTS §8).
+PushMode = Literal["push", "force-with-lease"]
 
 #: The default ``ux_line`` of every chunk body (D8): this dispatch has
 #: no UX plan in origin — developer tooling, nothing a user of the app
@@ -114,8 +122,56 @@ def _branch_argv(worktree: Path) -> list[str]:
     return ["git", "-C", str(worktree), "rev-parse", "--abbrev-ref", "HEAD"]
 
 
-def _push_argv(worktree: Path, branch: str) -> list[str]:
-    return ["git", "-C", str(worktree), "push", "-u", "origin", branch]
+def _push_argv(worktree: Path, branch: str, *, force_lease: bool) -> list[str]:
+    argv = ["git", "-C", str(worktree), "push"]
+    if force_lease:
+        argv.append("--force-with-lease")
+    argv.extend(["-u", "origin", branch])
+    return argv
+
+
+def push_mode_of(runner: SubprocessRunner, worktree: Path, branch: str) -> PushMode:
+    """The ship's push mode (D2.3): the remote-tracking ref absent ->
+    plain push; present and an ancestor of HEAD -> plain push; present
+    and not an ancestor (history rewritten — the resume-after-a-crash
+    case) -> ``force-with-lease``, which leases the remote-tracking ref
+    just read (AGENTS §8: ``--force-with-lease`` is mandatory; never a
+    plain ``--force``)."""
+    remote_ref = f"refs/remotes/origin/{branch}"
+    seen = runner.run(["git", "-C", str(worktree), "rev-parse", "--verify", "--quiet", remote_ref])
+    if seen.returncode != 0:
+        return "push"
+    ancestor = runner.run(
+        ["git", "-C", str(worktree), "merge-base", "--is-ancestor", remote_ref, "HEAD"]
+    )
+    if ancestor.returncode == 0:
+        return "push"
+    return "force-with-lease"
+
+
+def push_branch(
+    runner: SubprocessRunner,
+    worktree: Path,
+    branch: str,
+    *,
+    force_lease: bool,
+    store: EventStore,
+    clock: Clock,
+) -> None:
+    """The fixup round's own push (D7): ``--force-with-lease`` (no
+    ``-u`` — the ship set the upstream), intent logged before the child
+    and the outcome after, through the caller's store — the ``pr open``
+    push's own spelling. A failed push is the typed Tooling; the fixup
+    round records it as ``fixup:Tooling``."""
+    argv = ["git", "-C", str(worktree), "push"]
+    if force_lease:
+        argv.append("--force-with-lease")
+    argv.extend(["origin", branch])
+    log_script_intent(store, clock, argv=argv, subcommand="push")
+    result = runner.run(argv)
+    log_script_outcome(store, clock, argv=argv, subcommand="push", returncode=result.returncode)
+    if result.returncode != 0:
+        raise Tooling("git push failed")
 
 
 def _first_open_pr(client: GhClient, branch: str) -> ExistingPr | None:
@@ -134,10 +190,12 @@ def pr_open(
     title: str,
     body_path: Path,
     draft: bool,
+    push_mode: PushMode = "push",
 ) -> OpenOutcome:
     """Detect first, push with ``-u`` second, create third, read back
     fourth (D6). ``main`` is refused outright (AGENTS §8: never work on
-    main); a branch read failure is Tooling; a failed push is Tooling."""
+    main); a branch read failure is Tooling; a failed push is Tooling.
+    ``push_mode`` leases the push when history was rewritten (D2.3)."""
     branch_result = runner.run(_branch_argv(worktree))
     if branch_result.returncode != 0:
         raise Tooling("git rev-parse --abbrev-ref HEAD failed")
@@ -149,7 +207,7 @@ def pr_open(
     if existing is not None:
         return existing
 
-    push = _push_argv(worktree, branch)
+    push = _push_argv(worktree, branch, force_lease=push_mode == "force-with-lease")
     log_script_intent(client.store, client.clock, argv=push, subcommand="push")
     push_result = runner.run(push)
     log_script_outcome(
