@@ -484,6 +484,31 @@ def test_wait_pending_timeout_on_child_exit_2(
     assert isinstance(outcome, PendingTimeout)
 
 
+def test_wait_pending_timeout_on_child_exit_2_with_zero_checks(
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
+) -> None:
+    # F1 must-show 4 (#2465): the wait child's deadline exit (2) over the
+    # zero-checks window — the empty table — is PendingTimeout, the
+    # typed pending outcome, never Transport; the script now keeps
+    # polling through that window (the wait half of #2415), so this is
+    # the only shape a zero-checks wait can end on besides green.
+    path = _script_wait(fake_runner, returncode=2, document=status_document())
+    outcome = pr_wait(
+        fake_runner,
+        path,
+        5,
+        timeout_minutes=90,
+        interval_seconds=30,
+        store=_store(tmp_path),
+        clock=fake_clock,
+        sleeper=sleeper_recorder,
+    )
+    assert isinstance(outcome, PendingTimeout)
+
+
 def test_wait_exit_2_with_merged_readback_is_green(
     fake_runner: FakeRunner,
     tmp_path: Path,

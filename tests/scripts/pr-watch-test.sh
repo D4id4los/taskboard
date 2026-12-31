@@ -32,9 +32,23 @@ link3="https://sonarcloud.io/dashboard?id=D4id4los_taskboard&pullRequest=5"
 # Failure scripting (#2465 rows): $FAKE_GH_DIR/fail_next, when present
 # with a count > 0, makes the next N gh calls fail with exit 1 and empty
 # stdout, one unit consumed per call (multiple units queue);
-# fail_checks_next gates only "pr checks" calls the same way. A checks
-# call ordinal n serves checks.<n>.json when present (row 22's pending ->
-# green sequence), else checks.json.
+# fail_checks_next gates only "pr checks" calls and fail_rollup_next
+# only the statusCheckRollup read, the same way. A checks call ordinal n
+# serves checks.<n>.json when present (row 22's pending -> green
+# sequence), else checks.json.
+#
+# The zero-checks window mirrors the REAL gh (#2465 F1): gh 2.102.0's
+# pkg/cmd/pr/checks/checks.go populateStatusChecks returns the "no
+# checks reported on the '%s' branch" error BEFORE checksRun's JSON
+# exporter block, so `gh pr checks <n> --json ...` exits 1 with EMPTY
+# stdout and the message on stderr while no check run has registered.
+# $FAKE_GH_DIR/zero_checks is a count file: one unit per checks call
+# landing in that window (exit 1, empty stdout, the message on stderr);
+# $FAKE_GH_DIR/rollup_empty (a presence flag, set alongside zero_checks
+# in the zero-check rows — the real-world correlation) makes the
+# statusCheckRollup read serve {"statusCheckRollup":[]}; once the units
+# are exhausted the checks serve normally, and without the flag the
+# rollup serves non-empty.
 mkdir -p "$scratch/bin"
 cat >"$scratch/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
@@ -52,12 +66,24 @@ bump() { # bump <file>: one-based call counter (attempts, not successes)
   printf '%s\n' "$n" >"$1"
 }
 case "$*" in
+  *"pr view"*"statusCheckRollup"*)
+    bump "$d/rollup_calls"
+    if take "$d/fail_rollup_next"; then exit 1; fi
+    if [[ -f "$d/rollup_empty" ]]; then
+      echo '{"statusCheckRollup":[]}'
+    else
+      echo '{"statusCheckRollup":[{"__typename":"CheckRun","state":"SUCCESS"}]}'
+    fi ;;
   *"pr view"*)
     bump "$d/view_calls"
     if take "$d/fail_next"; then exit 1; fi
     cat "$d/view.json" ;;
   *"pr checks"*)
     if take "$d/fail_next" || take "$d/fail_checks_next"; then exit 1; fi
+    if take "$d/zero_checks"; then
+      echo "no checks reported on the 'feat/x' branch" >&2
+      exit 1
+    fi
     n="$(($(cat "$d/checks_calls" 2>/dev/null || echo 0) + 1))"
     printf '%s\n' "$n" >"$d/checks_calls"
     if [[ -f "$d/checks.$n.json" ]]; then cat "$d/checks.$n.json"; else cat "$d/checks.json"; fi ;;
@@ -106,7 +132,9 @@ reset_git() { # reset_git: clear the fake git's markers and call log
 
 mk_gh_fixtures() { # mk_gh_fixtures <sha> <state> <mergeStateStatus> <checks-file>
   rm -f "$scratch/gh"/checks.*.json "$scratch/gh/checks_calls" \
-    "$scratch/gh/view_calls" "$scratch/gh/fail_next" "$scratch/gh/fail_checks_next"
+    "$scratch/gh/view_calls" "$scratch/gh/rollup_calls" \
+    "$scratch/gh/fail_next" "$scratch/gh/fail_checks_next" \
+    "$scratch/gh/fail_rollup_next" "$scratch/gh/zero_checks"     "$scratch/gh/rollup_empty"
   cat >"$scratch/gh/view.json" <<VIEW
 {"state":"$2","mergeStateStatus":"$3","headRefName":"feat/x","baseRefName":"main",
  "headRefOid":"$1","mergeable":"MERGEABLE"}
@@ -459,5 +487,82 @@ git -C "$repo" merge-base --is-ancestor origin/main HEAD \
 [[ "$(git -C "$remote" rev-parse refs/heads/feat/x)" == "$before_remote" ]] \
   || fail "26: remote changed on a failed push"
 echo "ok 26 - rebase exhaustion exits 6 (fetch and push)"
+
+# 27. status on a PR with NO check run yet: the real gh's pr checks
+#     exits 1 with empty stdout on the empty rollup (gh 2.102.0
+#     populateStatusChecks, before the JSON exporter) — the structured
+#     disambiguation read says zero checks, the empty table IS the
+#     document, exit 0 (#2465 F1; the status half of #2415 stays that
+#     issue's).
+mk_gh_fixtures "$sha0" OPEN CLEAN "$scratch/c_pass"
+echo 99 >"$scratch/gh/zero_checks"
+touch "$scratch/gh/rollup_empty"
+PATH="$scratch/bin:$PATH" bash "$script" status 5 --json >"$scratch/out.json" \
+  && rc=0 || rc=$?
+[[ "$rc" == 0 ]] || fail "27: exit $rc, want 0"
+got="$(jq -r '[.counts.pass, .counts.pending, .counts.fail, (.checks | length)] | @tsv' \
+  <"$scratch/out.json")"
+[[ "$got" == "$(printf '0\t0\t0\t0')" ]] || fail "27: zero-check document wrong: $got"
+# The human screen prints NO check line for an empty table (the
+# here-string phantom row is guarded — a latent pre-existing bug the
+# zero-checks tally tripped on, #2465 F1).
+screen="$(PATH="$scratch/bin:$PATH" bash "$script" status 5)"
+[[ "$(grep -cE '^(PASS|FAIL|PENDING|SKIP) ' <<<"$screen")" == 0 ]] \
+  || fail "27: the zero-check screen must print no check line"
+echo "ok 27 - status on a zero-check PR is the empty document, exit 0"
+
+# 28. wait polls through the zero-checks window deliberately: the
+#     zero-checks poll prints its progress line (never a lookup-failure
+#     line) and polls on; when the checks appear the wait stops green
+#     (#2465 F1, the wait half of #2415 fixed deliberately).
+mk_gh_fixtures "$sha0" OPEN CLEAN "$scratch/c_green"
+echo 3 >"$scratch/gh/zero_checks"
+touch "$scratch/gh/rollup_empty"
+rc=0; out="$(PATH="$scratch/bin:$PATH" bash "$script" wait 5 --interval 1 --timeout 1)" || rc=$?
+[[ "$rc" == 0 ]] || fail "28: exit $rc, want 0"
+[[ "$(grep -c 'lookup failed' <<<"$out")" == 0 ]] \
+  || fail "28: a zero-checks poll must not be a lookup failure"
+[[ "$(grep -c 'pass,' <<<"$out")" == 2 ]] \
+  || fail "28: polled $(grep -c 'pass,' <<<"$out") times, want 2 (zero-checks then green)"
+echo "ok 28 - wait polls through the zero-checks window to green"
+
+# 29. wait's deadline is the only exit under a persistent zero-checks
+#     window: --timeout 0 -> 2, and the zero-checks poll is not a
+#     lookup failure (#2465 F1).
+mk_gh_fixtures "$sha0" OPEN CLEAN "$scratch/c_pass"
+echo 99 >"$scratch/gh/zero_checks"
+touch "$scratch/gh/rollup_empty"
+rc=0; out="$(PATH="$scratch/bin:$PATH" bash "$script" wait 5 --timeout 0)" || rc=$?
+[[ "$rc" == 2 ]] || fail "29: exit $rc, want 2"
+[[ "$(grep -c 'lookup failed' <<<"$out")" == 0 ]] \
+  || fail "29: a zero-checks poll must not be a lookup failure"
+grep -q 'timed out' <<<"$out" || fail "29: timed-out note missing"
+echo "ok 29 - persistent zero-checks window ends at the deadline, exit 2"
+
+# 30. a failed checks read with a NON-empty rollup is a real lookup
+#     failure: exit 6 after the internal bound — the disambiguation ran
+#     once (one state view, one rollup read) (#2465 F1).
+mk_gh_fixtures "$sha0" OPEN CLEAN "$scratch/c_pass"
+echo 99 >"$scratch/gh/fail_checks_next"
+PATH="$scratch/bin:$PATH" bash "$script" status 5 >/dev/null 2>&1 \
+  && rc=0 || rc=$?
+[[ "$rc" == 6 ]] || fail "30: exit $rc, want 6"
+[[ "$(cat "$scratch/gh/view_calls" 2>/dev/null || echo 0)" == "1" ]] \
+  || fail "30: state views $(cat "$scratch/gh/view_calls" 2>/dev/null || echo 0), want 1"
+[[ "$(cat "$scratch/gh/rollup_calls" 2>/dev/null || echo 0)" == "1" ]] \
+  || fail "30: rollup reads $(cat "$scratch/gh/rollup_calls" 2>/dev/null || echo 0), want 1"
+echo "ok 30 - a real checks failure still exits 6"
+
+# 31. a failed disambiguation read is a lookup failure too: exit 6, and
+#     the rollup read ran through its own 3-attempt bound (#2465 F1).
+mk_gh_fixtures "$sha0" OPEN CLEAN "$scratch/c_pass"
+echo 99 >"$scratch/gh/fail_checks_next"
+echo 99 >"$scratch/gh/fail_rollup_next"
+PATH="$scratch/bin:$PATH" bash "$script" status 5 >/dev/null 2>&1 \
+  && rc=0 || rc=$?
+[[ "$rc" == 6 ]] || fail "31: exit $rc, want 6"
+[[ "$(cat "$scratch/gh/rollup_calls" 2>/dev/null || echo 0)" == "3" ]] \
+  || fail "31: rollup attempts $(cat "$scratch/gh/rollup_calls" 2>/dev/null || echo 0), want 3"
+echo "ok 31 - a failed disambiguation read exits 6 after its bound"
 
 echo "all pr-watch fixture tests passed"
