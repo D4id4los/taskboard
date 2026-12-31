@@ -15,7 +15,7 @@ A fixup round for {pr_url}.
 
 ## Scope
 
-Fix only what the bundle names; re-run the gates; `git push --force-with-lease`; no PR-description edits, no issue writes, no merge.
+Fix only what the bundle names; re-run the gates; no PR-description edits, no issue writes, no merge. Do not push — the orchestrator pushes the round's commits with `--force-with-lease` after the gates verify clean (ruling Q5; #2461).
 
 The gates this chunk family runs, from `harness/`:
 `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy .`,
