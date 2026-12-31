@@ -200,15 +200,16 @@ same.
 The verbs inherit the caller's cwd for git: run them from inside the
 worktree (the agent's normal posture).
 
-### The `commit-msg` hook shim — DISABLED
+### The `commit-msg` hook — LIVE
 
-`harness/hooks/commit-msg` is built and tested but **not installed**:
-ruling Q9 is "not yet", so `.githooks/` is unchanged and the hook does
-not run on commits. Its posture (pinned by the bash fixture test,
-CI's "Commit-Msg Shim Fixture Test" step): a lint finding (exit 1)
-blocks; uv absent or a lint that cannot run skips with a notice and
-never blocks. Cutover — moving it into `.githooks/commit-msg` — is
-chunk 11 (#2395).
+`.githooks/commit-msg` lints every commit message in every worktree
+(ruling Q9: switched on at the cutover, #2395; installed exactly once —
+`harness/hooks/` no longer carries a copy). It runs
+`uv run harness commit lint --message-file <message-file>` from the
+repository root's `harness/`. Its posture (pinned by the bash fixture
+test, CI's "Commit-Msg Shim Fixture Test" step): a lint finding (exit
+1) blocks; uv absent or a lint that cannot run skips with a notice and
+never blocks.
 
 ## Worktrees & build cache (chunk 4)
 
