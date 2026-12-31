@@ -1679,11 +1679,12 @@ def test_fixup_push_transport_parks_and_consumes_the_attempt(tmp_path: Path) -> 
     world.script_status(check="FAIL")  # the bundle's status child
     world.script_diffstat()
     world.script_pull()  # the fixer prompt's pull read
-    for _ in range(2):
+    for _ in range(3):
         world.runner.append_script(
             "git", FakeResult(returncode=0, stdout=f"{world.head()}\n".encode())
-        )  # the entry reconcile's before/after head reads (the fixer
-        # committed nothing, so the head stays the pinned one)
+        )  # the D11 re-pin's head read + the entry reconcile's
+        # before/after reads (the fixer committed nothing, so the head
+        # stays the pinned one)
     world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_pull()  # the parked outcome's URL read
@@ -1909,3 +1910,155 @@ def test_foreign_head_drift_still_refuses_at_the_merge(tmp_path: Path) -> None:
     assert outcome.verdict is Verdict.FAILED
     assert outcome.error_reason == "merge_refused:HeadDrifted"
     assert _notes_of(world, "dispatch.repin") == []
+
+
+def _amending_fixer(world: World, token: str, heads: dict[str, str]) -> AgentPlaybook:
+    """The B-phase fixer: lands the round's commit (an amend, a distinct
+    token) and captures the lane head before and after — the head the
+    walk's own push will carry and the PR-open pin it moves from."""
+    from fixtures.git_repo import git
+
+    def _amend() -> None:
+        fixture = world.worktree / "harness" / "src" / "fixture.py"
+        heads["before"] = world.head()
+        fixture.write_text(token, encoding="utf-8")
+        git("add", "--", "harness/src/fixture.py", cwd=world.worktree)
+        git(
+            "commit",
+            "-q",
+            "--amend",
+            "-m",
+            "feat(harness): the fixture fix (#2399)",
+            cwd=world.worktree,
+        )
+        heads["after"] = world.head()
+
+    return AgentPlaybook(final_text="fixed", session_id="ses_f1", on_exit=_amend)
+
+
+def test_fixup_push_repins_and_merges_when_up_to_date(tmp_path: Path) -> None:
+    # B1 (chunk-14 D11): the fixup round's push is a walk-own push — it
+    # re-pins the verified head to the fixer's head right after the
+    # push's success, so the merge runs at the pushed head with no
+    # HeadDrifted. The fixup push argv pin survives verbatim.
+    world = make_world(tmp_path)
+    heads: dict[str, str] = {}
+    world.agent.playbooks[("fixer", 1)] = _amending_fixer(world, "x = 4\n", heads)
+    _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
+    world.script_watch_failing()
+    world.script_status(check="FAIL")  # the fixup task's pr_status read
+    world.script_status(check="FAIL")  # the bundle's status child
+    world.script_diffstat()
+    world.script_pull()  # the fixer prompt's pull read
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    world.script_merge_children(_MERGE_SHA)
+    _merge_children(world)
+    world.script_pull()  # the finish flow's URL read
+    _closure_children(world, body=f"Closes #{ISSUE}")
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.fixup_attempts == 1
+    assert row.verified_sha == heads["after"]
+    repins = _notes_of(world, "dispatch.repin")
+    assert len(repins) == 1
+    assert repins[0].data["source"] == "fixup"
+    assert repins[0].data["from"] == heads["before"]
+    assert repins[0].data["to"] == heads["after"]
+    pushes = [argv for argv in world.runner.calls if "push" in argv]
+    assert len(pushes) == 2
+    ship_push, fixup_push = pushes
+    assert fixup_push == [
+        "git",
+        "-C",
+        str(world.worktree),
+        "push",
+        "--force-with-lease",
+        "origin",
+        world.branch,
+    ]
+    assert "--force-with-lease" not in ship_push
+
+
+def test_fixup_push_then_behind_reconciles_repins_and_merges(tmp_path: Path) -> None:
+    # B2 (chunk-14 D11, ordering answer 1): the fixup re-pin lands FIRST
+    # (source fixup), then the re-entry reconcile rebases onto the moved
+    # main and re-pins AGAIN (source rebase) — the trail shows both acts
+    # in order, the merge runs at the rebased head, and no HeadDrifted
+    # ever surfaces.
+    world = make_world(tmp_path)
+    heads: dict[str, str] = {}
+    world.agent.playbooks[("fixer", 1)] = _amending_fixer(world, "x = 6\n", heads)
+    _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
+    world.script_watch_failing()
+    world.script_status(check="FAIL")  # the fixup task's pr_status read
+    world.script_status(check="FAIL")  # the bundle's status child
+    world.script_diffstat()
+    world.script_pull()  # the fixer prompt's pull read
+    world.script_reconcile_rebases()
+    world.script_watch_green()
+    world.script_merge_children(_MERGE_SHA)
+    _merge_children(world)
+    world.script_pull()  # the finish flow's URL read
+    _closure_children(world, body=f"Closes #{ISSUE}")
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.fixup_attempts == 1
+    assert row.verified_sha == world.rebase_pairs[-1][1]
+    repins = _notes_of(world, "dispatch.repin")
+    assert [note.data["source"] for note in repins] == ["fixup", "rebase"]
+    assert repins[0].data["from"] == heads["before"]
+    assert repins[0].data["to"] == heads["after"]
+    assert repins[1].data["from"] == heads["after"]
+    assert repins[1].data["to"] == world.rebase_pairs[-1][1]
+    assert len(_wait_children(world)) == 2
+
+
+def test_foreign_drift_after_a_fixup_round_still_refuses(tmp_path: Path) -> None:
+    # B3 (chunk-14 D3/D11): after the fixup re-pin, a lane head that
+    # moved for any OTHER reason is still foreign drift — no second
+    # re-pin, and HeadDrifted refuses it at the merge. The foreign
+    # commit rides the watch child's lazy factory (a human's unpushed
+    # commit landing while the watch runs), never the walk's own rebase
+    # child, whose movement D3 adopts.
+    from fixtures.git_repo import git
+
+    world = make_world(tmp_path)
+    heads: dict[str, str] = {}
+    world.agent.playbooks[("fixer", 1)] = _amending_fixer(world, "x = 7\n", heads)
+
+    def foreign_commit_child() -> FakeResult:
+        fixture = world.worktree / "harness" / "src" / "fixture.py"
+        fixture.write_text("x = 8\n", encoding="utf-8")
+        git("add", "--", "harness/src/fixture.py", cwd=world.worktree)
+        git("commit", "-q", "-m", "chore(harness): a human's unpushed commit", cwd=world.worktree)
+        return FakeResult(returncode=0, stdout=b"all green\n")
+
+    _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
+    world.script_watch_failing()
+    world.script_status(check="FAIL")  # the fixup task's pr_status read
+    world.script_status(check="FAIL")  # the bundle's status child
+    world.script_diffstat()
+    world.script_pull()  # the fixer prompt's pull read
+    world.script_reconcile_uptodate()
+    world.runner.append_lazy("bash", foreign_commit_child)
+    world.script_status()  # the watch's follow-up read
+    world.script_merge_children(_MERGE_SHA)
+    _merge_children(world)
+    world.script_pull()  # the failed outcome's URL read
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
+    assert outcome.state is RunState.FAILED
+    assert outcome.verdict is Verdict.FAILED
+    assert outcome.error_reason == "merge_refused:HeadDrifted"
+    repins = _notes_of(world, "dispatch.repin")
+    assert len(repins) == 1
+    assert repins[0].data["source"] == "fixup"
