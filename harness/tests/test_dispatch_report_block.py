@@ -35,9 +35,18 @@ _MALFORMED = Path(__file__).resolve().parent / "fixtures" / "stage-reports-malfo
 def test_parses_each_real_stage_report_fixture() -> None:
     fixtures = sorted(_FIXTURES.glob("chunk-*.md"))
     assert len(fixtures) >= 14  # the dispatcher's snapshot grew; the glob takes them all
+    # The one corpus block that is genuinely malformed (chunk 9's
+    # stage-3 first attempt carried a string-entry out_of_scope — the
+    # chunk-11 filing fixtures): its typed outcome is ReportMalformed
+    # naming the field, asserted below; every other block parses.
+    malformed_corpus = {"chunk-9-stage-3.md"}
     for fixture in fixtures:
         text = fixture.read_text(encoding="utf-8")
         result = parse_stage_report(text)
+        if fixture.name in malformed_corpus:
+            assert isinstance(result, ReportMalformed), fixture.name
+            assert result.detail["field"] == "out_of_scope", fixture.name
+            continue
         assert isinstance(result, StageReport), fixture.name
         assert result.v == 1, fixture.name
         name_match = re.match(r"chunk-(\d+)-stage-(\d+)", fixture.name)

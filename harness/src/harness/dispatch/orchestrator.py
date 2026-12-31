@@ -49,6 +49,7 @@ from harness.dispatch.admission import (
 )
 from harness.dispatch.agents import AgentExit, AgentRunner
 from harness.dispatch.closures import run_closures
+from harness.dispatch.filing import file_out_of_scope
 from harness.dispatch.ledger import (
     TERMINAL_STATES,
     DispatchEvent,
@@ -538,6 +539,21 @@ def _run_stage(
         run_id=run.run_id,
         event=DispatchEvent(DispatchEventKind.STAGE_VERIFIED, stage=stage),
     )
+    if verification.report is not None:
+        # Ruling Q5 (stage-1 chunk-11 plan D7): a verified report's
+        # out_of_scope entries reach the tracker through the GitHub
+        # layer — best-effort, failures are NOTEs, never raised.
+        file_out_of_scope(
+            seams.client,
+            report=verification.report,
+            run_id=run.run_id,
+            chunk=chunk_number,
+            stage=stage,
+            pr=run.pr,
+            ledger=seams.ledger,
+            store=seams.store,
+            clock=seams.clock,
+        )
     if stage == 2 and verification.report is not None:
         _persist_stage2_evidence(seams, run.run_id, attempt, verification.report)
     return verification.report
@@ -582,6 +598,20 @@ def _run_compressed_stage(
         event=DispatchEvent(DispatchEventKind.STAGE_VERIFIED, stage=2),
     )
     if verification.report is not None:
+        # The compressed walk files ONCE here (ruling Q5, D7): the
+        # stage-3 re-verification below re-reads the same report and
+        # must not re-file.
+        file_out_of_scope(
+            seams.client,
+            report=verification.report,
+            run_id=run.run_id,
+            chunk=chunk_number,
+            stage=2,
+            pr=run.pr,
+            ledger=seams.ledger,
+            store=seams.store,
+            clock=seams.clock,
+        )
         _persist_stage2_evidence(seams, run.run_id, attempt, verification.report)
     return verification.report
 
