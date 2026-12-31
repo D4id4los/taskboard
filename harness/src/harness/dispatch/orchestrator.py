@@ -1114,6 +1114,40 @@ def _require_row(seams: Seams, run_id: str) -> Run:
     return run
 
 
+def _record_crash(seams: Seams, run_id: str, error: HarnessError) -> None:
+    """The crash guard (#2460 item 2): an escaping ``HarnessError``
+    records ``failed`` with ``error_reason = crash:<Type>`` before the
+    re-raise — the ledger never disagrees with reality. A terminal row
+    already agrees, so it records nothing."""
+    run = get_run(seams.ledger, run_id)
+    if run is None or run.state in TERMINAL_STATES:
+        return
+    _fail(seams, run_id, f"crash:{type(error).__name__}")
+
+
+def _drive_guarded(
+    seams: Seams, run_id: str, parsed: ParsedDispatchPlan, chunk: ParsedChunk, spec: RunSpec
+) -> DispatchOutcome:
+    """``_drive`` behind the crash guard (#2460): a ``HarnessError``
+    that escapes the loop's arms records the failure, then re-raises."""
+    try:
+        return _drive(seams, run_id, parsed, chunk, spec)
+    except HarnessError as error:
+        _record_crash(seams, run_id, error)
+        raise
+
+
+def _finish_guarded(seams: Seams, run: Run) -> DispatchOutcome:
+    """``_finish_flow`` behind the same guard — the finish is the walk's
+    own tail; ``abort`` is deliberately unguarded (its transition is
+    written first, its tail signals recorded pids only)."""
+    try:
+        return _finish_flow(seams, run)
+    except HarnessError as error:
+        _record_crash(seams, run.run_id, error)
+        raise
+
+
 # --- the verbs ---
 
 
@@ -1147,7 +1181,7 @@ def run_dispatch(seams: Seams, spec: RunSpec) -> DispatchOutcome:
             milestone=spec.milestone,
             compressed=spec.compressed,
         )
-    return _drive(seams, run.run_id, parsed, chunk, spec)
+    return _drive_guarded(seams, run.run_id, parsed, chunk, spec)
 
 
 def _enter_from(seams: Seams, spec: RunSpec, chunk: ParsedChunk, plan_sha: str) -> Run:
@@ -1312,7 +1346,7 @@ def resume_run(seams: Seams, run_id: str) -> DispatchOutcome:
         _reconcile_stage(seams, _require_row(seams, run_id), parsed, chunk.number, stage)
     elif state is RunState.FINISHING:
         _reconcile_finishing(seams, run)
-    return _drive(seams, run_id, parsed, chunk, _spec_of_run(run))
+    return _drive_guarded(seams, run_id, parsed, chunk, _spec_of_run(run))
 
 
 def _reconcile_finishing(seams: Seams, run: Run) -> None:
@@ -1470,7 +1504,7 @@ def finish_run(seams: Seams, run_id: str) -> DispatchOutcome:
     if run.state not in (RunState.READY_FOR_MERGE, RunState.MERGED):
         raise RunNotResumable(f"finish from {run.state.value}")
     _plan_of_run(seams, run)  # the plan must still parse for a finish
-    return _finish_flow(seams, run)
+    return _finish_guarded(seams, run)
 
 
 def abort_run(seams: Seams, run_id: str) -> AbortOutcome:
