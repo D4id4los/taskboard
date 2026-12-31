@@ -22,13 +22,14 @@ from pathlib import Path
 
 from harness.clock import Clock
 from harness.config import REPOSITORY_SLUG
+from harness.errors import ExitCode, Tooling, Usage
 from harness.gh.client import GhClient, Transport, required_int, required_str
 from harness.logstore import EventStore
 from harness.output import redact
 from harness.pr.watch import (
     PrStatus,
     parse_status_document,
-    run_script_child,
+    script_child_retrying,
     status_child_argv,
 )
 from harness.runner import SubprocessRunner
@@ -162,11 +163,21 @@ def pr_bundle(
 
     ``run_id`` defaults to ``pr-<n>`` (D9's CLI-level default, resolved
     here so the CLI stays thin). ``store``/``clock`` drive the script
-    child's after-event (D14).
+    child's after-event (D14); the snapshot read is checked and retried
+    (D1/D3.2) through the client's own injected sleeper.
     """
-    child = run_script_child(
-        runner, status_child_argv(script, pr), subcommand="status", store=store, clock=clock
+    child = script_child_retrying(
+        runner,
+        status_child_argv(script, pr),
+        subcommand="status",
+        store=store,
+        clock=clock,
+        sleeper=client.sleeper,
     )
+    if child.returncode == int(ExitCode.USAGE):
+        raise Usage
+    if child.returncode not in (0, 1, 2, 3):
+        raise Tooling(f"pr-watch.sh status exited {child.returncode}")
     status = parse_status_document(child.stdout)
 
     view = client.call_json(_diffstat_argv(pr), write=False)

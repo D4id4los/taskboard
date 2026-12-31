@@ -10,12 +10,13 @@ assertions only; the log store lives under ``tmp_path``.
 from pathlib import Path
 
 import pytest
+from conftest import RecordingSleeper
 from fixtures.pr_watch_json import check_row, excerpt_row, status_document
 
 from harness.clock import Clock
 from harness.config import script_path
 from harness.errors import Tooling, Usage
-from harness.gh.client import Transport
+from harness.gh.client import GhPolicy, Transport
 from harness.logstore import EventKind, EventStore, show_events
 from harness.pr.watch import (
     BehindOrDirty,
@@ -58,7 +59,10 @@ def _script_child(
 
 
 def test_status_parses_the_script_document(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_child(
         fake_runner,
@@ -93,7 +97,9 @@ def test_status_parses_the_script_document(
             ),
         ),
     )
-    result = pr_status(fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock)
+    result = pr_status(
+        fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock, sleeper=sleeper_recorder
+    )
     assert result.exit_code == 1
     assert result.status == PrStatus(
         pr=5,
@@ -130,81 +136,199 @@ def test_status_parses_the_script_document(
 
 
 def test_status_pr_string_field_parses_digits_only(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_child(fake_runner, returncode=0, document=status_document(pr="x5"))
     with pytest.raises(Transport):
-        pr_status(fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock)
+        pr_status(
+            fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock, sleeper=sleeper_recorder
+        )
 
 
 def test_status_wire_drift_fails_loud(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     document = status_document()
     drifted = document.replace(b'"headRefOid"', b'"headOid"')
     path = _script_child(fake_runner, returncode=0, document=drifted)
     with pytest.raises(Transport):
-        pr_status(fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock)
+        pr_status(
+            fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock, sleeper=sleeper_recorder
+        )
 
 
-def test_status_exit_0_maps_ok(fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock) -> None:
+def test_status_exit_0_maps_ok(
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
+) -> None:
     path = _script_child(fake_runner, returncode=0, document=status_document())
-    result = pr_status(fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock)
+    result = pr_status(
+        fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock, sleeper=sleeper_recorder
+    )
     assert isinstance(result, StatusResult)
     assert result.exit_code == 0
     assert result.status.counts == StatusCounts(passed=0, failed=0, pending=0, skipped=0)
 
 
-def test_status_exit_1_maps_red(fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock) -> None:
+def test_status_exit_1_maps_red(
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
+) -> None:
     path = _script_child(
         fake_runner,
         returncode=1,
         document=status_document(checks=(check_row(check_class="FAIL", name="CI Test"),)),
     )
-    result = pr_status(fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock)
+    result = pr_status(
+        fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock, sleeper=sleeper_recorder
+    )
     assert result.exit_code == 1
     assert result.status.counts.failed == 1
 
 
 def test_status_exit_2_maps_pending(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_child(
         fake_runner,
         returncode=2,
         document=status_document(checks=(check_row(check_class="PENDING"),)),
     )
-    result = pr_status(fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock)
+    result = pr_status(
+        fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock, sleeper=sleeper_recorder
+    )
     assert result.exit_code == 2
 
 
 def test_status_exit_3_maps_behind(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_child(
         fake_runner,
         returncode=3,
         document=status_document(behind=True, merge_state_status="BEHIND"),
     )
-    result = pr_status(fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock)
+    result = pr_status(
+        fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock, sleeper=sleeper_recorder
+    )
     assert result.exit_code == 3
     assert result.status.behind is True
 
 
 def test_status_exit_4_maps_usage(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_child(fake_runner, returncode=4)
     with pytest.raises(Usage):
-        pr_status(fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock)
+        pr_status(
+            fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock, sleeper=sleeper_recorder
+        )
 
 
 def test_status_exit_5_maps_tooling(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_child(fake_runner, returncode=5)
     with pytest.raises(Tooling):
-        pr_status(fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock)
+        pr_status(
+            fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock, sleeper=sleeper_recorder
+        )
+
+
+# --- the transport tolerance (D3.2; the plan's B1-B7) ---
+
+
+def _bash_children(runner: FakeRunner) -> list[list[str]]:
+    """The runner's ``bash`` children (the script's invocation shape)."""
+    return [call for call in runner.calls if call[:1] == ["bash"]]
+
+
+def test_status_exit_6_maps_transport(
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
+) -> None:
+    # B1: the script's lookup/transport exit is the Transport class,
+    # never Tooling (today exit 6 lands in the Tooling bucket — a
+    # lookup failure typed as a programming error, #2465 fact 2).
+    path = _script_child(fake_runner, returncode=6)
+    with pytest.raises(Transport):
+        pr_status(
+            fake_runner,
+            path,
+            5,
+            store=_store(tmp_path),
+            clock=fake_clock,
+            sleeper=sleeper_recorder,
+            policy=GhPolicy(max_attempts=1),
+        )
+    assert len(_bash_children(fake_runner)) == 1
+
+
+def test_status_retries_transport_then_succeeds(
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
+) -> None:
+    # B2: four exit-6 children then green — the client's own backoff
+    # schedule, recorded through the injected sleeper.
+    fake_runner._scripted = [
+        FakeResult(returncode=0, stdout=b"/wt\n"),
+        *[FakeResult(returncode=6) for _ in range(4)],
+        FakeResult(returncode=0, stdout=status_document()),
+    ]
+    path = script_path(fake_runner, "pr-watch.sh")
+    result = pr_status(
+        fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock, sleeper=sleeper_recorder
+    )
+    assert isinstance(result, StatusResult)
+    assert result.exit_code == 0
+    assert sleeper_recorder.requested == [2.0, 4.0, 8.0, 16.0]
+    assert len(_bash_children(fake_runner)) == 5
+
+
+def test_status_transport_bound_exhausts(
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
+) -> None:
+    # B3: five exit-6 children exhaust the bound -> the typed Transport.
+    fake_runner._scripted = [
+        FakeResult(returncode=0, stdout=b"/wt\n"),
+        *[FakeResult(returncode=6) for _ in range(5)],
+    ]
+    path = script_path(fake_runner, "pr-watch.sh")
+    with pytest.raises(Transport):
+        pr_status(
+            fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock, sleeper=sleeper_recorder
+        )
+    assert len(_bash_children(fake_runner)) == 5
+    assert sleeper_recorder.requested == [2.0, 4.0, 8.0, 16.0]
 
 
 def _script_wait(
@@ -243,7 +367,10 @@ def test_wait_child_argv_carries_defaults_and_overrides() -> None:
 
 
 def test_wait_green_on_child_exit_0_open(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     # The default document carries zero checks: exit 0 + OPEN + an empty
     # table is the script's post-push false green (#2415) — the wrapper
@@ -257,12 +384,16 @@ def test_wait_green_on_child_exit_0_open(
         interval_seconds=30,
         store=_store(tmp_path),
         clock=fake_clock,
+        sleeper=sleeper_recorder,
     )
     assert isinstance(outcome, Green)
 
 
 def test_wait_pr_closed_on_child_exit_0_closed(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_wait(fake_runner, returncode=0, document=status_document(state="CLOSED"))
     outcome = pr_wait(
@@ -273,12 +404,16 @@ def test_wait_pr_closed_on_child_exit_0_closed(
         interval_seconds=30,
         store=_store(tmp_path),
         clock=fake_clock,
+        sleeper=sleeper_recorder,
     )
     assert isinstance(outcome, PrClosed)
 
 
 def test_wait_failing_on_child_exit_1(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_wait(
         fake_runner,
@@ -296,12 +431,16 @@ def test_wait_failing_on_child_exit_1(
         interval_seconds=30,
         store=_store(tmp_path),
         clock=fake_clock,
+        sleeper=sleeper_recorder,
     )
     assert outcome == Failing(checks=(FailedExcerpt(name="CI Test", excerpt="error: nope"),))
 
 
 def test_wait_behind_or_dirty_on_child_exit_3(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_wait(
         fake_runner,
@@ -316,12 +455,16 @@ def test_wait_behind_or_dirty_on_child_exit_3(
         interval_seconds=30,
         store=_store(tmp_path),
         clock=fake_clock,
+        sleeper=sleeper_recorder,
     )
     assert outcome == BehindOrDirty(merge_state="BEHIND")
 
 
 def test_wait_pending_timeout_on_child_exit_2(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_wait(
         fake_runner,
@@ -336,12 +479,16 @@ def test_wait_pending_timeout_on_child_exit_2(
         interval_seconds=30,
         store=_store(tmp_path),
         clock=fake_clock,
+        sleeper=sleeper_recorder,
     )
     assert isinstance(outcome, PendingTimeout)
 
 
 def test_wait_exit_2_with_merged_readback_is_green(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_wait(fake_runner, returncode=2, document=status_document(state="MERGED"))
     outcome = pr_wait(
@@ -352,12 +499,16 @@ def test_wait_exit_2_with_merged_readback_is_green(
         interval_seconds=30,
         store=_store(tmp_path),
         clock=fake_clock,
+        sleeper=sleeper_recorder,
     )
     assert isinstance(outcome, Green)
 
 
 def test_wait_usage_on_child_exit_4(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_wait(fake_runner, returncode=4)
     with pytest.raises(Usage):
@@ -369,14 +520,81 @@ def test_wait_usage_on_child_exit_4(
             interval_seconds=30,
             store=_store(tmp_path),
             clock=fake_clock,
+            sleeper=sleeper_recorder,
+        )
+
+
+def test_wait_followup_read_is_checked_and_retried(
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
+) -> None:
+    # B5: the wait child is not retried (it is already a bounded retry
+    # loop whose only failure exit is the deadline); the follow-up
+    # status read IS checked and retried — five exit-6 reads exhaust to
+    # the typed Transport (today: one unchecked read, Transport by
+    # parse accident, #2465 fact 2).
+    fake_runner._scripted = [
+        FakeResult(returncode=0, stdout=b"/wt\n"),
+        FakeResult(returncode=0, stdout=b"12:00:00 2 pass, 1 pending, 0 fail\n"),
+        *[FakeResult(returncode=6) for _ in range(5)],
+    ]
+    path = script_path(fake_runner, "pr-watch.sh")
+    with pytest.raises(Transport):
+        pr_wait(
+            fake_runner,
+            path,
+            5,
+            timeout_minutes=90,
+            interval_seconds=30,
+            store=_store(tmp_path),
+            clock=fake_clock,
+            sleeper=sleeper_recorder,
+        )
+    followups = [call for call in _bash_children(fake_runner) if "status" in call]
+    assert len(followups) == 5
+    assert sleeper_recorder.requested == [2.0, 4.0, 8.0, 16.0]
+
+
+def test_wait_followup_exit_4_is_usage(
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
+) -> None:
+    # B6: a follow-up snapshot argv bug is a programming error, exactly
+    # as pr_status types it — exit 4 is Usage (today: the unchecked
+    # read's empty stdout parses to Transport, #2465 fact 2).
+    fake_runner._scripted = [
+        FakeResult(returncode=0, stdout=b"/wt\n"),
+        FakeResult(returncode=0, stdout=b"12:00:00 2 pass, 0 pending, 0 fail\n"),
+        FakeResult(returncode=4),
+    ]
+    path = script_path(fake_runner, "pr-watch.sh")
+    with pytest.raises(Usage):
+        pr_wait(
+            fake_runner,
+            path,
+            5,
+            timeout_minutes=90,
+            interval_seconds=30,
+            store=_store(tmp_path),
+            clock=fake_clock,
+            sleeper=sleeper_recorder,
         )
 
 
 def test_status_child_logs_one_gate_run_event(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_child(fake_runner, returncode=0, document=status_document())
-    pr_status(fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock)
+    pr_status(
+        fake_runner, path, 5, store=_store(tmp_path), clock=fake_clock, sleeper=sleeper_recorder
+    )
     events = show_events(tmp_path)
     assert [event.kind for event in events] == [EventKind.GATE_RUN]
     assert events[0].data["argv"] == [
@@ -391,7 +609,10 @@ def test_status_child_logs_one_gate_run_event(
 
 
 def test_rebase_rebased_on_child_exit_0(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_child(fake_runner, returncode=0)
     outcome = pr_rebase(
@@ -402,12 +623,16 @@ def test_rebase_rebased_on_child_exit_0(
         branch=None,
         store=_store(tmp_path),
         clock=fake_clock,
+        sleeper=sleeper_recorder,
     )
     assert isinstance(outcome, Rebased)
 
 
 def test_rebase_conflict_on_child_exit_5(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_child(fake_runner, returncode=5)
     with pytest.raises(RebaseConflict) as raised:
@@ -419,12 +644,16 @@ def test_rebase_conflict_on_child_exit_5(
             branch=None,
             store=_store(tmp_path),
             clock=fake_clock,
+            sleeper=sleeper_recorder,
         )
     assert int(raised.value.exit_code) == 5
 
 
 def test_rebase_usage_on_child_exit_4(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_child(fake_runner, returncode=4)
     with pytest.raises(Usage):
@@ -436,11 +665,67 @@ def test_rebase_usage_on_child_exit_4(
             branch=None,
             store=_store(tmp_path),
             clock=fake_clock,
+            sleeper=sleeper_recorder,
         )
 
 
+def test_rebase_exit_6_maps_transport(
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
+) -> None:
+    # B7a: the script's lookup failure before the rebase is weather,
+    # not misuse — exit 6 is the Transport class (today: Tooling).
+    path = _script_child(fake_runner, returncode=6)
+    with pytest.raises(Transport):
+        pr_rebase(
+            fake_runner,
+            path,
+            5,
+            Path("/wt-branch"),
+            branch=None,
+            store=_store(tmp_path),
+            clock=fake_clock,
+            sleeper=sleeper_recorder,
+            policy=GhPolicy(max_attempts=1),
+        )
+
+
+def test_rebase_retries_transport_then_rebased(
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
+) -> None:
+    # B7b: one exit-6 child then green -> Rebased, two children, one
+    # recorded backoff sleep.
+    fake_runner._scripted = [
+        FakeResult(returncode=0, stdout=b"/wt\n"),
+        FakeResult(returncode=6),
+        FakeResult(returncode=0),
+    ]
+    path = script_path(fake_runner, "pr-watch.sh")
+    outcome = pr_rebase(
+        fake_runner,
+        path,
+        5,
+        Path("/wt-branch"),
+        branch=None,
+        store=_store(tmp_path),
+        clock=fake_clock,
+        sleeper=sleeper_recorder,
+    )
+    assert isinstance(outcome, Rebased)
+    assert len(_bash_children(fake_runner)) == 2
+    assert sleeper_recorder.requested == [2.0]
+
+
 def test_rebase_argv_script_worktree_and_branch(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_child(fake_runner, returncode=0)
     pr_rebase(
@@ -451,6 +736,7 @@ def test_rebase_argv_script_worktree_and_branch(
         branch="feat/x",
         store=_store(tmp_path),
         clock=fake_clock,
+        sleeper=sleeper_recorder,
     )
     assert fake_runner.calls[-1] == [
         "bash",
@@ -471,7 +757,10 @@ def test_rebase_argv_script_worktree_and_branch(
 
 
 def test_rebase_logs_before_and_after_events(
-    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
 ) -> None:
     path = _script_child(fake_runner, returncode=0)
     pr_rebase(
@@ -482,6 +771,7 @@ def test_rebase_logs_before_and_after_events(
         branch=None,
         store=_store(tmp_path),
         clock=fake_clock,
+        sleeper=sleeper_recorder,
     )
     events = show_events(tmp_path)
     assert [event.kind for event in events] == [EventKind.GATE_RUN, EventKind.GATE_RUN]

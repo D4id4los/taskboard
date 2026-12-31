@@ -20,13 +20,19 @@ from pathlib import Path
 
 from harness.clock import Clock
 from harness.errors import ExitCode, HarnessError, Tooling, Usage
-from harness.gh.client import Transport
+from harness.gh.client import GhPolicy, Transport
 from harness.logstore import EventKind, EventStore, append, make_event
 from harness.runner import RunResult, SubprocessRunner
+from harness.sleep import Sleeper
 
 #: The script's own defaults (F-P3), passed through explicitly in argv.
 WAIT_TIMEOUT_MINUTES = 90
 WAIT_INTERVAL_SECONDS = 30
+
+#: The script's lookup/transport exit (D1): could-not-check, distinct
+#: from 4 (usage/precondition) so a wrapper bug can never masquerade as
+#: weather (#2465).
+EXIT_LOOKUP = 6
 
 
 # --- the shared script-child seam (used by watch/bundle/merge) ---
@@ -68,6 +74,34 @@ def run_script_child(
     result = runner.run(argv)
     _log_gate_run(store, clock, argv=argv, subcommand=subcommand, returncode=result.returncode)
     return result
+
+
+def script_child_retrying(
+    runner: SubprocessRunner,
+    argv: Sequence[str],
+    *,
+    subcommand: str,
+    store: EventStore,
+    clock: Clock,
+    sleeper: Sleeper,
+    policy: GhPolicy | None = None,
+) -> RunResult:
+    """One script child under the bounded transport retry (D3.2): the
+    script's lookup/transport exit (:data:`EXIT_LOOKUP`) retries
+    ``policy.max_attempts`` times (the client's :class:`GhPolicy`
+    defaults — 5 attempts, 2 s base, exponential; per-layer tuning is
+    the injected override) through the injected sleeper, one ``gate.run``
+    event per attempt (the client's own ``_log_attempt`` law);
+    exhaustion raises the typed :class:`Transport`."""
+    active = policy if policy is not None else GhPolicy()
+    result = run_script_child(runner, argv, subcommand=subcommand, store=store, clock=clock)
+    for attempt in range(1, active.max_attempts + 1):
+        if result.returncode != EXIT_LOOKUP:
+            return result
+        if attempt < active.max_attempts:
+            sleeper.sleep(active.base_seconds * 2 ** (attempt - 1))
+            result = run_script_child(runner, argv, subcommand=subcommand, store=store, clock=clock)
+    raise Transport(f"retries exhausted after {active.max_attempts} attempts (script exit 6)")
 
 
 def _log_gate_run(
@@ -292,12 +326,21 @@ def pr_status(
     *,
     store: EventStore,
     clock: Clock,
+    sleeper: Sleeper,
+    policy: GhPolicy | None = None,
 ) -> StatusResult:
     """``pr-watch.sh status <pr> --json`` with D3's exit mapping: the
-    script's 0/1/2/3 pass through as-is; 4 is usage; anything else is
+    script's 0/1/2/3 pass through as-is; 4 is usage; 6 is the transport
+    class (retried through the injected sleeper, D3.2); anything else is
     could-not-check."""
-    result = run_script_child(
-        runner, status_child_argv(script, pr), subcommand="status", store=store, clock=clock
+    result = script_child_retrying(
+        runner,
+        status_child_argv(script, pr),
+        subcommand="status",
+        store=store,
+        clock=clock,
+        sleeper=sleeper,
+        policy=policy,
     )
     if result.returncode == int(ExitCode.USAGE):
         raise Usage
@@ -350,12 +393,19 @@ def pr_wait(
     interval_seconds: int = WAIT_INTERVAL_SECONDS,
     store: EventStore,
     clock: Clock,
+    sleeper: Sleeper,
+    policy: GhPolicy | None = None,
 ) -> WaitOutcome:
     """``pr-watch.sh wait`` as a child the harness simply waits for (P3),
     then ONE typed ``status --json`` read whose document feeds the
     outcome (D4) — the child's own stdout is human progress text and is
-    never parsed (F-P3). Exit 2 with a MERGED read-back is Green: the
-    read is fresher than the child's timeout."""
+    never parsed (F-P3). The wait child itself is NOT retried (it is
+    already a bounded retry loop whose only failure exit is the
+    deadline, D3.1/D3.2); the follow-up read is checked and retried
+    (D1: 6 -> the retried transport path, 4 -> Usage — a snapshot argv
+    bug is a programming error, exactly as :func:`pr_status` types it —
+    other non-status codes -> Tooling). Exit 2 with a MERGED read-back
+    is Green: the read is fresher than the child's timeout."""
     child = run_script_child(
         runner,
         wait_child_argv(
@@ -369,9 +419,19 @@ def pr_wait(
         raise Usage
     if child.returncode not in (0, 1, 2, 3):
         raise Tooling(f"pr-watch.sh wait exited {child.returncode}")
-    read = run_script_child(
-        runner, status_child_argv(script, pr), subcommand="status", store=store, clock=clock
+    read = script_child_retrying(
+        runner,
+        status_child_argv(script, pr),
+        subcommand="status",
+        store=store,
+        clock=clock,
+        sleeper=sleeper,
+        policy=policy,
     )
+    if read.returncode == int(ExitCode.USAGE):
+        raise Usage
+    if read.returncode not in (0, 1, 2, 3):
+        raise Tooling(f"pr-watch.sh status exited {read.returncode}")
     document = parse_status_document(read.stdout)
     if child.returncode == 1:
         return Failing(checks=document.failed_excerpts)
@@ -415,18 +475,29 @@ def pr_rebase(
     branch: str | None,
     store: EventStore,
     clock: Clock,
+    sleeper: Sleeper,
+    policy: GhPolicy | None = None,
 ) -> Rebased:
     """``pr-watch.sh rebase <pr> <worktree> [--branch <b>]``.
 
     The child is a writing invocation (the script pushes with
     ``--force-with-lease``), so its intent logs before the child runs
-    and its outcome after (D14). Exit 0 -> Rebased; the script's
-    EX_CONFLICT (5) -> RebaseConflict; its dirty-tree/lineage refusals
-    (4) -> Usage — the harness does not re-derive which one (D5);
-    anything else -> Tooling."""
+    and its outcome after (D14) — one outcome event per retry attempt
+    (D3.2). Exit 0 -> Rebased; the script's EX_CONFLICT (5) ->
+    RebaseConflict; its dirty-tree/lineage refusals (4) -> Usage — the
+    harness does not re-derive which one (D5); its lookup/transport
+    exit (6) rides the retried path (D3.2); anything else -> Tooling."""
     argv = rebase_argv(script, pr, worktree, branch=branch)
     log_script_intent(store, clock, argv=argv, subcommand="rebase")
-    result = run_script_child(runner, argv, subcommand="rebase", store=store, clock=clock)
+    result = script_child_retrying(
+        runner,
+        argv,
+        subcommand="rebase",
+        store=store,
+        clock=clock,
+        sleeper=sleeper,
+        policy=policy,
+    )
     if result.returncode == 0:
         return Rebased()
     if result.returncode == 5:

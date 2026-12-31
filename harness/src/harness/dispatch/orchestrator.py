@@ -738,7 +738,14 @@ def _ensure_milestone(seams: Seams, run: Run, title: str, chunk: ParsedChunk) ->
 def _watch_event(seams: Seams, run: Run) -> DispatchEvent:
     """One blocking ``pr watch`` child (P3); the typed outcome becomes
     the watch_outcome event."""
-    outcome = pr_wait(seams.runner, seams.script, _pr_of(run), store=seams.store, clock=seams.clock)
+    outcome = pr_wait(
+        seams.runner,
+        seams.script,
+        _pr_of(run),
+        store=seams.store,
+        clock=seams.clock,
+        sleeper=seams.sleeper,
+    )
     if isinstance(outcome, Green):
         return DispatchEvent(DispatchEventKind.WATCH_OUTCOME, outcome="green")
     if isinstance(outcome, Failing):
@@ -759,7 +766,12 @@ def _fixup_task(seams: Seams, run: Run) -> Literal["bundle", "rebase"]:
     failed checks mean the bundle task; behind/dirty with none failed
     means the rebase task (the child's own classification)."""
     result = pr_status(
-        seams.runner, seams.script, _pr_of(run), store=seams.store, clock=seams.clock
+        seams.runner,
+        seams.script,
+        _pr_of(run),
+        store=seams.store,
+        clock=seams.clock,
+        sleeper=seams.sleeper,
     )
     if result.status.counts.failed > 0:
         return "bundle"
@@ -884,6 +896,7 @@ def _merge(seams: Seams, run: Run) -> None:
                 branch=run.branch,
                 store=seams.store,
                 clock=seams.clock,
+                sleeper=seams.sleeper,
             )
         except RebaseConflict:
             # main moved under the merge and the rebase conflicts: the
@@ -1115,6 +1128,7 @@ def _drive(
                         branch=run.branch,
                         store=seams.store,
                         clock=seams.clock,
+                        sleeper=seams.sleeper,
                     )
                     # The rebase pushed: stay watching, watch again.
                     continue

@@ -1659,6 +1659,7 @@ def _run_pr_status(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
         _required_int(flags, "pr"),
         store=_pr_store(seams),
         clock=seams.clock,
+        sleeper=seams.sleeper,
     )
     return VerbOutput(
         json_payload={"status": _pr_status_document(result.status), "exit_code": result.exit_code},
@@ -1695,6 +1696,7 @@ def _run_pr_wait(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
         interval_seconds=_required_int(flags, "interval_seconds"),
         store=_pr_store(seams),
         clock=seams.clock,
+        sleeper=seams.sleeper,
     )
     payload: dict[str, object] = {"outcome": type(outcome).__name__}
     payload.update(dataclasses.asdict(outcome))
@@ -1715,6 +1717,7 @@ def _run_pr_rebase(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
         branch=_optional_str(flags, "branch"),
         store=_pr_store(seams),
         clock=seams.clock,
+        sleeper=seams.sleeper,
     )
     return VerbOutput(
         json_payload={"outcome": "Rebased"},
@@ -2413,6 +2416,7 @@ def _status_prs(seams: Seams, runs: Sequence[dispatch_ledger.Run]) -> list[dict[
                 run.pr,
                 store=store,
                 clock=seams.clock,
+                sleeper=seams.sleeper,
             )
         except HarnessError:
             rows.append({"pr": run.pr, "state": None, "merge_state_status": None, "checks": None})
