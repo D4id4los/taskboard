@@ -197,9 +197,31 @@ def _remove_argv_count(world: World) -> int:
     return len([argv for argv in world.runner.calls if "worktree" in argv and "remove" in argv])
 
 
+def _rebase_children(world: World) -> list[list[str]]:
+    """The walk's scripted ``rebase`` children (the entry reconcile's own
+    child and, before chunk 14's phase C, the conflict-path's inline
+    child) — the argv-order pins' subject."""
+    return [argv for argv in world.runner.calls if "rebase" in argv]
+
+
+def _wait_children(world: World) -> list[list[str]]:
+    """The walk's scripted ``wait`` children (one per watch entry)."""
+    return [argv for argv in world.runner.calls if "wait" in argv]
+
+
+def _notes_of(world: World, verb: str) -> list[Event]:
+    """The walk's NOTE events carrying ``verb`` (the trail pins)."""
+    return [
+        event
+        for event in show_events(world.home)
+        if event.kind is EventKind.NOTE and event.data.get("verb") == verb
+    ]
+
+
 def test_happy_path_parks_at_ready_for_merge_with_no_merge(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     _ship_children(world)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     outcome = run_dispatch(world.seams, _spec(world))
     assert outcome.state is RunState.READY_FOR_MERGE
@@ -229,6 +251,7 @@ def test_happy_path_parks_at_ready_for_merge_with_no_merge(tmp_path: Path) -> No
 def test_happy_path_merges_tears_down_closes(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
     _merge_children(world)
@@ -278,6 +301,7 @@ def test_compressed_runs_stage2_only_and_merges(tmp_path: Path) -> None:
         on_exit=compressed_implementer_exit,
     )
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
     _merge_children(world)
@@ -387,6 +411,7 @@ def test_ship_is_idempotent_when_the_pr_exists(tmp_path: Path) -> None:
         FakeResult(returncode=0, stdout=json.dumps({"body": f"Closes #{ISSUE}"}).encode())
     )
     world.script_pull()  # _record_pr_facts
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_pull()  # the parked outcome's URL read
     outcome = resume_run(world.seams, run.run_id)
@@ -444,6 +469,7 @@ def test_resume_stage2_verified_compressed_ships_without_rerunning(tmp_path: Pat
     spill.write_text("gates:\ntests_added: 2\n", encoding="utf-8")
     set_stage_report_path(world.ledger, stage_run_id, str(spill))
     _ship_children(world)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     outcome = resume_run(world.seams, run.run_id)
     assert outcome.state is RunState.READY_FOR_MERGE
@@ -486,11 +512,13 @@ def test_fixup_round_pushes_with_force_with_lease(tmp_path: Path) -> None:
         final_text="fixed", session_id="ses_f1", on_exit=fixer_amends
     )
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     world.script_watch_failing()
     world.script_status(check="FAIL")  # the fixup task's pr_status read
     world.script_status(check="FAIL")  # the bundle's status child
     world.script_diffstat()
     world.script_pull()  # the fixer prompt's pull read
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_pull()  # the parked outcome's URL read
     outcome = run_dispatch(world.seams, _spec(world))
@@ -523,11 +551,13 @@ def test_fixup_path_fail_bundle_fixup_green(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     world.agent.playbooks[("fixer", 1)] = AgentPlaybook(final_text="fixed", session_id="ses_f1")
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     world.script_watch_failing()  # wait(1) + the failing status read
     world.script_status(check="FAIL")  # the fixup task's pr_status read
     world.script_status(check="FAIL")  # the bundle's status child
     world.script_diffstat()  # the bundle's diffstat read
     world.script_pull()  # the fixer prompt's pull read
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_pull()  # the parked outcome's URL read
     outcome = run_dispatch(world.seams, _spec(world))
@@ -550,6 +580,7 @@ def test_fixup_exhaustion_caps_at_three(tmp_path: Path) -> None:
         }
     )
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     world.script_watch_failing()  # the one watch that enters the loop
     for _round in range(FIXUP_MAX_ATTEMPTS):
         world.script_status(check="FAIL")  # the fixup task's read
@@ -569,10 +600,12 @@ def test_fixup_exhaustion_caps_at_three(tmp_path: Path) -> None:
 def test_conflict_path_rebase_then_watch(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     # watch exit 3 (behind/dirty, no failed checks) + the status read.
     world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
     world.script_status()
     world.script_bash(FakeResult(returncode=0, stdout=b"rebased\n"))  # the rebase child
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_pull()
     outcome = run_dispatch(world.seams, _spec(world))
@@ -586,12 +619,14 @@ def test_rebase_conflict_becomes_fixup(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     world.agent.playbooks[("fixer", 1)] = AgentPlaybook(final_text="rebased by hand")
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
     world.script_status()
     world.script_bash(FakeResult(returncode=5, stdout=b"conflict\n"))  # EX_CONFLICT
     # The fixup round's pr_status (no failed checks → the rebase task).
     world.script_status()
     world.script_pull()  # the fixer prompt's pull
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_pull()
     outcome = run_dispatch(world.seams, _spec(world))
@@ -637,6 +672,7 @@ def test_crash_records_failed_before_reraising(tmp_path: Path) -> None:
 def test_watch_timeout_fails_with_pr_recorded(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     _ship_children(world)
+    world.script_reconcile_uptodate()
     world.script_bash(FakeResult(returncode=2, stdout=b"pending\n"))
     world.script_status(check="PENDING")
     outcome = run_dispatch(world.seams, _spec(world))
@@ -788,6 +824,25 @@ def _parked_run(world: World, *, issue: int = ISSUE) -> str:
     return run.run_id
 
 
+def _watching_row(world: World, *, verified_sha: str) -> str:
+    """A run row parked at WATCHING over the pushed branch (the trial's
+    resume shape, chunk-14 D2t; the stale-sha variant is A5's foreign
+    drift)."""
+    run = get_or_create_run(
+        world.ledger,
+        plan_path=str(world.plan_path),
+        plan_sha256="sha-watching",
+        chunk_id=9,
+        clock=world.clock,
+    )
+    world.ledger.execute(
+        "UPDATE run SET state = 'watching', branch = ?, worktree = ?, pr = ?, "
+        "verified_sha = ?, no_merge = 0 WHERE run_id = ?",
+        (world.branch, str(world.worktree), ISSUE, verified_sha, run.run_id),
+    )
+    return run.run_id
+
+
 def test_finish_after_byhand_merge_closes_and_tears_down(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     world.create_worktree()
@@ -870,6 +925,7 @@ def test_milestone_ensured_and_assigned_once(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     _milestone_children(world, milestones_page=b"[]", issue_milestone=None, assign=True)
     _ship_children(world)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     outcome = run_dispatch(world.seams, _spec(world, milestone="pipeline-harness"))
     assert outcome.state is RunState.READY_FOR_MERGE
@@ -905,6 +961,7 @@ def test_milestone_ensured_and_assigned_once(tmp_path: Path) -> None:
         assign=False,
     )
     _ship_children(world)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     second = run_dispatch(world.seams, _spec(world, milestone="pipeline-harness"))
     assert second.state is RunState.READY_FOR_MERGE
@@ -927,6 +984,7 @@ def test_milestone_skips_issue_with_milestone(tmp_path: Path) -> None:
         assign=False,
     )
     _ship_children(world)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     outcome = run_dispatch(world.seams, _spec(world, milestone="pipeline-harness"))
     assert outcome.state is RunState.READY_FOR_MERGE
@@ -989,6 +1047,7 @@ def test_resume_does_not_rerun_verified_stages(tmp_path: Path) -> None:
     )
     record_exit(world.ledger, second, exit_code=0, clock=world.clock)
     _ship_children(world)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     outcome = resume_run(world.seams, run.run_id)
     assert outcome.state is RunState.READY_FOR_MERGE
@@ -1039,6 +1098,7 @@ def test_resume_dead_session_with_landed_commits_sends_resume_message(
         session_id="ses_i2",
     )
     _ship_children(world)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     outcome = resume_run(world.seams, run.run_id)
     assert outcome.state is RunState.READY_FOR_MERGE
@@ -1069,6 +1129,7 @@ def test_resume_from_watch_timeout_reenters_watching(tmp_path: Path) -> None:
         (run_id,),
     )
     _gh_pulls(world, 1)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     outcome = resume_run(world.seams, run_id)
     assert outcome.state is RunState.READY_FOR_MERGE
@@ -1080,6 +1141,7 @@ def test_from_pr_open_supervised_entry(tmp_path: Path) -> None:
     world.create_worktree()
     world.push_branch()
     _gh_pulls(world, 3)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     outcome = run_dispatch(world.seams, _spec(world, from_state=RunState.PR_OPEN))
     assert outcome.state is RunState.READY_FOR_MERGE
@@ -1100,6 +1162,7 @@ def test_from_terminal_state_refuses(tmp_path: Path) -> None:
 def test_merge_guard_refusal_other_than_unclean_fails(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
     _refusal_children(world)
@@ -1118,6 +1181,7 @@ def test_merge_rebase_conflict_becomes_fixup(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     world.agent.playbooks[("fixer", 1)] = AgentPlaybook(final_text="rebased by hand")
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     # The merge snapshot says BEHIND (main moved) — the guard refuses
     # before any merge call; the rebase child then exits 5 (conflict).
@@ -1136,6 +1200,7 @@ def test_merge_rebase_conflict_becomes_fixup(tmp_path: Path) -> None:
     world.script_pull()  # the fixer prompt's pull read
     # The fixup pushed: the second watch is green and the merge runs
     # for real — through the guards to the finish.
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
     _merge_children(world)
@@ -1185,6 +1250,7 @@ def test_transport_blip_is_invisible(tmp_path: Path) -> None:
     # the layers went green with Phases B-D).
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     # layer 1: the watch child is green; the follow-up read's first
     # attempt exits 6, the second serves green.
     world.script_bash(FakeResult(returncode=0, stdout=b"all green\n"))
@@ -1212,6 +1278,7 @@ def test_watch_transport_exhaustion_parks_and_resume_completes(tmp_path: Path) -
     # over green rows. Today: crash:Transport FAILED (verdict failed).
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     world.script_bash(FakeResult(returncode=0, stdout=b"all green\n"))
     for _ in range(5):
         world.script_bash(FakeResult(returncode=6, stdout=b""))
@@ -1227,6 +1294,7 @@ def test_watch_transport_exhaustion_parks_and_resume_completes(tmp_path: Path) -
     assert notes[0].data["reason"] == "transport"
     assert notes[0].data["touch"] == "watch"
     assert notes[0].data["attempts"] == 5
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
     _merge_children(world)
@@ -1244,6 +1312,7 @@ def test_merge_child_failure_with_merged_readback_never_reissues(tmp_path: Path)
     # C1; today: merge_refused:guard FAILED).
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
     _merge_draft_and_rulesets(world)
@@ -1275,6 +1344,7 @@ def test_merge_guard_refusal_after_reevaluation_is_typed_failure(tmp_path: Path)
     # park.
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
     _merge_draft_and_rulesets(world)
@@ -1297,6 +1367,7 @@ def test_finish_tail_transport_parks_at_merged_and_resume_closes(tmp_path: Path)
     # closure writes (the park interrupted before any write).
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
     _merge_children(world)
@@ -1383,6 +1454,11 @@ def test_ship_transport_parks_and_resume_ships_idempotently(tmp_path: Path) -> N
         world.runner.append_script(
             "git", FakeResult(returncode=0, stdout=f"{world.head()}\n".encode())
         )  # the resume's rev-parse HEAD reads (verify + record)
+    for _ in range(2):
+        world.runner.append_script(
+            "git", FakeResult(returncode=0, stdout=f"{world.head()}\n".encode())
+        )  # the entry reconcile's before/after head reads (uptodate)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_pull()  # the parked outcome's URL read
     resumed = resume_run(world.seams, run.run_id)
@@ -1458,6 +1534,11 @@ def test_compressed_ship_transport_parks_and_resume_ships_idempotently(tmp_path:
         world.runner.append_script(
             "git", FakeResult(returncode=0, stdout=f"{world.head()}\n".encode())
         )  # the resume's rev-parse HEAD reads (verify + record)
+    for _ in range(2):
+        world.runner.append_script(
+            "git", FakeResult(returncode=0, stdout=f"{world.head()}\n".encode())
+        )  # the entry reconcile's before/after head reads (uptodate)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_pull()  # the parked outcome's URL read
     resumed = resume_run(world.seams, run.run_id)
@@ -1506,6 +1587,7 @@ def test_record_pr_facts_transport_parks_at_pr_open(tmp_path: Path) -> None:
     assert len(notes) == 1
     assert notes[0].data["touch"] == "unguarded"
     world.script_pull()  # the record read
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_pull()  # the parked outcome's URL read
     resumed = resume_run(world.seams, run.run_id)
@@ -1523,6 +1605,7 @@ def test_conflict_rebase_transport_parks_at_watching(tmp_path: Path) -> None:
     # with green rebase rows continues. Today: rebase_failed FAILED.
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
     world.script_status()
     for _ in range(5):
@@ -1537,9 +1620,11 @@ def test_conflict_rebase_transport_parks_at_watching(tmp_path: Path) -> None:
     notes = _park_notes(world)
     assert len(notes) == 1
     assert notes[0].data["touch"] == "rebase"
+    world.script_reconcile_uptodate()
     world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
     world.script_status()
     world.script_bash(FakeResult(returncode=0, stdout=b"rebased\n"))
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_pull()  # the parked outcome's URL read
     resumed = resume_run(world.seams, outcome.run_id)
@@ -1573,6 +1658,7 @@ def test_fixup_push_transport_parks_and_consumes_the_attempt(tmp_path: Path) -> 
         final_text="fixed", session_id="ses_f2", on_exit=fixer_exit_arms_push_success
     )
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     world.script_watch_failing()  # wait(1) + the failing status read
     world.script_status(check="FAIL")  # the fixup task's pr_status read
     world.script_status(check="FAIL")  # the bundle's status child
@@ -1593,6 +1679,12 @@ def test_fixup_push_transport_parks_and_consumes_the_attempt(tmp_path: Path) -> 
     world.script_status(check="FAIL")  # the bundle's status child
     world.script_diffstat()
     world.script_pull()  # the fixer prompt's pull read
+    for _ in range(2):
+        world.runner.append_script(
+            "git", FakeResult(returncode=0, stdout=f"{world.head()}\n".encode())
+        )  # the entry reconcile's before/after head reads (the fixer
+        # committed nothing, so the head stays the pinned one)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_pull()  # the parked outcome's URL read
     resumed = resume_run(world.seams, outcome.run_id)
@@ -1618,6 +1710,7 @@ def test_unguarded_transport_parks_via_crash_guard(
 
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     monkeypatch.setattr(orchestrator, "_record_pr_facts", _raise_transport)
     outcome = run_dispatch(world.seams, _spec(world))
@@ -1636,6 +1729,7 @@ def test_parked_outcome_url_read_is_lenient(tmp_path: Path) -> None:
     # pr_url None (row 18's leniency — the park's URL is garnish).
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     world.script_bash(FakeResult(returncode=0, stdout=b"all green\n"))
     for _ in range(5):
         world.script_bash(FakeResult(returncode=6, stdout=b""))
@@ -1659,6 +1753,7 @@ def test_transport_park_keeps_status_and_resume_report_shape(tmp_path: Path) -> 
     # pending rendering (verdict "pending", error_reason None).
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
     world.script_bash(FakeResult(returncode=0, stdout=b"all green\n"))
     for _ in range(5):
         world.script_bash(FakeResult(returncode=6, stdout=b""))
@@ -1671,3 +1766,146 @@ def test_transport_park_keeps_status_and_resume_report_shape(tmp_path: Path) -> 
     assert rows[0].state is RunState.WATCHING
     assert rows[0].error_reason is None
     assert len(_park_notes(world)) == 1
+
+
+# --- chunk 14 (#2472): the entry reconcile and the walk-own re-pin ---
+
+
+def test_reconcile_precedes_the_first_watch_and_repins(tmp_path: Path) -> None:
+    # A1 (chunk-14 D1/D3): the entry reconcile runs BEFORE any watch
+    # child, its rebase moves the lane, and the walk re-pins the
+    # verified head to the moved head — the merge then runs at the
+    # pinned head (no HeadDrifted). The operator's instruction as a
+    # child order: the first bash child after the ship's children is
+    # the reconcile's rebase child.
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_rebases()
+    world.script_watch_green()
+    world.script_merge_children(_MERGE_SHA)
+    _merge_children(world)
+    world.script_pull()  # the finish flow's URL read
+    _closure_children(world, body=f"Closes #{ISSUE}")
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    assert outcome.error_reason is None
+    bash_children = [argv for argv in world.runner.calls if argv[0] == "bash"]
+    assert "rebase" in bash_children[0]
+    rebases = _rebase_children(world)
+    waits = _wait_children(world)
+    assert len(rebases) == 1
+    assert len(waits) == 1
+    assert world.runner.calls.index(rebases[0]) < world.runner.calls.index(waits[0])
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    before, after = world.rebase_pairs[-1]
+    assert row.verified_sha == after
+    rebase_notes = _notes_of(world, "dispatch.rebase")
+    assert len(rebase_notes) == 1
+    assert rebase_notes[0].data["outcome"] == "rebased"
+    repins = _notes_of(world, "dispatch.repin")
+    assert len(repins) == 1
+    assert repins[0].data["source"] == "rebase"
+    assert repins[0].data["from"] == before
+    assert repins[0].data["to"] == after
+
+
+def test_reconcile_uptodate_repins_nothing_and_watches_once(tmp_path: Path) -> None:
+    # A2 (chunk-14 D2/D4): an up-to-date reconcile is the no-rebase-need
+    # report — one rebase child, one watch child, no re-pin, no rebased
+    # outcome, the verified head unchanged.
+    world = make_world(tmp_path)
+    _ship_children(world)
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    assert outcome.verdict is Verdict.PARKED
+    assert len(_rebase_children(world)) == 1
+    assert len(_wait_children(world)) == 1
+    assert _notes_of(world, "dispatch.repin") == []
+    rebase_notes = _notes_of(world, "dispatch.rebase")
+    assert len(rebase_notes) == 1
+    assert rebase_notes[0].data["outcome"] == "uptodate"
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.verified_sha == world.head()
+
+
+def test_reconcile_conflict_moves_to_fixup_without_a_watch(tmp_path: Path) -> None:
+    # A3 (chunk-14 D1): the ENTRY reconcile's conflict (exit 5) routes
+    # to the fixup round through the table's conflict row — zero watch
+    # children before the fixer spawn, one watch after the round.
+    world = make_world(tmp_path)
+    world.agent.playbooks[("fixer", 1)] = AgentPlaybook(final_text="fixed", session_id="ses_f1")
+    _ship_children(world, trailing_pulls=0)
+    world.script_bash(FakeResult(returncode=5, stdout=b"conflict\n"))
+    world.script_status()  # the fixup task's pr_status read
+    world.script_pull()  # the fixer prompt's pull read
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    world.script_pull()  # the parked outcome's URL read
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    assert outcome.verdict is Verdict.PARKED
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.fixup_attempts == 1
+    assert world.agent.spawn_count("fixer") == 1
+    bash_children = [argv for argv in world.runner.calls if argv[0] == "bash"]
+    assert "rebase" in bash_children[0]
+    assert len(_wait_children(world)) == 1
+
+
+def test_reconcile_transport_parks_at_watching(tmp_path: Path) -> None:
+    # A4 (chunk-14 D2, the chunk-13 D4 park inherited): the entry
+    # reconcile's transport exhaustion parks at WATCHING with touch
+    # "reconcile" — the row unchanged, error_reason NULL; the resume
+    # reconciles and completes.
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    for _ in range(5):
+        world.script_bash(FakeResult(returncode=6, stdout=b""))
+    world.script_pull()  # the park's lenient URL read
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.verdict is Verdict.PENDING
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.state is RunState.WATCHING
+    assert row.error_reason is None
+    notes = _park_notes(world)
+    assert len(notes) == 1
+    assert notes[0].data["touch"] == "reconcile"
+    assert notes[0].data["attempts"] == 5
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    world.script_pull()  # the parked outcome's URL read
+    resumed = resume_run(world.seams, outcome.run_id)
+    assert resumed.state is RunState.READY_FOR_MERGE
+    assert resumed.verdict is Verdict.PARKED
+
+
+def test_foreign_head_drift_still_refuses_at_the_merge(tmp_path: Path) -> None:
+    # A5 (chunk-14 D3): a lane head that differs from the row's last
+    # walk-own pin for any OTHER reason is foreign drift — the reconcile
+    # re-pins nothing (the uptodate reconcile cannot launder it) and
+    # HeadDrifted keeps refusing it at the merge. The stale
+    # verified_sha hand-set is the --from-entry equivalent of a lane
+    # moved by hand.
+    world = make_world(tmp_path)
+    world.create_worktree()
+    world.commit_plan()
+    world.commit_change()
+    world.push_branch()
+    run_id = _watching_row(world, verified_sha="f" * 40)
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    world.script_merge_children(_MERGE_SHA)
+    _merge_children(world)
+    world.script_pull()  # the failed outcome's URL read
+    outcome = resume_run(world.seams, run_id)
+    assert outcome.state is RunState.FAILED
+    assert outcome.verdict is Verdict.FAILED
+    assert outcome.error_reason == "merge_refused:HeadDrifted"
+    assert _notes_of(world, "dispatch.repin") == []
