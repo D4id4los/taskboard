@@ -220,6 +220,24 @@ def test_fence_patterns_stay_shared_with_report_block() -> None:
     assert re.compile(FENCE_CLOSER_PATTERN).match("```") is not None
 
 
+def test_chunk_title_parsed_from_heading() -> None:
+    # The PR title's source (D2, ruling Q5/#2461 option A): the chunk
+    # heading's tail before the backticked branch group, trailing
+    # separators stripped; the branch and issue groups never leak in;
+    # an em-dash inside the title survives intact.
+    result = parse_dispatch_plan(
+        "# T\n\n"
+        "## 9. Chunk 9 — the fixture chunk (`dx/fixture-chunk`, #2399)\n\n"
+        "## 2. Chunk 2 — no issue here (`dx/no-issue`)\n\n"
+        "## 3. Chunk 3 — the em—dash title — kept (`dx/em`, #1)\n"
+    )
+    assert isinstance(result, ParsedDispatchPlan)
+    nine, two, three = result.chunks
+    assert nine.title == "the fixture chunk"
+    assert two.title == "no issue here"
+    assert three.title == "the em—dash title — kept"
+
+
 def test_docs_only_marker_parsed() -> None:
     # D8's explicit marker: the Covers block carries a line starting
     # exactly ``- **docs-only**`` — the dispatcher's mark, never
