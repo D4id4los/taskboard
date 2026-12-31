@@ -149,7 +149,10 @@ def _merge_children(world: World) -> None:
 
 
 def _refusal_children(world: World) -> None:
-    """The merge guards pass; the merge call itself is refused."""
+    """The merge guards pass; the merge call itself is refused, the
+    read-back says OPEN, and the bounded re-issue is refused again —
+    the D2 reconciliation shape (#2465): the real refusal surfaces only
+    after the fresh guarded attempt fails too."""
     world.script_gh(
         FakeResult(returncode=0, stdout=json.dumps({"isDraft": False}).encode()),
         api_ok(b'[{"id": 1, "enforcement": "active", "target": "branch"}]'),
@@ -157,8 +160,23 @@ def _refusal_children(world: World) -> None:
             b'{"rules": [{"type": "required_status_checks",'
             b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
         ),
-        FakeResult(returncode=1, stderr=b"refused"),
+        FakeResult(returncode=1, stderr=b"refused"),  # the merge child
+        FakeResult(returncode=0, stdout=json.dumps({"state": "OPEN"}).encode()),  # read-back
+        FakeResult(returncode=0, stdout=json.dumps({"isDraft": False}).encode()),
+        api_ok(b'[{"id": 1, "enforcement": "active", "target": "branch"}]'),
+        api_ok(
+            b'{"rules": [{"type": "required_status_checks",'
+            b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
+        ),
+        FakeResult(returncode=1, stderr=b"refused"),  # the re-issued child
+        FakeResult(returncode=0, stdout=json.dumps({"state": "OPEN"}).encode()),  # read-back
     )
+
+
+def _reeval_status_children(world: World) -> None:
+    """The re-evaluation's fresh snapshot (a lazy green status read) —
+    consumed after the first merge attempt's snapshot."""
+    world.script_status()
 
 
 def _closure_children(world: World, *, body: str) -> None:
@@ -1080,12 +1098,15 @@ def test_merge_guard_refusal_other_than_unclean_fails(tmp_path: Path) -> None:
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
     _refusal_children(world)
+    _reeval_status_children(world)  # the re-evaluation's fresh snapshot
     outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
     assert outcome.state is RunState.FAILED
     assert outcome.error_reason is not None
     assert outcome.error_reason.startswith("merge_refused:")
-    # Never a second merge argv: the refusal is terminal (§16).
-    assert _merge_argv_count(world) == 1
+    # The D2 bound (#2465): one re-issue, each attempt preceded by a
+    # fresh read — then the typed refusal. A real refusal is terminal,
+    # never a park.
+    assert _merge_argv_count(world) == 2
 
 
 def test_merge_rebase_conflict_becomes_fixup(tmp_path: Path) -> None:

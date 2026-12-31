@@ -8,26 +8,34 @@ Then the guard list, first match wins, each a typed ``HarnessError``
 call — every refusal produces zero merge argv and logs one ``refusal``
 event. The merge call's argv is exactly
 ``gh pr merge <n> --repo D4id4los/taskboard --rebase`` (F-P6): never
-``--admin``, never ``--auto``, never another method. A nonzero exit is
-the typed :class:`MergeRefused`, never retried. On success the verb
-confirms through :func:`harness.pr.merge_watch.pr_watch_merge` and
-records the merge commit; a confirmation timeout propagates (exit 2 —
-the merge was accepted, the orchestrator re-enters at ``watching``,
-design §13).
+``--admin``, never ``--auto``, never another method, and the guard list
+is byte-unchanged when a re-evaluation precedes a re-issue (#2465 D2).
+A nonzero merge-child exit is NOT terminal: the verb reconciles it by
+reading the PR's lifecycle state (D2) — MERGED confirms (never
+re-issued), CLOSED is the typed :class:`PrNotOpen`, OPEN re-evaluates
+the guards over a fresh snapshot and re-issues at most
+:data:`MERGE_REEVALUATION_LIMIT` times, and the confirm window
+exhausted with the outcome still unknown is the typed
+:class:`Transport` (the parkable class). On success the verb confirms
+through :func:`harness.pr.merge_watch.pr_watch_merge` and records the
+merge commit; a confirmation timeout propagates (exit 2 — the merge
+was accepted, the orchestrator re-enters at ``watching``, design §13).
 """
 
+from datetime import timedelta
 from pathlib import Path
 
 from harness.clock import Clock
 from harness.config import REPOSITORY_SLUG
 from harness.errors import ExitCode, HarnessError, Tooling, Usage
-from harness.gh.client import AttemptClassifier, GhClient, Transport
+from harness.gh.client import AttemptClassifier, GhClient, Transport, required_str
 from harness.gh.rulesets import required_contexts
-from harness.logstore import EventStore
+from harness.logstore import EventKind, EventStore, append, make_event
 from harness.pr.merge_watch import (
     WATCH_INTERVAL_SECONDS,
     WATCH_TIMEOUT_SECONDS,
     MergeOutcome,
+    merge_state_argv,
     pr_watch_merge,
 )
 from harness.pr.watch import (
@@ -40,6 +48,13 @@ from harness.pr.watch import (
 )
 from harness.runner import RunResult, SubprocessRunner
 from harness.sleep import Sleeper
+
+#: D2's confirmation-window constants: the read-back window after a
+#: failed merge child, the poll interval inside it, and the number of
+#: fresh guarded re-issues. Pinned structurally by the C7 test.
+MERGE_CONFIRM_WINDOW_SECONDS = 30
+MERGE_CONFIRM_INTERVAL_SECONDS = 5
+MERGE_REEVALUATION_LIMIT = 1
 
 # --- the typed guard variants (D11; the payloads are D15 details) ---
 
@@ -172,9 +187,11 @@ def pr_draft_argv(number: int) -> list[str]:
 
 def _classify_merge(result: RunResult) -> HarnessError | None:
     """The merge classifier (D11): any nonzero exit is the typed
-    :class:`MergeRefused` — a refusal is deterministic, so it is never
-    retried (the argv and returncode are already in the attempt log,
-    P5)."""
+    :class:`MergeRefused` — a refusal is deterministic, so the CLIENT
+    never retries it (the argv and returncode are already in the
+    attempt log, P5). The verdict is not terminal at the verb level:
+    :func:`pr_merge` reconciles a failed child by reading the PR's
+    lifecycle state (D2, #2465)."""
     if result.returncode == 0:
         return None
     return MergeRefused(result.returncode)
@@ -251,6 +268,133 @@ def _first_guard(
     return None
 
 
+def _readback_state(client: GhClient, pr: int) -> str:
+    """The PR's lifecycle state, D2's reconciliation read: only the PR's
+    state is the truth about a failed merge call (D2.3's law — the
+    stderr is never parsed), and each read rides the client's own
+    bounded retry."""
+    payload = client.call_json(merge_state_argv(pr), write=False)
+    if not isinstance(payload, dict):
+        raise Transport("gh pr view stdout was not a JSON object")
+    return required_str(payload, "state")
+
+
+def _evaluate_guards(
+    client: GhClient,
+    runner: SubprocessRunner,
+    script: Path,
+    pr: int,
+    *,
+    verified_sha: str,
+    store: EventStore,
+    clock: Clock,
+    sleeper: Sleeper,
+) -> None:
+    """One fresh bounded attempt's snapshot + draft + contexts read and
+    the UNCHANGED guard list (D2.2 — byte-identical guard order and
+    argv; a guard refusal propagates typed, with its refusal event)."""
+    document = _snapshot_document(runner, script, pr, store=store, clock=clock, sleeper=sleeper)
+    is_draft = _draft_of(client, pr)
+    contexts = required_contexts(client)
+    guard = _first_guard(document, is_draft, contexts, verified_sha)
+    if guard is not None:
+        client.log_refusal("pr_merge", type(guard).__name__, guard.detail())
+        raise guard
+
+
+def _reconcile_failed_merge(
+    client: GhClient,
+    runner: SubprocessRunner,
+    script: Path,
+    pr: int,
+    *,
+    verified_sha: str,
+    merge: list[str],
+    failed_returncode: int,
+    sleeper: Sleeper,
+    clock: Clock,
+    store: EventStore,
+) -> MergeOutcome:
+    """D2's read-back confirmation after a nonzero merge child: the
+    outcome is reconciled by reading the PR's lifecycle state, never by
+    parsing stderr and never blind.
+
+    MERGED -> the merge LANDED: confirmed (never re-issued; the
+    read-back's ``mergeCommit`` may be null while GitHub lags — the
+    finish flow's own confirmation re-read supplies the sha for the
+    closure evidence, recorded) with one NOTE ``dispatch.merge``
+    outcome ``confirmed_after_failure``. CLOSED -> the typed
+    :class:`PrNotOpen` (deterministic: the merge did not land and the
+    PR is gone). OPEN -> the guards re-evaluate over a fresh snapshot
+    and the merge argv re-issues at most
+    :data:`MERGE_REEVALUATION_LIMIT` times — every re-issue reads
+    first, so a second failure with the PR still OPEN is the real
+    typed :class:`MergeRefused`. A read whose client bound exhausts
+    inside the window sleeps the interval and polls again; the window
+    exhausted with the outcome still unknown is the typed
+    :class:`Transport` (the parkable class — the merge argv's fate is
+    genuinely undecided)."""
+    reissues = 0
+    reads = 0
+    failed_rc = failed_returncode
+    deadline = clock.now() + timedelta(seconds=MERGE_CONFIRM_WINDOW_SECONDS)
+    while True:
+        reads += 1
+        try:
+            state = _readback_state(client, pr)
+        except Transport:
+            if clock.now() >= deadline:
+                raise Transport(f"merge outcome unknown after {reads} reads") from None
+            sleeper.sleep(MERGE_CONFIRM_INTERVAL_SECONDS)
+            continue
+        if state == "MERGED":
+            append(
+                store,
+                make_event(
+                    EventKind.NOTE,
+                    "harness",
+                    {"verb": "dispatch.merge", "outcome": "confirmed_after_failure"},
+                    clock=clock,
+                ),
+            )
+            return MergeOutcome(merged=True, merge_commit_sha=None)
+        if state == "CLOSED":
+            raise PrNotOpen("CLOSED")
+        if reissues >= MERGE_REEVALUATION_LIMIT:
+            raise MergeRefused(failed_rc)
+        _evaluate_guards(
+            client,
+            runner,
+            script,
+            pr,
+            verified_sha=verified_sha,
+            store=store,
+            clock=clock,
+            sleeper=sleeper,
+        )
+        reissues += 1
+        log_script_intent(store, clock, argv=merge, subcommand="merge")
+        reissue_rc = 0
+        try:
+            client.call_raw(merge, write=True, classifier=CLASSIFY_MERGE)
+        except MergeRefused as refused:
+            # The classifier's verdict rides the client's typed raise
+            # (a refusal is never retried, so call_raw raises it); the
+            # verb stops treating it as terminal and reconciles.
+            reissue_rc = refused.returncode
+        log_script_outcome(store, clock, argv=merge, subcommand="merge", returncode=reissue_rc)
+        if reissue_rc == 0:
+            return pr_watch_merge(
+                client,
+                pr,
+                interval_seconds=WATCH_INTERVAL_SECONDS,
+                timeout_seconds=WATCH_TIMEOUT_SECONDS,
+                sleeper=sleeper,
+                clock=clock,
+            )
+        failed_rc = reissue_rc
+
+
 def pr_merge(
     client: GhClient,
     runner: SubprocessRunner,
@@ -263,7 +407,8 @@ def pr_merge(
     store: EventStore,
 ) -> MergeOutcome:
     """The guarded merge on green (D11): snapshot, guard, merge,
-    confirm."""
+    confirm — with D2's read-back reconciliation when the merge child
+    itself fails."""
     document = _snapshot_document(runner, script, pr, store=store, clock=clock, sleeper=sleeper)
     is_draft = _draft_of(client, pr)
     contexts = required_contexts(client)
@@ -275,13 +420,30 @@ def pr_merge(
 
     merge = merge_argv(pr)
     log_script_intent(store, clock, argv=merge, subcommand="merge")
-    client.call_raw(merge, write=True, classifier=CLASSIFY_MERGE)
-    log_script_outcome(store, clock, argv=merge, subcommand="merge", returncode=0)
-    return pr_watch_merge(
+    returncode = 0
+    try:
+        client.call_raw(merge, write=True, classifier=CLASSIFY_MERGE)
+    except MergeRefused as refused:
+        returncode = refused.returncode
+    log_script_outcome(store, clock, argv=merge, subcommand="merge", returncode=returncode)
+    if returncode == 0:
+        return pr_watch_merge(
+            client,
+            pr,
+            interval_seconds=WATCH_INTERVAL_SECONDS,
+            timeout_seconds=WATCH_TIMEOUT_SECONDS,
+            sleeper=sleeper,
+            clock=clock,
+        )
+    return _reconcile_failed_merge(
         client,
+        runner,
+        script,
         pr,
-        interval_seconds=WATCH_INTERVAL_SECONDS,
-        timeout_seconds=WATCH_TIMEOUT_SECONDS,
+        verified_sha=verified_sha,
+        merge=merge,
+        failed_returncode=returncode,
         sleeper=sleeper,
         clock=clock,
+        store=store,
     )
