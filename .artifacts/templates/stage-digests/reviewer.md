@@ -47,5 +47,6 @@ Read on demand:
 - `docs/testing_strategy.org` §7 — when reviewing UI journey or golden
   tests.
 - `docs/agent_dispatch.org` §8 — when something stalls or fails mid-run.
-- `AGENTS.md` §7 — before opening a `backlog:` issue for an out-of-scope
-  finding.
+- `AGENTS.md` §7 — when an out-of-scope finding must reach the
+  tracker interactively; harness stages ride the hand-off block
+  instead.

@@ -39,8 +39,10 @@ Rules:
 - Commits use `<type>(<module>): ...` subjects with a body; each commit
   builds and passes hooks on its own; fixups folded before handoff, no
   WIP subjects. [src: AGENTS.md §8]
-- Out-of-scope findings become `backlog:` issues (search first); report
-  the numbers. [src: AGENTS.md §7]
+- Out-of-scope findings ride the hand-off block's
+  `out_of_scope` (harness-dispatched stages; the harness files
+  them); otherwise open `backlog:` issues (search first).
+  [src: AGENTS.md §7]
 - Report evidence first: every gate command verbatim with exit code and
   pass/fail counts, tests added or flipped, goldens touched with cause,
   then a facts digest (`file:line` per decision) — the reviewer receives

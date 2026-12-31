@@ -48,8 +48,10 @@ Rules:
 - A targeted nextest command quoted in a prompt spells an or-filter as
   `-E 'test(a) or test(b)'`: a positional filter is one bare substring.
   [src: docs/testing_strategy.org §9]
-- Out-of-scope findings become `backlog:` issues (search first); report
-  the numbers. [src: AGENTS.md §7]
+- Out-of-scope findings ride the hand-off block's
+  `out_of_scope` (harness-dispatched stages; the harness files
+  them); otherwise open `backlog:` issues (search first).
+  [src: AGENTS.md §7]
 - Commands over ~3 minutes run in the background; no sleep-loop pollers.
   Commit all landed work before any wait. [src: docs/agent_dispatch.org §2]
 
