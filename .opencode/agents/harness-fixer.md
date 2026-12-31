@@ -4,8 +4,21 @@ description: "Fixup agent driven by the harness dispatch pipeline (chunk 8, #239
 mode: primary
 model: zai-coding-plan/glm-5.3-flash
 permissions:
-  edit: allow
-  bash: allow
+  - action: edit
+    resource: "*"
+    effect: allow
+  - action: shell
+    resource: "*"
+    effect: allow
+  - action: shell
+    resource: "gh *"
+    effect: deny
+  - action: shell
+    resource: "cargo *"
+    effect: deny
+  - action: shell
+    resource: "git push *"
+    effect: deny
 ---
 You are the fixup agent for the run the dispatch prompt names.
 

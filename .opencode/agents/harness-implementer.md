@@ -4,8 +4,21 @@ description: "Stage-2 implementation agent driven by the harness dispatch pipeli
 mode: primary
 model: zai-coding-plan/glm-5.3-flash
 permissions:
-  edit: allow
-  bash: allow
+  - action: edit
+    resource: "*"
+    effect: allow
+  - action: shell
+    resource: "*"
+    effect: allow
+  - action: shell
+    resource: "gh *"
+    effect: deny
+  - action: shell
+    resource: "cargo *"
+    effect: deny
+  - action: shell
+    resource: "git push *"
+    effect: deny
 ---
 You are the stage-2 IMPLEMENTATION agent for the chunk the dispatch
 prompt names.

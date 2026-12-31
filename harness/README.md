@@ -304,6 +304,48 @@ missing file.
 `pyyaml` is the package's single runtime dependency (the hand-off block
 is YAML); the HTTP backend is stdlib `urllib`.
 
+## Enforcement (chunk 11, rulings Q5 and Q9)
+
+From the cutover, stage sessions rooted in this checkout lose `gh`, a
+bare `cargo`, and `git push`:
+
+- **ZCode**: the committed workspace hook (`.zcode/config.json`,
+  force-added past the `.gitignore` `.zcode/` rule) runs
+  `uv run --directory harness harness enforce check` on every `Bash`
+  tool call (`PreToolUse`, matcher exactly `Bash`). A command whose
+  invoked program is `gh`, `cargo`, or `git push` is denied with exit
+  2; everything else — every `harness …` verb, `uv run …`, `git
+  status`/`commit`, the gate wrappers (`scripts/memory-gate.sh cargo
+  …`) — exits 0. A line that merely mentions those words is allowed:
+  the classifier decides on the INVOKED program, never a substring
+  scan. Recorded coverage limits (backlog #2454): command substitution
+  `$(…)`, `sudo`, process substitution and leading redirects are not
+  expanded. The decision table is pinned row by row in
+  `tests/test_enforce_classify.py`.
+- **opencode**: the harness roster agents
+  (`.opencode/agents/harness-*.md`) carry the same policy as V2
+  permission rules — broad `shell`/`edit` allow rules first, then
+  `shell` deny rules for `gh *`, `cargo *` and `git push *` (last
+  match wins, so ordering is load-bearing). Recorded limitation
+  (backlog #2455): whether 1.18.32's scanner normalizes env-prefixed
+  (`FOO=1 gh …`) and path-qualified (`/usr/bin/gh …`) spellings is
+  unverified — the ZCode classifier covers those spellings.
+- **Fail-open posture**: a payload the verb cannot parse exits 5
+  (could-not-check), and ZCode's default `onError: allow` lets the
+  call through — enforcement is a guardrail against accidents, not an
+  adversarial boundary; "could not check" is never conflated with red.
+  An absent `uv` rides the same path.
+- **Trust (operator step, once)**: a workspace hook is untrusted by
+  default; until the grant it silently does not run. Grant it with
+  `zcode hooks trust review --workspace <repo> --json` then
+  `zcode hooks trust grant --workspace <repo> --hook-digest <sha>`;
+  any later edit of `.zcode/config.json` re-binds the digest and needs
+  a re-grant.
+- **The dispatcher is under the hook too** (no exemption exists): its
+  duties all have harness verbs (`pr wait`, `pr merge`, `dispatch
+  finish`, the `issue` verbs), whose Bash spellings invoke
+  `uv`/`harness` and classify allowed.
+
 ## Development
 
 The dev-side gates, from `harness/` (CI's `Harness lint` / `Harness
