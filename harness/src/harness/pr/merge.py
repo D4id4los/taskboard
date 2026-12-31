@@ -338,6 +338,13 @@ def _reconcile_failed_merge(
     reads = 0
     failed_rc = failed_returncode
     deadline = clock.now() + timedelta(seconds=MERGE_CONFIRM_WINDOW_SECONDS)
+    # One settle interval before the FIRST reconciliation read (the
+    # dispatcher's T2, #2465): a merge that landed server-side while the
+    # client timed out may still read OPEN at t=0 — the settle bounds
+    # the window in which a landed merge becomes visible before the
+    # guards re-evaluate and possibly re-issue. Bounded: one interval,
+    # once; the read-back still reconciles whatever the settle shows.
+    sleeper.sleep(MERGE_CONFIRM_INTERVAL_SECONDS)
     while True:
         reads += 1
         try:

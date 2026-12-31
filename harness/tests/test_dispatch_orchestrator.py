@@ -1399,6 +1399,81 @@ def test_ship_transport_parks_and_resume_ships_idempotently(tmp_path: Path) -> N
     assert ships[-1].data["outcome"] == "ExistingPr"
 
 
+def test_compressed_ship_transport_parks_and_resume_ships_idempotently(tmp_path: Path) -> None:
+    # E15 (T1): the trial's exact shape — a COMPRESSED row parked at
+    # stage2_verified (compressed=1) whose ship push transports parks
+    # through the same _ship arm and the same except Transport (the
+    # walk's ship arm routes STAGE2_VERIFIED+compressed into the same
+    # call as STAGE3_VERIFIED), and the resume ships idempotently to the
+    # park end. The trial run 9788e1224a8e4be6b8ef3f40bfd3b53f depends
+    # on exactly this path.
+    world = make_world(tmp_path, plan_text=PLAN_TEXT_DOCS_ONLY, playbooks={})
+    world.create_worktree()
+    world.commit_plan()
+    world.commit_change()
+    run = get_or_create_run(
+        world.ledger,
+        plan_path=str(world.plan_path),
+        plan_sha256="sha-compressed-ship-park",
+        chunk_id=9,
+        clock=world.clock,
+    )
+    _compressed_row_at_stage2_verified(world, run.run_id)
+    world.script_gh(FakeResult(returncode=0, stdout=b"[]"))  # the detection read
+    world.runner.append_script("git", FakeResult(returncode=1))  # push_mode_of: no tracking ref
+    world.runner.append_script(
+        "git", FakeResult(returncode=0, stdout=f"{world.branch}\n".encode())
+    )  # the branch read
+    for _ in range(5):
+        world.runner.append_script("git", FakeResult(returncode=128))  # the push attempts
+    outcome = resume_run(world.seams, run.run_id)
+    assert outcome.verdict is Verdict.PENDING
+    row = get_run(world.ledger, run.run_id)
+    assert row is not None
+    assert row.state is RunState.STAGE2_VERIFIED
+    assert row.compressed is True
+    assert row.error_reason is None
+    notes = _park_notes(world)
+    assert len(notes) == 1
+    assert notes[0].data["touch"] == "ship"
+    assert notes[0].data["attempts"] == 5
+    # The resume: the detection finds the PR -> ExistingPr, zero second
+    # create, zero second push.
+    world.script_gh(
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps([{"number": ISSUE, "url": f"https://x/pr/{ISSUE}"}]).encode(),
+        )
+    )
+    world.script_pull()  # verify_pr_facts' pull_get
+    world.script_gh(
+        FakeResult(returncode=0, stdout=json.dumps({"body": f"Closes #{ISSUE}"}).encode())
+    )
+    world.script_pull()  # _record_pr_facts' pull_get
+    world.runner.append_script("git", FakeResult(returncode=1))  # the resume's push_mode_of
+    world.runner.append_script(
+        "git", FakeResult(returncode=0, stdout=f"{world.branch}\n".encode())
+    )  # the resume's branch read
+    for _ in range(2):
+        world.runner.append_script(
+            "git", FakeResult(returncode=0, stdout=f"{world.head()}\n".encode())
+        )  # the resume's rev-parse HEAD reads (verify + record)
+    world.script_watch_green()
+    world.script_pull()  # the parked outcome's URL read
+    resumed = resume_run(world.seams, run.run_id)
+    assert resumed.state is RunState.READY_FOR_MERGE
+    assert resumed.verdict is Verdict.PARKED
+    assert not [argv for argv in world.runner.calls if "create" in argv]
+    pushes = [argv for argv in world.runner.calls if "push" in argv]
+    assert len(pushes) == 5  # the five failed attempts; zero after
+    ships = [
+        event
+        for event in show_events(world.home)
+        if event.kind is EventKind.NOTE and event.data.get("verb") == "dispatch.ship"
+    ]
+    assert ships[-1].data["outcome"] == "ExistingPr"
+
+
 def test_record_pr_facts_transport_parks_at_pr_open(tmp_path: Path) -> None:
     # E7: pull_get exhausts at the PR_OPEN arm -> parked at PR_OPEN (the
     # crash guard's transport arm — the E10 posture: the PR_OPEN arm

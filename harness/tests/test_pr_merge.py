@@ -499,7 +499,11 @@ def test_gh_refusal_after_guards_is_merge_refused_single_attempt(
     assert raised.value.returncode == 7
     merge_calls = [call for call in runner.calls if call[:2] == ["gh", "pr"] and call[2] == "merge"]
     assert len(merge_calls) == 1 + MERGE_REEVALUATION_LIMIT
-    assert sleeper_recorder.requested == []
+    # The one settle interval rides the reconciliation (T2, #2465); the
+    # refusal path sleeps NOTHING beyond it (updated from the old
+    # empty-sleeper assertion — the no-sleep strength is superseded by
+    # the deliberate settle, recorded).
+    assert sleeper_recorder.requested == [MERGE_CONFIRM_INTERVAL_SECONDS * 1.0]
     confirm_reads = [call for call in runner.calls if "state,mergeCommit" in call]
     assert len(confirm_reads) == 2
 
@@ -847,6 +851,7 @@ def test_merge_outcome_unknown_after_window_is_transport(
         )
     assert _merge_argv_count_of(fake_runner) == 1
     assert sleeper_recorder.requested == [
+        MERGE_CONFIRM_INTERVAL_SECONDS * 1.0,  # the settle before the first read
         2.0,
         4.0,
         8.0,
