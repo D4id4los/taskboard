@@ -777,6 +777,104 @@ def _ensure_milestone(seams: Seams, run: Run, title: str, chunk: ParsedChunk) ->
 # --- the watch and the fixup loop ---
 
 
+def _lane_head(seams: Seams, run: Run) -> str:
+    """The lane's HEAD through the runner — the same real, local child
+    ``_record_pr_facts`` pins from (chunk 14, D3)."""
+    head = seams.runner.run(["git", "-C", str(_worktree_of(run)), "rev-parse", "HEAD"])
+    return head.stdout.decode(errors="replace").strip()
+
+
+def _repin_verified_head(seams: Seams, run_id: str, *, source: str, new: str) -> None:
+    """The walk-own re-pin (chunk 14, D3/D11): ``verified_sha`` is the
+    head the WALK itself last put on the PR — the ship's push, a fixup
+    round's push, a performed rebase — and each producer re-pins through
+    this one write-and-NOTE helper behind ITS OWN gate at its call site
+    (the reconcile's two-conjunct D3 gate; the fixup round's
+    push-success gate). One NOTE ``dispatch.repin`` records the act with
+    its ``source``; ``from`` is the row's last pin."""
+    run = _require_row(seams, run_id)
+    update_run(seams.ledger, run_id, verified_sha=new)
+    log_run_event(
+        seams.ledger,
+        seams.store,
+        seams.clock,
+        kind=EventKind.NOTE,
+        data={"verb": "dispatch.repin", "source": source, "from": run.verified_sha, "to": new},
+        run_id=run_id,
+    )
+
+
+def _reconcile_base(seams: Seams, run_id: str) -> DispatchOutcome | Literal["skip", "watch"]:
+    """The base reconcile at the top of the WATCHING arm (chunk 14,
+    D1-D4): EVERY entry to ``watching`` reconciles with the base before
+    any watch child is spawned — one ``pr_rebase`` child whose own local
+    ancestry check is the detector (its "already up to date" exit 0 is
+    the no-rebase-need report), so a rebase that will be required is
+    performed immediately and the watch starts once, on a pushed head
+    with no rebase pending. ONE reconcile per entry, then the watch runs
+    regardless (D4 — ``main`` moving again mid-watch is what the two
+    late surfaces are for, and both re-enter here).
+
+    The re-pin (D3): the lane's HEAD is read before and after the child;
+    a movement observed DURING the walk's own rebase re-pins
+    ``verified_sha`` only when the head equalled the row's last walk-own
+    pin at entry — a head that differed at entry moved OUTSIDE the walk
+    (foreign drift), and adopting it would launder it past the merge
+    guard, so nothing is re-pinned and ``HeadDrifted`` keeps refusing it.
+
+    A conflict routes to the fixup round through the table's
+    WATCHING+conflict row (no new row); a transport failure parks at
+    ``WATCHING`` with chunk-13's exact semantics; a usage/tooling exit
+    fails typed exactly as the old conflict path typed it. Returns the
+    typed outcome (the arm returns it), ``"skip"`` (the conflict event
+    moved the row to ``FIXUP_RUNNING``; the loop re-reads), or
+    ``"watch"`` (reconciled; the arm falls through to the watch in the
+    same pass)."""
+    run = _require_row(seams, run_id)
+    head_before = _lane_head(seams, run)
+    try:
+        pr_rebase(
+            seams.runner,
+            seams.script,
+            _pr_of(run),
+            _worktree_of(run),
+            branch=run.branch,
+            store=seams.store,
+            clock=seams.clock,
+            sleeper=seams.sleeper,
+        )
+    except RebaseConflict:
+        # main moved and the rebase conflicts: the fixup round takes
+        # over through the table's conflict row (D1 — no new row).
+        apply_transition(
+            seams.ledger,
+            store=seams.store,
+            clock=seams.clock,
+            run_id=run_id,
+            event=DispatchEvent(DispatchEventKind.WATCH_OUTCOME, outcome="conflict"),
+        )
+        return "skip"
+    except Transport:
+        return _park_transport(seams, run_id, touch="reconcile", attempts=_PARK_ATTEMPTS)
+    except HarnessError:
+        return _fail(seams, run_id, "rebase_failed")
+    head_after = _lane_head(seams, run)
+    outcome = "uptodate" if head_after == head_before else "rebased"
+    log_run_event(
+        seams.ledger,
+        seams.store,
+        seams.clock,
+        kind=EventKind.NOTE,
+        data={"verb": "dispatch.rebase", "outcome": outcome},
+        run_id=run_id,
+    )
+    if head_before == run.verified_sha and head_after != head_before:
+        # D3's two-conjunct gate: the walk's own rebase moved the lane
+        # from the last walk-own pin — re-pin before the watch.
+        _repin_verified_head(seams, run_id, source="rebase", new=head_after)
+    return "watch"
+
+
 def _watch_event(seams: Seams, run: Run) -> DispatchEvent:
     """One blocking ``pr watch`` child (P3); the typed outcome becomes
     the watch_outcome event."""
@@ -1168,6 +1266,14 @@ def _drive(
             # outside — only the resume reconciliation does (§6).
             raise Tooling(f"run {run_id} sits in {state.value} without a resume")
         if state is RunState.WATCHING:
+            # Chunk 14 (D1): EVERY entry reconciles with the base before
+            # any watch child — the arm-top step is the only door to the
+            # watch, so it cannot be skipped.
+            reconciliation = _reconcile_base(seams, run_id)
+            if isinstance(reconciliation, DispatchOutcome):
+                return reconciliation
+            if reconciliation == "skip":
+                continue
             try:
                 event = _watch_event(seams, run)
             except Transport:

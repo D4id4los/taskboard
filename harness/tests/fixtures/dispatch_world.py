@@ -24,7 +24,7 @@ real.
 import json
 import sqlite3
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -219,6 +219,10 @@ class World:
     seams: Seams
     proc: Path
     killer: RecordingKiller
+    #: The (before, after) lane-head pair each scripted moving rebase
+    #: produced (chunk-14 D10) — captured at production time because a
+    #: DONE walk's teardown removes the lane the heads lived in.
+    rebase_pairs: list[tuple[str, str]] = field(default_factory=list)
 
     @property
     def issues_conn(self) -> sqlite3.Connection | None:
@@ -370,6 +374,37 @@ class World:
         carries the FAIL row and its excerpt."""
         self.script_bash(FakeResult(returncode=1, stdout=b"failing\n"))
         self.script_status(check="FAIL")
+
+    def script_reconcile_uptodate(self) -> None:
+        """The entry reconcile's rebase child reporting up to date
+        (chunk-14 D2/D10): one ``rebase`` child, exit 0, no push — the
+        script's no-rebase-need report the walk proceeds on."""
+        self.script_bash(FakeResult(returncode=0, stdout=b"already up to date\n"))
+
+    def script_reconcile_rebases(self) -> None:
+        """The entry reconcile's rebase child that REBASES (chunk-14
+        D10): a LAZY ``bash`` child whose factory first rewrites the
+        fixture worktree's head (a new appended line — the tree must
+        change, so the new sha is deterministic and never collides on
+        git's wall-clock second), moves the remote-tracking ref (the
+        push idiom), and only then returns exit 0 — the scripted
+        stand-in for rebase + ``--force-with-lease`` push, so the head
+        the world reports AFTER the child differs from BEFORE it (the
+        property whose absence hid the stale-``verified_sha`` bug)."""
+
+        def _rebase_child() -> FakeResult:
+            before = self._current_head()
+            fixture = self.worktree / "harness" / "src" / "fixture.py"
+            current = fixture.read_text(encoding="utf-8") if fixture.exists() else ""
+            fixture.write_text(current + "rebased\n", encoding="utf-8")
+            git("add", "--", "harness/src/fixture.py", cwd=self.worktree)
+            git("commit", "-q", "--amend", "--no-edit", cwd=self.worktree)
+            head = self.head()
+            git("update-ref", f"refs/remotes/origin/{self.branch}", head, cwd=self.main)
+            self.rebase_pairs.append((before, head))
+            return FakeResult(returncode=0, stdout=b"rebased\n")
+
+        self.runner.append_lazy("bash", _rebase_child)
 
     def script_merge_children(self, merge_sha: str) -> None:
         """pr_merge's status snapshot (green, CLEAN, at the verified
