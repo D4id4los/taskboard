@@ -5,7 +5,11 @@ children, ``gh`` reads/writes, the ``bash`` pr-watch children).
 Composition over :class:`harness.runner.RealRunner` keeps the
 Protocol's contravariant argv type. Scripted lists are consumed in call
 order; a prefix that runs dry raises the fake runner's loud Tooling —
-never a guessed success.
+never a guessed success. An unscripted ``gh`` child is refused loudly
+instead of delegating: ``gh`` is always the fake (design §15) — the
+fall-through once reached the real binary, passing on an authenticated
+dev box and failing CI on an unauthenticated runner (the 2026-12-31
+incident, run 52817412183).
 """
 
 from collections.abc import Callable, Sequence
@@ -101,5 +105,14 @@ class InterceptRunner:
                 returncode=result.returncode,
                 stdout=result.stdout,
                 stderr=result.stderr,
+            )
+        if argv[0] == "gh":
+            # The §15 law at the fixture layer. A raw AssertionError, not
+            # a HarnessError: the CLI would map the latter to an exit
+            # code and hide the leak from the test instead of failing it.
+            raise AssertionError(
+                f"unscripted gh child in tests: {argv!r} — gh is always"
+                " the fake (design §15); script it with script()/"
+                "script_always(), never fall through to the real binary"
             )
         return self._real.run(argv, cwd=cwd)
