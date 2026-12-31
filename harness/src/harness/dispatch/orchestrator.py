@@ -834,6 +834,7 @@ def _fixup_round(seams: Seams, run: Run) -> bool:
                 force_lease=True,
                 store=seams.store,
                 clock=seams.clock,
+                sleeper=seams.sleeper,
             )
         except HarnessError as error:
             _fail(seams, run.run_id, f"fixup:{type(error).__name__}")

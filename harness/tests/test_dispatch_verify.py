@@ -22,7 +22,7 @@ from harness.dispatch.verify import (
     verify_pr_facts,
     verify_stage,
 )
-from harness.gh.client import GhClient
+from harness.gh.client import GhClient, Transport
 from harness.logstore import EventStore
 from harness.runner import FakeResult
 
@@ -316,9 +316,11 @@ def test_pr_facts_findings(repo: Path, tmp_path: Path) -> None:
     carries is the worktree tip and the body is non-empty; a drifted
     head is BRANCH_NOT_PUSHED (the branch's remote head is not the
     local tip — GitHub's view is the P6-authoritative one, and it is
-    the value pr merge's HeadDrifted guard consumes); a broken read is
-    PR_MISSING; an empty body is PR_BODY_EMPTY. verified_sha pins the
-    worktree HEAD."""
+    the value pr merge's HeadDrifted guard consumes); a broken read
+    PROPAGATES Transport (the parkable class — #2465 D5.4: the
+    PR_MISSING conflation is retired here; the finding survives only on
+    the branch-None path below); an empty body is PR_BODY_EMPTY.
+    verified_sha pins the worktree HEAD."""
     from fixtures.git_repo import git_out
 
     head = git_out("rev-parse", "HEAD", cwd=repo)
@@ -367,10 +369,20 @@ def test_pr_facts_findings(repo: Path, tmp_path: Path) -> None:
     assert drifted.verified_sha == head
 
     runner3 = _runner(tmp_path, repo)
-    runner3.script("gh", [FakeResult(returncode=1) for _ in range(6)])
-    broken = verify_pr_facts(runner3, facts=facts, client=_stage3_client(tmp_path, runner3))
-    assert broken.findings == (Finding(kind=FindingKind.PR_MISSING),)
-    assert broken.verified_sha == head
+    runner3.script("gh", [FakeResult(returncode=1) for _ in range(5)])
+    with pytest.raises(Transport):
+        verify_pr_facts(runner3, facts=facts, client=_stage3_client(tmp_path, runner3))
+
+    # The PR_MISSING finding survives ONLY on the branch-None path (the
+    # run names no branch — a fact, not a read outcome).
+    runner5 = _runner(tmp_path, repo)
+    branchless = verify_pr_facts(
+        runner5,
+        facts=StageFacts(worktree=repo, branch=None, final_text=None),
+        client=_stage3_client(tmp_path, runner5),
+    )
+    assert branchless.findings == (Finding(kind=FindingKind.PR_MISSING),)
+    assert branchless.verified_sha == head
 
     runner4 = _runner(tmp_path, repo)
     runner4.script(
