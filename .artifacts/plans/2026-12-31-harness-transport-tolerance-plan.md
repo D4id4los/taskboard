@@ -580,6 +580,39 @@ verification (GH_CONFIG_DIR → an empty directory) stays the review's
 external evidence; a test that reaches the real gh or the network is a
 finding at review.
 
+### As built (stage 2, recorded at review)
+
+Three landed refinements this plan's letters above do not yet carry
+(each pinned by its commit and its tests; read these WITH D1/D2, not
+instead of them):
+
+- **D1's checks-read rule, refined by F1 (commit 88b39dd57)**: gh
+  2.102.0's `gh pr checks <n> --json` exits 1 with EMPTY stdout for a
+  PR with NO check run yet (`populateStatusChecks` returns before the
+  JSON exporter). So a failed checks read is NOT simply "a failed
+  lookup → exit 6": `fetch_state` disambiguates with ONE structured
+  read (`gh pr view --json statusCheckRollup`, never stderr text) — an
+  EMPTY rollup IS the zero-check table (return 0, the empty document);
+  a non-empty rollup or a failed disambiguation read is the exit-6
+  lookup. A zero-checks poll in `cmd_wait` is "not yet registered" and
+  polls on to the deadline (the deliberate WAIT half of #2415; the
+  STATUS half stays that issue's). A latent here-string phantom-row
+  bug on the empty table was fixed en route.
+- **D2's reconciliation settles first (T2, commit 9e3985eef)**:
+  `_reconcile_failed_merge` sleeps ONE `MERGE_CONFIRM_INTERVAL_SECONDS`
+  through the injected sleeper before its FIRST read-back — a merge
+  that landed server-side while the client timed out may still read
+  OPEN at t=0. Bounded: one interval, once; the window governs
+  everything after (C5's recorded schedule and C8's sleeper assertion
+  carry the settle).
+- **E4's mechanism (commit 91e084da7)**: the generic merge arm binds
+  the caught error and uses its own type name
+  (`merge_refused:ChecksFailing`); `_last_guard_name` was REMOVED —
+  the client's refusal events never mirror into the ledger's event
+  table, so the ledger scan could only ever yield the generic
+  fallback. The orphaned `last_refusal_kind` is filed as #2469
+  (ledger.py stays zero-diff by D4's law).
+
 ## 4. TDD plan — behaviours, named tests, RED→GREEN
 
 Rules in force (design §15; AGENTS §5 applied to Python): typed
