@@ -35,7 +35,9 @@ COMPRESSED_NOTE = (
     "Compressed mode (docs/agent_dispatch.org §7): this chunk is marked"
     " docs-only in the dispatch plan, so one stage does all three — write"
     " the chunk plan first and commit it, then the edits, then the full"
-    " gates, then the PR. State the compression choice in the plan."
+    " gates, then report. Do not push and do not open a PR: the"
+    " orchestrator ships after your report verifies (ruling Q5; #2461)."
+    " State the compression choice in the plan."
 )
 
 
