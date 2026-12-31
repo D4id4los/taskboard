@@ -2155,7 +2155,7 @@ def test_resume_into_watching_reconciles_first(tmp_path: Path) -> None:
     world.commit_plan()
     world.commit_change()
     world.push_branch()
-    run_id = _watching_row(world, verified_sha=world._current_head())
+    run_id = _watching_row(world, verified_sha=world.head())
     before = len(world.runner.calls)
     world.script_reconcile_rebases()
     world.script_watch_green()
