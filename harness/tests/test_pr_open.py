@@ -42,6 +42,84 @@ def _list_row(*, number: int, url: str = _URL) -> dict[str, object]:
     return {"number": number, "url": url}
 
 
+def test_push_mode_of_detects_rewritten_history(tmp_path: Path) -> None:
+    """The ship's push-mode computation (D2.3) over REAL git in a
+    fixture repo: no remote-tracking ref -> plain push; the remote an
+    ancestor of HEAD -> plain push; history rewritten after a push ->
+    force-with-lease."""
+    from fixtures.git_repo import add_worktree, git, make_repo_pair
+    from fixtures.intercept import InterceptRunner
+
+    from harness.pr.open import push_mode_of
+
+    _upstream, main = make_repo_pair(tmp_path)
+    branch = "feat/ship"
+    worktree = add_worktree(main, branch, "wt-ship-mode")
+    runner = InterceptRunner()
+    assert push_mode_of(runner, worktree, branch) == "push"
+    git("push", "-q", "-u", "origin", branch, cwd=worktree)
+    assert push_mode_of(runner, worktree, branch) == "push"
+    # Rewrite history: amend the tip so the remote is no longer an
+    # ancestor (a tree change makes the new sha deterministic).
+    (worktree / "seed").write_text("amended\n", encoding="utf-8")
+    git("add", "--", "seed", cwd=worktree)
+    git("commit", "-q", "--amend", "-m", "amended (#2461)", cwd=worktree)
+    assert push_mode_of(runner, worktree, branch) == "force-with-lease"
+
+
+def test_push_branch_argv_and_logging(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock
+) -> None:
+    """The fixup round's push helper (D7): the lease spelling, no ``-u``
+    (the ship set the upstream), the intent-before / outcome-after
+    GATE_RUN pair, and a failed push is the typed Tooling."""
+    from harness.pr.open import push_branch
+
+    fake_runner._scripted = [FakeResult(returncode=0)]
+    push_branch(
+        fake_runner,
+        Path("/wt"),
+        "feat/branch",
+        force_lease=True,
+        store=EventStore(home=tmp_path),
+        clock=fake_clock,
+    )
+    (push_index,) = [i for i, call in enumerate(fake_runner.calls) if "push" in call]
+    assert fake_runner.calls[push_index] == [
+        "git",
+        "-C",
+        "/wt",
+        "push",
+        "--force-with-lease",
+        "origin",
+        "feat/branch",
+    ]
+    gate_events = [e for e in show_events(tmp_path) if e.kind is EventKind.GATE_RUN]
+    assert len(gate_events) == 2
+    assert gate_events[0].data["argv"] == [
+        "git",
+        "-C",
+        "/wt",
+        "push",
+        "--force-with-lease",
+        "origin",
+        "feat/branch",
+    ]
+    assert "returncode" not in gate_events[0].data
+    assert gate_events[1].data["returncode"] == 0
+    # A failed push is the typed Tooling, outcome-after still logged.
+    failing = FakeRunner([FakeResult(returncode=1, stderr=b"rejected")])
+    with pytest.raises(Tooling):
+        push_branch(
+            failing,
+            Path("/wt"),
+            "feat/branch",
+            force_lease=True,
+            store=EventStore(home=tmp_path / "second"),
+            clock=fake_clock,
+        )
+
+
 def test_open_refuses_main_branch(
     fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock, sleeper_recorder: RecordingSleeper
 ) -> None:
@@ -125,6 +203,41 @@ def test_open_pushes_before_create(
     (create_index,) = [i for i, call in enumerate(calls) if "create" in call]
     assert branch_index < detection_index < push_index < create_index < readback_index
     assert calls[push_index] == ["git", "-C", "/wt", "push", "-u", "origin", "feat/branch"]
+
+
+def test_open_pushes_with_force_with_lease_when_asked(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock, sleeper_recorder: RecordingSleeper
+) -> None:
+    fake_runner._scripted = [
+        FakeResult(returncode=0, stdout=b"feat/branch\n"),
+        FakeResult(returncode=0, stdout=cli_json()),
+        FakeResult(returncode=0),
+        FakeResult(returncode=0),
+        FakeResult(returncode=0, stdout=cli_json(_list_row(number=9))),
+    ]
+    outcome = pr_open(
+        _client(fake_runner, tmp_path, fake_clock, sleeper_recorder),
+        fake_runner,
+        Path("/wt"),
+        title="t",
+        body_path=Path("/tmp/body.md"),
+        draft=False,
+        push_mode="force-with-lease",
+    )
+    assert isinstance(outcome, OpenedPr)
+    (push_index,) = [
+        i for i, call in enumerate(fake_runner.calls) if call[:1] == ["git"] and "push" in call
+    ]
+    assert fake_runner.calls[push_index] == [
+        "git",
+        "-C",
+        "/wt",
+        "push",
+        "--force-with-lease",
+        "-u",
+        "origin",
+        "feat/branch",
+    ]
 
 
 def test_open_create_argv_pinned_repository_base_head_body_draft(
