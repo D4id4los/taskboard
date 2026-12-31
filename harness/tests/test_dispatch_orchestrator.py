@@ -2247,3 +2247,135 @@ def test_conflict_lag_count_restarts_when_the_reconcile_rebases(tmp_path: Path) 
     repins = _notes_of(world, "dispatch.repin")
     assert len(repins) == 1
     assert repins[0].data["source"] == "rebase"
+
+
+# --- the filing step (chunk 11, stage-1 plan D7) ---
+
+
+_STAGE_REPORTS = Path(__file__).resolve().parent / "fixtures" / "stage-reports"
+
+
+def _report_text_with_one_finding() -> str:
+    """The world's report shape carrying one out_of_scope item (the
+    mapping form the parser accepts)."""
+    return stage_report_text(9, 2).replace(
+        "  out_of_scope: []\n",
+        "  out_of_scope:\n"
+        '    - title: "backlog: the fixture finding rides the block"\n'
+        '      body: "The finding body text."\n',
+    )
+
+
+def _filing_children(world: World, *, number: int = 3001) -> None:
+    """The gh children of one create-path filing: the step's search, the
+    create's internal search-before-create, the POST."""
+    world.script_gh(
+        FakeResult(returncode=0, stdout=b"[]"),
+        FakeResult(returncode=0, stdout=b"[]"),
+        api_ok(json.dumps({"number": number}).encode()),
+    )
+
+
+def _filing_notes(world: World) -> list[dict[str, object]]:
+    return [
+        dict(event.data)
+        for event in show_events(world.home)
+        if event.kind is EventKind.NOTE and event.data.get("verb") == "dispatch.filing"
+    ]
+
+
+def test_verified_stage_report_files_out_of_scope_entries(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+
+    def implementer_exit() -> None:
+        world.commit_change()
+
+    world.agent.playbooks[("implementer", 1)] = AgentPlaybook(
+        final_text=_report_text_with_one_finding(),
+        session_id="ses_i1",
+        on_exit=implementer_exit,
+    )
+    _filing_children(world)
+    _ship_children(world)
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    # Search-then-create: the first three gh children are the two
+    # corpus reads and the POST (the create's own search-before-create
+    # rides between them).
+    gh_calls = [argv for argv in world.runner.calls if argv and argv[0] == "gh"]
+    assert len(gh_calls) >= 3
+    assert "list" in gh_calls[0]
+    assert "list" in gh_calls[1]
+    assert "POST" in gh_calls[2]
+    notes = _filing_notes(world)
+    assert len(notes) == 1
+    assert notes[0]["outcome"] == "created"
+    assert notes[0]["issue"] == 3001
+
+
+def test_empty_out_of_scope_list_makes_no_filing_calls(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    _ship_children(world)
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    assert _filing_notes(world) == []
+    # Zero corpus searches anywhere in the run's gh children (the
+    # `gh issue list` carrier is the filing step's alone on this path).
+    assert [argv for argv in world.runner.calls if argv[:3] == ["gh", "issue", "list"]] == []
+
+
+def test_malformed_out_of_scope_files_nothing(tmp_path: Path) -> None:
+    # The REAL string-entry corpus block (chunk 9's first stage-3
+    # attempt): the block is ReportMalformed, the stage fails before any
+    # filing seam, and zero gh children run for filing.
+    world = make_world(tmp_path)
+
+    def implementer_exit() -> None:
+        world.commit_change()
+
+    world.agent.playbooks[("implementer", 1)] = AgentPlaybook(
+        final_text=(_STAGE_REPORTS / "chunk-9-stage-3.md").read_text(encoding="utf-8"),
+        session_id="ses_i1",
+        on_exit=implementer_exit,
+    )
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.verdict is Verdict.FAILED
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.error_reason == "verify:ReportMalformed"
+    assert [argv for argv in world.runner.calls if argv and argv[0] == "gh"] == []
+    assert _filing_notes(world) == []
+
+
+def test_compressed_walk_files_once(tmp_path: Path) -> None:
+    # The compressed walk's single filing call site: the stage-2
+    # transition files; the walk's stage-3 re-verification re-reads the
+    # same report and must not re-file.
+    world = make_world(tmp_path, plan_text=PLAN_TEXT_DOCS_ONLY)
+
+    def compressed_implementer_exit() -> None:
+        world.commit_change()
+
+    world.agent.playbooks[("implementer", 1)] = AgentPlaybook(
+        final_text=_report_text_with_one_finding(),
+        session_id="ses_i1",
+        on_exit=compressed_implementer_exit,
+    )
+    _filing_children(world)
+    _ship_children(world)  # the park's URL read rides too
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    outcome = run_dispatch(world.seams, _spec(world, compressed=True))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    assert _filing_notes(world) == [
+        {
+            "verb": "dispatch.filing",
+            "outcome": "created",
+            "issue": 3001,
+            "title": "backlog: the fixture finding rides the block",
+        }
+    ]

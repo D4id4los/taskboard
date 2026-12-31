@@ -32,6 +32,22 @@ MILESTONE_ORDER: tuple[str, ...] = ("pipeline-harness", "v0.2", "nextcloud-files
 #: is absent (design §8's "now + 30 d (config)").
 DEFAULT_LOOK_CADENCE_DAYS = 30
 
+#: The label set a harness-filed out-of-scope finding carries (stage-1
+#: chunk-11 plan D7): the uniform-categorisation law (AGENTS §7)
+#: requires a complete set AT FILING TIME, and the hand-off block's
+#: grammar is {title, body} — the harness cannot judge category or
+#: effort honestly, so it files the conservative default (dx / p3 /
+#: effort:low / scope:existing) with the run's origin in the body for
+#: triage's re-categorisation. Drift-pinned against LABEL_KINDS by
+#: tests/test_dispatch_filing.py::test_filed_labels_satisfy_the_schema.
+FILED_OUT_OF_SCOPE_LABELS: tuple[str, ...] = (
+    "backlog",
+    "dx",
+    "p3",
+    "effort:low",
+    "scope:existing",
+)
+
 # --- the chunk-4 path/constant facts (D12): named, cross-referenced,
 # --- never re-derived from the scripts they belong to (P2: the floors,
 # --- budgets and eviction rules live in the scripts alone). ---
