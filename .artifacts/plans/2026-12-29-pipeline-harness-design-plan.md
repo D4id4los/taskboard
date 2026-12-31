@@ -721,7 +721,8 @@ check state.
   2026-12-29). Guards, each a typed refusal, each evaluated
   immediately before the call: `ChecksPending`, `ChecksFailing(
   checks)`, `MergeStateNotClean(state)`, `HeadDrifted(expected,
-  actual)` (the PR head is not the SHA stage 3 verified),
+  actual)` (the PR head is not the SHA the walk itself last pinned —
+  its ship push, fixup push, or rebase; chunk 14 #2472),
   `BaseNotMain`, `Draft`, `RequiredChecksUnknown`. The required
   contexts are read from the repository ruleset through the API
   (fact 21), never hard-coded. On green: `gh pr merge <n> --repo
@@ -729,7 +730,9 @@ check state.
   never `--force`, never another method — then `watch-merge` confirms
   `MERGED` and records the merge commit. A refusal from GitHub is the
   typed `MergeRefused(reason)`; a strict-policy refusal means `main`
-  moved, and the caller rebases and re-enters at `watching`.
+  moved, and the caller re-enters at `watching`, where the reconcile
+  step (§13, chunk 14 #2472) rebases and re-pins the verified head
+  before the next watch.
 - `git rebase-stack --landed <tip> --branch <b> [--worktree <w>]` —
   the stacked-PR rebase dance of AGENTS §8 as one verb (chunk 10). It
   is not `pr rebase`: that brings one PR's branch up to date; this
@@ -964,7 +967,20 @@ what the bundle names; re-run the gates; `git push --force-with-lease`;
 no PR-description edits, no issue writes, no merge") → `pr watch`
 again; at most three attempts, then `failed(fixup_exhausted)`.
 `BehindOrDirty` → `pr rebase` → `RebaseConflict` → a fixup agent with
-the rebase task → `pr watch`. `PendingTimeout` → `failed(
+the rebase task → `pr watch`. Chunk 14 (#2472, 2026-12-31): every
+entry to `watching` first reconciles with the base — the arm runs
+`pr rebase` before any watch child (the script's own ancestry check is
+the detector; "already up to date" is its no-rebase-need report), and
+only then does the watch run — the walk never watches a head it can
+already see must be rebased. `verified_sha` is the head the walk
+itself last put on the PR — the ship's push, a fixup round's push, a
+performed rebase — and every one of those walk-own pushes re-pins it
+before the next watch, so the head the watch validates is always the
+head the merge guard expects; `main` moving during a watch still
+surfaces (`BehindOrDirty` at the watch, `MergeStateNotClean` at the
+merge), and both re-enter `watching`, where the same reconcile runs.
+Any other head drift stays the merge guard's `HeadDrifted` refusal.
+`PendingTimeout` → `failed(
 watch_timeout)` with the PR URL; `dispatch resume` re-enters at
 `watching`. A transport failure at any touch point never transitions
 the row: the arm parks with a `dispatch.park` NOTE (verdict pending,
