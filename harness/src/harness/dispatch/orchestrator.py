@@ -71,7 +71,7 @@ from harness.dispatch.ledger import (
     update_run,
 )
 from harness.dispatch.report_block import StageReport
-from harness.dispatch.verify import StageFacts, verify_stage
+from harness.dispatch.verify import StageFacts, verify_pr_facts, verify_stage
 from harness.errors import HarnessError, Refused, Tooling, Usage
 from harness.gates.quality import run_package_gates
 from harness.gh.client import GhClient
@@ -83,6 +83,7 @@ from harness.logstore import EventKind, EventStore
 from harness.pr.bundle import pr_bundle
 from harness.pr.merge import MergeStateNotClean, pr_merge
 from harness.pr.merge_watch import WatchTimedOut, pr_watch_merge
+from harness.pr.open import OpenOutcome, pr_open, push_branch, push_mode_of, render_pr_body
 from harness.pr.watch import (
     BehindOrDirty,
     Failing,
@@ -471,12 +472,7 @@ def _run_stage(
     exit_ = _run_agent(seams, run, stage=stage, attempt=attempt, kind=kind, prompt=prompt.text)
     facts = StageFacts(worktree=_worktree_of(run), branch=run.branch, final_text=exit_.final_text)
     verification = verify_stage(
-        seams.runner,
-        stage=stage,
-        facts=facts,
-        store=seams.store,
-        clock=seams.clock,
-        client=seams.client if stage == 3 else None,
+        seams.runner, stage=stage, facts=facts, store=seams.store, clock=seams.clock
     )
     if not verification.ok:
         return _fail(
@@ -500,11 +496,11 @@ def _run_compressed_stage(
     seams: Seams, run: Run, parsed: ParsedDispatchPlan, chunk_number: int
 ) -> StageReport | None | DispatchOutcome:
     """The compressed walk (stage-1 chunk-9 plan D8): one implementer
-    stage does all three. The stage-2 agent ships — plan committed
-    first, then the edits, then the full gates, then the PR — so the
-    stage-3 facts are verified from the world without a spawn
-    (``verify_stage`` re-run, never re-derived); the walk lands at
-    PR_OPEN and ``_drive`` continues with the normal tail."""
+    stage does all three — plan committed first, then the edits, then
+    the full gates, then the report. Under ruling Q5/#2461 option A no
+    stage ships: the walk verifies the stage's LOCAL facts only and
+    ends at STAGE2_VERIFIED — the orchestrator ships from ``_drive``'s
+    ship arm (a crash between the two resumes into the ship, D6)."""
     prompt: Prompt = build_prompt(
         parsed, chunk=chunk_number, stage=2, compressed_note=COMPRESSED_NOTE
     )
@@ -536,20 +532,80 @@ def _run_compressed_stage(
     )
     if verification.report is not None:
         _persist_stage2_evidence(seams, run.run_id, attempt, verification.report)
-    facts_verification = verify_stage(
+    return verification.report
+
+
+# --- the ship ---
+
+
+def _ship_open(seams: Seams, run: Run, chunk: ParsedChunk) -> OpenOutcome:
+    """The ship's compose-and-open steps (D2.1-D2.4, ruling
+    Q5/#2461 option A): the body from the spilled stage-2 evidence and
+    the chunk heading (the ``Closes #N`` line — the at-merge closure's
+    trigger — comes from the chunk's issue), the title from the
+    heading, the push mode from the remote-tracking state
+    (``force-with-lease`` only when history was rewritten), then the
+    existing ``pr open`` verb, unchanged — its ``ExistingPr``
+    detection IS the idempotency mechanism (a re-ship after a crash or
+    an agent that shipped anyway never pushes or creates twice).
+    ``draft`` is always False: the unattended merge (ruling A1) needs
+    a real PR."""
+    worktree = _worktree_of(run)
+    branch = run.branch
+    if branch is None:
+        raise Tooling("the run names no branch at the ship")
+    evidence = _stage2_evidence(seams, run.run_id)
+    if evidence is None:
+        # A pre-#2461 row without a spill ships with the placeholder.
+        evidence = "No stage-2 evidence spill was found for this run."
+    closes = f"Closes #{chunk.issue_number}" if chunk.issue_number is not None else ""
+    summary = f"Chunk {chunk.number} — {chunk.title}."
+    title = chunk.title if chunk.issue_number is None else f"{chunk.title} (#{chunk.issue_number})"
+    body_text = render_pr_body(summary=summary, closes_lines=closes, evidence=evidence)
+    body_path = seams.home / "runs" / run.run_id / "pr-body.md"
+    body_path.parent.mkdir(parents=True, exist_ok=True)
+    body_path.write_text(body_text, encoding="utf-8")
+    return pr_open(
+        seams.client,
         seams.runner,
-        stage=3,
-        facts=facts,
-        store=seams.store,
-        clock=seams.clock,
-        client=seams.client,
+        worktree,
+        title=title,
+        body_path=body_path,
+        draft=False,
+        push_mode=push_mode_of(seams.runner, worktree, branch),
     )
-    if not facts_verification.ok:
+
+
+def _ship(seams: Seams, run: Run, chunk: ParsedChunk) -> DispatchOutcome | None:
+    """The orchestrator ships (D2): compose, push, open, then verify
+    the PR facts fresh — never trust the create. Any ``HarnessError``
+    from the compose/push/create steps fails the run typed
+    (``ship:<Error>``; the wildcard FAIL row, #2460, lands it from the
+    verified states — the trial's crash is now this typed failure);
+    PR-facts findings after an open fail the run as ``verify:...``. No
+    retry inside the step: the fixup loop and ``dispatch resume`` are
+    the retry surfaces. ``None`` means the ship verified and the row
+    sits at PR_OPEN."""
+    try:
+        opened = _ship_open(seams, run, chunk)
+    except HarnessError as error:
+        return _fail(seams, run.run_id, f"ship:{type(error).__name__}")
+    facts = StageFacts(worktree=_worktree_of(run), branch=run.branch, final_text=None)
+    verification = verify_pr_facts(seams.runner, facts=facts, client=seams.client)
+    if not verification.ok:
         return _fail(
             seams,
             run.run_id,
-            "verify:" + "+".join(sorted(f.kind.value for f in facts_verification.findings)),
+            "verify:" + "+".join(sorted(f.kind.value for f in verification.findings)),
         )
+    log_run_event(
+        seams.ledger,
+        seams.store,
+        seams.clock,
+        kind=EventKind.NOTE,
+        data={"verb": "dispatch.ship", "outcome": type(opened).__name__, "pr": opened.number},
+        run_id=run.run_id,
+    )
     apply_transition(
         seams.ledger,
         store=seams.store,
@@ -557,7 +613,7 @@ def _run_compressed_stage(
         run_id=run.run_id,
         event=DispatchEvent(DispatchEventKind.STAGE_VERIFIED, stage=3),
     )
-    return verification.report
+    return None
 
 
 # --- admission, prepare, milestone ---
@@ -712,11 +768,18 @@ def _fixup_task(seams: Seams, run: Run) -> Literal["bundle", "rebase"]:
 
 def _fixup_round(seams: Seams, run: Run) -> bool:
     """One bounded fixup attempt (plan §11.5): the task's dossier, the
-    fixer spawn, the package gates re-run; ``True`` when the round
-    pushed clean. The bound is checked by the caller."""
+    fixer spawn, the package gates re-run, then the orchestrator's own
+    push (D7, ruling Q5/#2461 — the fixer cannot push under the deny
+    list): ``--force-with-lease``, always, against the open PR's
+    branch. ``True`` when the round pushed clean; a push failure fails
+    the run typed (``fixup:<Error>``) and returns False. The bound is
+    checked by the caller."""
     task = _fixup_task(seams, run)
     worktree = _worktree_of(run)
     pr = _pr_of(run)
+    branch = run.branch
+    if branch is None:
+        raise Tooling("the run names no branch in a fixup round")
     if task == "bundle":
         bundle = pr_bundle(
             seams.client,
@@ -731,8 +794,9 @@ def _fixup_round(seams: Seams, run: Run) -> bool:
         bundle_text = bundle.bundle_path.read_text(encoding="utf-8")
     else:
         bundle_text = (
-            "The branch conflicts with main; resolve the rebase conflict"
-            " and push with --force-with-lease."
+            "The branch conflicts with main; resolve the rebase"
+            " conflict — the orchestrator pushes the round's commits"
+            " with --force-with-lease after the gates verify clean."
         )
     pull = pull_get(seams.client, pr)
     prompt = _fixup_prompt(bundle_text=bundle_text, pr_url=pull.url or "")
@@ -749,6 +813,19 @@ def _fixup_round(seams: Seams, run: Run) -> bool:
         seams.runner, harness_dir=worktree / "harness", store=seams.store, clock=seams.clock
     )
     clean = exit_.exit_code == 0 and all(outcome.exit_code == 0 for outcome in outcomes)
+    if clean:
+        try:
+            push_branch(
+                seams.runner,
+                worktree,
+                branch,
+                force_lease=True,
+                store=seams.store,
+                clock=seams.clock,
+            )
+        except HarnessError as error:
+            _fail(seams, run.run_id, f"fixup:{type(error).__name__}")
+            return False
     log_run_event(
         seams.ledger,
         seams.store,
@@ -982,6 +1059,18 @@ def _drive(
                 _admit_and_prepare(seams, run, chunk, spec)
             except HarnessError:
                 return _outcome_of(_require_row(seams, run_id))
+            continue
+        if state is RunState.STAGE3_VERIFIED or (
+            state is RunState.STAGE2_VERIFIED and run.compressed
+        ):
+            # The ship arm BEFORE the stage arm (D4.7 — the order
+            # matters: a compressed STAGE2_VERIFIED must never reach the
+            # stage arm's STAGE2_VERIFIED -> 3 mapping). A crash
+            # mid-ship leaves the row at a verified state; a resume
+            # re-ships idempotently (pr open's ExistingPr detection).
+            shipped = _ship(seams, run, chunk)
+            if shipped is not None:
+                return shipped
             continue
         if state in (RunState.PREPARED, RunState.STAGE1_VERIFIED, RunState.STAGE2_VERIFIED):
             # One stage per iteration; the loop re-reads the row, so the
@@ -1437,7 +1526,6 @@ def _reconcile_stage(
         facts=facts,
         store=seams.store,
         clock=seams.clock,
-        client=seams.client if stage == 3 else None,
     )
     if not verification.ok:
         _fail(

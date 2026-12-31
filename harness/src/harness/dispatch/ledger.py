@@ -160,6 +160,7 @@ class RunState(enum.StrEnum):
     STAGE2_RUNNING = "stage2_running"
     STAGE2_VERIFIED = "stage2_verified"
     STAGE3_RUNNING = "stage3_running"
+    STAGE3_VERIFIED = "stage3_verified"
     PR_OPEN = "pr_open"
     WATCHING = "watching"
     FIXUP_RUNNING = "fixup_running"
@@ -313,15 +314,27 @@ TRANSITIONS: tuple[Transition, ...] = (
         RunState.STAGE2_VERIFIED,
         DispatchEventKind.STAGE_VERIFIED,
         RunState.PR_OPEN,
-        "chunk-9 compressed mode (stage-1 chunk-9 plan D8): the shipped"
-        " implementer's PR facts verify without a stage-3 spawn",
+        "chunk-9 compressed mode (stage-1 chunk-9 plan D8), re-cited"
+        " under ruling Q5, #2461 option A: the ORCHESTRATOR's ship"
+        " verified the PR facts without a stage-3 spawn (pr open ran;"
+        " verify_pr_facts clean)",
         stage=3,
     ),
     Transition(
         RunState.STAGE3_RUNNING,
         DispatchEventKind.STAGE_VERIFIED,
+        RunState.STAGE3_VERIFIED,
+        "ruling Q5, #2461 option A (agent_dispatch §2 re-read): a"
+        " stage-3 agent's scope ends at its report — the local facts"
+        " verify first, the orchestrator ships after",
+        stage=3,
+    ),
+    Transition(
+        RunState.STAGE3_VERIFIED,
+        DispatchEventKind.STAGE_VERIFIED,
         RunState.PR_OPEN,
-        "agent_dispatch §2: a stage-3 agent's scope ENDS at PR-open",
+        "ruling Q5, #2461 option A: the orchestrator's ship verified"
+        " the PR facts (pr open ran; verify_pr_facts clean)",
         stage=3,
     ),
     Transition(

@@ -11,9 +11,10 @@ forward ``wt create`` owns that (the chunk-4 branch-exists refusal is
 the #1185 law, and the full-loop tests exercise it). Instead the
 default playbooks carry ``on_exit`` hooks: the fixture stand-in for the
 work a real stage agent's process does, so the staged facts (the plan
-commit, the harness change, the pushed branch) land at the moment the
-faked child finishes. The resume/finish tests that hand-shape the
-ledger call ``create_worktree()`` explicitly — their world models a
+commit, the harness change) land at the moment the faked child
+finishes — no stage ships (ruling Q5, #2461; the orchestrator ships).
+The resume/finish tests that hand-shape the ledger call
+``create_worktree()`` explicitly — their world models a
 crash after the worktree existed.
 
 No test touches the network; no wall clock is read; nothing sleeps for
@@ -75,7 +76,8 @@ Implement; report with the hand-off block.
 
 ```text
 You are the stage-3 REVIEW agent for the fixture chunk.
-Review, rebase, push, open the PR; report with the hand-off block.
+Review, rebase, report with the hand-off block; do not push and do
+not open a PR - the orchestrator ships after your report verifies.
 ```
 """
 
@@ -114,7 +116,8 @@ Implement; report with the hand-off block.
 
 ```text
 You are the stage-3 REVIEW agent for the fixture chunk.
-Review, rebase, push, open the PR; report with the hand-off block.
+Review, rebase, report with the hand-off block; do not push and do
+not open a PR - the orchestrator ships after your report verifies.
 ```
 """
 
@@ -171,7 +174,9 @@ class RecordingKiller:
 def default_playbooks(hooks: _Hooks) -> dict[tuple[str, int], AgentPlaybook]:
     """The three stage agents' green playbooks whose on_exit hooks land
     the facts the hand-off blocks promise (the plan commit, the harness
-    change, the pushed branch)."""
+    change). No stage ships: under harness dispatch the orchestrator
+    pushes and opens the PR after a stage's report verifies (ruling
+    Q5, #2461) — the reviewer's on_exit is gone."""
 
     def _planner_exit() -> None:
         if hooks.world is not None:
@@ -181,10 +186,6 @@ def default_playbooks(hooks: _Hooks) -> dict[tuple[str, int], AgentPlaybook]:
         if hooks.world is not None:
             hooks.world.commit_change()
 
-    def _reviewer_exit() -> None:
-        if hooks.world is not None:
-            hooks.world.push_branch()
-
     return {
         ("planner", 1): AgentPlaybook(
             final_text=stage_report_text(9, 1), session_id="ses_p1", on_exit=_planner_exit
@@ -192,9 +193,7 @@ def default_playbooks(hooks: _Hooks) -> dict[tuple[str, int], AgentPlaybook]:
         ("implementer", 1): AgentPlaybook(
             final_text=stage_report_text(9, 2), session_id="ses_i1", on_exit=_implementer_exit
         ),
-        ("reviewer", 1): AgentPlaybook(
-            final_text=stage_report_text(9, 3), session_id="ses_r1", on_exit=_reviewer_exit
-        ),
+        ("reviewer", 1): AgentPlaybook(final_text=stage_report_text(9, 3), session_id="ses_r1"),
     }
 
 
