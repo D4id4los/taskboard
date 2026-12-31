@@ -7,8 +7,11 @@ always re-runs instead of trusting the report"), the agent's own gate
 rows are evidence only. When a chunk touched Rust-relevant paths the
 workspace suite gate additionally runs through
 ``scripts/run-quality-gates.sh`` (P2; counted as a slot toward the
-cap). Stage 3 pins ``verified_sha`` — the worktree HEAD at PR-open —
-which ``pr merge``'s ``HeadDrifted`` guard later consumes.
+cap). Under ruling Q5/#2461 the stage-3 verification splits: the LOCAL
+facts (clean tree, the hand-off block) verify before the orchestrator
+ships, and :func:`verify_pr_facts` verifies the PR facts after — its
+``verified_sha`` (the worktree HEAD) is what ``pr merge``'s
+``HeadDrifted`` guard later consumes.
 
 The verification result carries the parsed hand-off block; the
 evidence block forwarded to stage 3 is that block's ``gates``,
@@ -196,47 +199,55 @@ def _verify_stage2(
     return findings, report
 
 
-def _verify_stage3(
+def _verify_stage3_local(
     runner: SubprocessRunner,
     facts: StageFacts,
-    client: GhClient | None,
 ) -> tuple[list[Finding], StageReport | None, str | None]:
-    """Stage 3 (design §13): branch pushed, the PR exists, its body is
-    non-empty; ``verified_sha`` pins the worktree HEAD."""
+    """Stage 3's LOCAL facts (D3, ruling Q5/#2461): a clean tree (the
+    orchestrator pushes what is COMMITTED — uncommitted work would
+    silently vanish at the push) and the parsed hand-off block. The PR
+    facts are a separate, later check (:func:`verify_pr_facts`) — the
+    orchestrator ships between the two, so this layer never touches
+    ``gh``. Gates are not re-run at stage 3 (the reviewer's evidence
+    block covers them, docs/agent_dispatch.org §3)."""
+    findings: list[Finding] = []
+    dirty = _dirty_files(runner, facts.worktree)
+    if dirty:
+        findings.append(Finding(kind=FindingKind.DIRTY_TREE, files=dirty))
+    report_finding, report = _parsed_report(facts.final_text)
+    if report_finding is not None:
+        findings.append(report_finding)
+    head = _git_out(runner, facts.worktree, ["rev-parse", "HEAD"])
+    return findings, report, head
+
+
+def verify_pr_facts(
+    runner: SubprocessRunner,
+    *,
+    facts: StageFacts,
+    client: GhClient,
+) -> Verification:
+    """The PR facts after the orchestrator's ship (D3, used only by
+    ``_ship``): the PR exists for the branch, its remote head IS the
+    worktree tip (GitHub's view is the P6-authoritative one, and it is
+    the value ``pr merge``'s ``HeadDrifted`` guard later consumes), its
+    body is non-empty; ``verified_sha`` pins the worktree HEAD."""
     findings: list[Finding] = []
     head = _git_out(runner, facts.worktree, ["rev-parse", "HEAD"])
-    upstream: str | None = None
-    if facts.branch is not None:
-        result = runner.run(
-            [
-                "git",
-                "-C",
-                str(facts.worktree),
-                "rev-parse",
-                "--verify",
-                "--quiet",
-                f"refs/remotes/origin/{facts.branch}",
-            ]
-        )
-        if result.returncode == 0:
-            upstream = result.stdout.decode(errors="replace").strip()
-    if upstream != head:
-        findings.append(Finding(kind=FindingKind.BRANCH_NOT_PUSHED))
-    if client is None or facts.branch is None:
+    if facts.branch is None:
         findings.append(Finding(kind=FindingKind.PR_MISSING))
-        return findings, None, head
+        return Verification(findings=tuple(findings), report=None, verified_sha=head)
     try:
         pull = pull_get(client, facts.branch)
     except Transport:
         findings.append(Finding(kind=FindingKind.PR_MISSING))
-        return findings, None, head
+        return Verification(findings=tuple(findings), report=None, verified_sha=head)
+    if pull.head_ref_oid != head:
+        findings.append(Finding(kind=FindingKind.BRANCH_NOT_PUSHED))
     body = pull_body(client, pull.number)
     if not body.strip():
         findings.append(Finding(kind=FindingKind.PR_BODY_EMPTY))
-    report_finding, report = _parsed_report(facts.final_text)
-    if report_finding is not None:
-        findings.append(report_finding)
-    return findings, report, head
+    return Verification(findings=tuple(findings), report=None, verified_sha=head)
 
 
 def verify_stage(
@@ -246,9 +257,9 @@ def verify_stage(
     facts: StageFacts,
     store: EventStore,
     clock: Clock,
-    client: GhClient | None = None,
 ) -> Verification:
-    """The typed stage verification (design §13's per-stage lists)."""
+    """The typed stage verification (design §13's per-stage lists; the
+    stage-3 list is the LOCAL half of D3's split)."""
     if stage == 1:
         findings, report = _verify_stage1(runner, facts)
         return Verification(findings=tuple(findings), report=report)
@@ -256,6 +267,6 @@ def verify_stage(
         findings, report = _verify_stage2(runner, facts, store=store, clock=clock)
         return Verification(findings=tuple(findings), report=report)
     if stage == 3:
-        findings, report, head = _verify_stage3(runner, facts, client)
+        findings, report, head = _verify_stage3_local(runner, facts)
         return Verification(findings=tuple(findings), report=report, verified_sha=head)
     raise ValueError(f"unknown stage {stage}")

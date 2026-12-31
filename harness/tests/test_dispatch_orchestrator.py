@@ -30,6 +30,7 @@ from harness.dispatch.ledger import (
     latest_stage_run,
     record_exit,
     record_spawn,
+    set_stage_report_path,
 )
 from harness.dispatch.orchestrator import (
     NotDocsOnly,
@@ -72,16 +73,56 @@ def _gh_pulls(world: World, count: int, head_oid: str = "0" * 40) -> None:
         world.script_gh(FakeResult(returncode=0, stdout=world.pull_row(ISSUE, head_oid)))
 
 
-def _stage3_reads(world: World, *, parked_pulls: int = 1) -> None:
-    """The stage-3 verification's reads (pull row + body) plus the
-    fresh P6 record read, plus the parked outcome's URL reads."""
-    world.script_pull()
+def _ship_children(world: World, *, trailing_pulls: int = 1) -> None:
+    """The orchestrator ship's gh children (D2, ruling Q5/#2461), in
+    consumption order: the existing-PR detection read, the create call,
+    the read-back (the head listing), the PR-facts verification (pull
+    row + body), the PR_OPEN record read, plus the trailing URL reads
+    (a parked or failed outcome's)."""
+    world.script_gh(FakeResult(returncode=0, stdout=b"[]"))  # detection: no existing PR
+    world.script_gh(FakeResult(returncode=0))  # the create call
+    world.script_gh(
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps([{"number": ISSUE, "url": f"https://x/pr/{ISSUE}"}]).encode(),
+        )
+    )  # the read-back (the head listing carries the created PR)
+    world.script_pull()  # verify_pr_facts' pull_get
     world.script_gh(
         FakeResult(returncode=0, stdout=json.dumps({"body": f"Closes #{ISSUE}"}).encode())
-    )
-    world.script_pull()
-    for _ in range(parked_pulls):
+    )  # verify_pr_facts' pull_body
+    world.script_pull()  # _record_pr_facts at PR_OPEN
+    for _ in range(trailing_pulls):
         world.script_pull()
+
+
+def _ship_argv_pins(world: World, *, push_count: int = 1) -> None:
+    """The ship's argv pins (C5): one push through pr_open's spelling,
+    the composed title rode the create, the body file lives under the
+    run's own directory, and the dispatch.ship NOTE carries OpenedPr."""
+    outcome_run_id = world.ledger.execute(
+        "SELECT run_id FROM run ORDER BY created_at DESC, rowid DESC LIMIT 1"
+    ).fetchone()[0]
+    pushes = [argv for argv in world.runner.calls if "push" in argv]
+    assert len(pushes) == push_count
+    assert pushes[0] == ["git", "-C", str(world.worktree), "push", "-u", "origin", world.branch]
+    (create_index,) = [i for i, argv in enumerate(world.runner.calls) if "create" in argv]
+    create_argv = world.runner.calls[create_index]
+    assert create_argv[create_argv.index("--title") + 1] == f"the fixture chunk (#{ISSUE})"
+    body_files = [
+        argv[argv.index("--body-file") + 1] for argv in world.runner.calls if "--body-file" in argv
+    ]
+    assert len(body_files) == 1
+    assert str(world.home) in body_files[0]
+    assert f"/runs/{outcome_run_id}/" in body_files[0]
+    ships = [
+        event
+        for event in show_events(world.home)
+        if event.kind is EventKind.NOTE and event.data.get("verb") == "dispatch.ship"
+    ]
+    assert len(ships) == 1
+    assert ships[0].data["outcome"] == "OpenedPr"
+    assert ships[0].data["pr"] == ISSUE
 
 
 def _merge_children(world: World) -> None:
@@ -139,7 +180,7 @@ def _remove_argv_count(world: World) -> int:
 
 def test_happy_path_parks_at_ready_for_merge_with_no_merge(tmp_path: Path) -> None:
     world = make_world(tmp_path)
-    _stage3_reads(world)
+    _ship_children(world)
     world.script_watch_green()
     outcome = run_dispatch(world.seams, _spec(world))
     assert outcome.state is RunState.READY_FOR_MERGE
@@ -162,11 +203,13 @@ def test_happy_path_parks_at_ready_for_merge_with_no_merge(tmp_path: Path) -> No
     assert issues_conn is not None
     links = issues_conn.execute("SELECT run_id, chunk_id, number FROM chunk_link").fetchall()
     assert links == [(outcome.run_id, "9", ISSUE)]
+    # The orchestrator shipped (D2, ruling Q5/#2461): the argv pins.
+    _ship_argv_pins(world)
 
 
 def test_happy_path_merges_tears_down_closes(tmp_path: Path) -> None:
     world = make_world(tmp_path)
-    _stage3_reads(world, parked_pulls=0)
+    _ship_children(world, trailing_pulls=0)
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
     _merge_children(world)
@@ -201,21 +244,21 @@ def test_compressed_refuses_unmarked_chunk(tmp_path: Path) -> None:
 
 
 def test_compressed_runs_stage2_only_and_merges(tmp_path: Path) -> None:
-    # D8's flow: one implementer stage does all three — the agent ships
-    # (plan first, edits, gates, PR), so stage 3 is verified from the
-    # facts without a spawn; the walk then merges through the guards.
+    # D8's flow, under ruling Q5/#2461: one implementer stage does all
+    # three (plan first, edits, gates, report) — the agent does NOT
+    # ship; the orchestrator's ship verifies the PR facts without a
+    # stage-3 spawn, and the walk then merges through the guards.
     world = make_world(tmp_path, plan_text=PLAN_TEXT_DOCS_ONLY)
 
     def compressed_implementer_exit() -> None:
         world.commit_change()
-        world.push_branch()
 
     world.agent.playbooks[("implementer", 1)] = AgentPlaybook(
         final_text=stage_report_text(9, 2),
         session_id="ses_i1",
         on_exit=compressed_implementer_exit,
     )
-    _stage3_reads(world, parked_pulls=0)  # the facts verification + the PR-facts read
+    _ship_children(world, trailing_pulls=0)
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
     _merge_children(world)
@@ -233,16 +276,234 @@ def test_compressed_runs_stage2_only_and_merges(tmp_path: Path) -> None:
     assert "<<<COMPRESSED" in calls[0].prompt
     # The guarded merge argv appears exactly once (the unattended merge).
     assert _merge_argv_count(world) == 1
+    # The ship was the orchestrator's (D2): one push, no agent push.
+    _ship_argv_pins(world)
     row = get_run(world.ledger, outcome.run_id)
     assert row is not None
     assert row.state is RunState.DONE
     assert row.compressed is True
 
 
+def _compressed_row_at_stage2_verified(world: World, run_id: str) -> None:
+    """Hand-shape the trial's crash shape (D6): a compressed row parked
+    at stage2_verified over the lane's worktree and branch."""
+    world.ledger.execute(
+        "UPDATE run SET state = 'stage2_verified', branch = ?, worktree = ?, "
+        "compressed = 1, no_merge = 1 WHERE run_id = ?",
+        (world.branch, str(world.worktree), run_id),
+    )
+
+
+def test_ship_refusal_fails_the_run_from_stage2_verified(tmp_path: Path) -> None:
+    # The trial's crash, now typed (C6): a compressed row parked at
+    # stage2_verified whose remote branch exists and DIVERGED while the
+    # remote-tracking ref is absent -> the ship computes a plain push ->
+    # it dies non-fast-forward -> FAILED with ship:Tooling (the
+    # wildcard FAIL row from STAGE2_VERIFIED, #2460), and no create
+    # argv ever ran.
+    from fixtures.git_repo import git
+
+    world = make_world(tmp_path, plan_text=PLAN_TEXT_DOCS_ONLY)
+    world.create_worktree()
+    world.commit_plan()
+    world.commit_change()
+    world.push_branch()
+    # Rewrite local history (a tree change pins the new sha) ...
+    fixture = world.worktree / "harness" / "src" / "fixture.py"
+    fixture.write_text("x = 2\n", encoding="utf-8")
+    git("add", "--", "harness/src/fixture.py", cwd=world.worktree)
+    git("commit", "-q", "--amend", "-m", "feat(harness): amended (#2399)", cwd=world.worktree)
+    # ... and stale the remote-tracking ref, so push_mode_of computes a
+    # plain push against a diverged remote.
+    git("update-ref", "-d", f"refs/remotes/origin/{world.branch}", cwd=world.main)
+    run = get_or_create_run(
+        world.ledger,
+        plan_path=str(world.plan_path),
+        plan_sha256="sha-ship-refusal",
+        chunk_id=9,
+        clock=world.clock,
+    )
+    _compressed_row_at_stage2_verified(world, run.run_id)
+    world.script_gh(FakeResult(returncode=0, stdout=b"[]"))  # the detection read
+    outcome = resume_run(world.seams, run.run_id)
+    assert outcome.state is RunState.FAILED
+    assert outcome.verdict is Verdict.FAILED
+    assert outcome.error_reason == "ship:Tooling"
+    row = get_run(world.ledger, run.run_id)
+    assert row is not None
+    assert row.state is RunState.FAILED
+    assert row.error_reason == "ship:Tooling"
+    # The push died before the create; the failed push was the plain
+    # spelling (no lease — the tracking ref was absent).
+    assert not [argv for argv in world.runner.calls if "create" in argv]
+    pushes = [argv for argv in world.runner.calls if "push" in argv]
+    assert len(pushes) == 1
+    assert "--force-with-lease" not in pushes[0]
+
+
+def test_ship_is_idempotent_when_the_pr_exists(tmp_path: Path) -> None:
+    # C7: the same parked row, but the detection read finds an open PR
+    # -> ExistingPr: zero push, zero create; the PR facts verify; the
+    # row passes PR_OPEN with pr pinned by _record_pr_facts.
+    world = make_world(tmp_path, plan_text=PLAN_TEXT_DOCS_ONLY)
+    world.create_worktree()
+    world.commit_plan()
+    world.commit_change()
+    run = get_or_create_run(
+        world.ledger,
+        plan_path=str(world.plan_path),
+        plan_sha256="sha-ship-idempotent",
+        chunk_id=9,
+        clock=world.clock,
+    )
+    _compressed_row_at_stage2_verified(world, run.run_id)
+    world.script_gh(
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps([{"number": ISSUE, "url": f"https://x/pr/{ISSUE}"}]).encode(),
+        )
+    )  # the detection read: one open PR
+    world.script_pull()  # verify_pr_facts' pull_get
+    world.script_gh(
+        FakeResult(returncode=0, stdout=json.dumps({"body": f"Closes #{ISSUE}"}).encode())
+    )
+    world.script_pull()  # _record_pr_facts
+    world.script_watch_green()
+    world.script_pull()  # the parked outcome's URL read
+    outcome = resume_run(world.seams, run.run_id)
+    assert outcome.state is RunState.READY_FOR_MERGE
+    assert outcome.verdict is Verdict.PARKED
+    row = get_run(world.ledger, run.run_id)
+    assert row is not None
+    assert row.pr == ISSUE
+    assert row.verified_sha == world.head()
+    assert not [argv for argv in world.runner.calls if "push" in argv]
+    assert not [argv for argv in world.runner.calls if "create" in argv]
+    ships = [
+        event
+        for event in show_events(world.home)
+        if event.kind is EventKind.NOTE and event.data.get("verb") == "dispatch.ship"
+    ]
+    assert len(ships) == 1
+    assert ships[0].data["outcome"] == "ExistingPr"
+    assert ships[0].data["pr"] == ISSUE
+
+
+def test_resume_stage2_verified_compressed_ships_without_rerunning(tmp_path: Path) -> None:
+    # C8, the trial fixture (D6): a compressed row parked at
+    # stage2_verified over a lane with two commits and the spilled
+    # stage-2 evidence, NO agent playbooks armed. resume_run ships from
+    # the ledger row alone — zero agent spawns, one push argv.
+    world = make_world(tmp_path, plan_text=PLAN_TEXT_DOCS_ONLY, playbooks={})
+    world.create_worktree()
+    world.commit_plan()
+    world.commit_change()
+    run = get_or_create_run(
+        world.ledger,
+        plan_path=str(world.plan_path),
+        plan_sha256="sha-trial-resume",
+        chunk_id=9,
+        clock=world.clock,
+    )
+    _compressed_row_at_stage2_verified(world, run.run_id)
+    stage_run_id = record_spawn(
+        world.ledger,
+        run_id=run.run_id,
+        stage=2,
+        attempt=1,
+        agent_kind="implementer",
+        model=None,
+        session_id="ses_i1",
+        pid=4242,
+        boot_id=None,
+        startticks=None,
+        clock=world.clock,
+    )
+    record_exit(world.ledger, stage_run_id, exit_code=0, clock=world.clock)
+    spill = world.home / "runs" / run.run_id / "stage2-1-evidence.txt"
+    spill.parent.mkdir(parents=True, exist_ok=True)
+    spill.write_text("gates:\ntests_added: 2\n", encoding="utf-8")
+    set_stage_report_path(world.ledger, stage_run_id, str(spill))
+    _ship_children(world)
+    world.script_watch_green()
+    outcome = resume_run(world.seams, run.run_id)
+    assert outcome.state is RunState.READY_FOR_MERGE
+    assert outcome.verdict is Verdict.PARKED
+    # Zero agent spawns: verified stages are never re-run; the walk
+    # ships from the ledger row alone.
+    assert world.agent.spawn_count("planner") == 0
+    assert world.agent.spawn_count("implementer") == 0
+    assert world.agent.spawn_count("reviewer") == 0
+    pushes = [argv for argv in world.runner.calls if "push" in argv]
+    assert len(pushes) == 1
+    row = get_run(world.ledger, run.run_id)
+    assert row is not None
+    assert row.pr == ISSUE
+
+
+def test_fixup_round_pushes_with_force_with_lease(tmp_path: Path) -> None:
+    # C9 (D7): the fixer cannot push under the deny list — the
+    # orchestrator pushes the round's commits after the gates verify
+    # clean, with --force-with-lease (the fixer amended, so history
+    # diverged), and FIXUP_PUSHED applies.
+    from fixtures.git_repo import git
+
+    world = make_world(tmp_path)
+
+    def fixer_amends() -> None:
+        fixture = world.worktree / "harness" / "src" / "fixture.py"
+        fixture.write_text("x = 3\n", encoding="utf-8")
+        git("add", "--", "harness/src/fixture.py", cwd=world.worktree)
+        git(
+            "commit",
+            "-q",
+            "--amend",
+            "-m",
+            "feat(harness): the fixture fix (#2399)",
+            cwd=world.worktree,
+        )
+
+    world.agent.playbooks[("fixer", 1)] = AgentPlaybook(
+        final_text="fixed", session_id="ses_f1", on_exit=fixer_amends
+    )
+    _ship_children(world, trailing_pulls=0)
+    world.script_watch_failing()
+    world.script_status(check="FAIL")  # the fixup task's pr_status read
+    world.script_status(check="FAIL")  # the bundle's status child
+    world.script_diffstat()
+    world.script_pull()  # the fixer prompt's pull read
+    world.script_watch_green()
+    world.script_pull()  # the parked outcome's URL read
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.fixup_attempts == 1
+    pushes = [argv for argv in world.runner.calls if "push" in argv]
+    assert len(pushes) == 2
+    ship_push, fixup_push = pushes
+    assert fixup_push == [
+        "git",
+        "-C",
+        str(world.worktree),
+        "push",
+        "--force-with-lease",
+        "origin",
+        world.branch,
+    ]
+    assert "--force-with-lease" not in ship_push
+    ships = [
+        event
+        for event in show_events(world.home)
+        if event.kind is EventKind.NOTE and event.data.get("verb") == "dispatch.ship"
+    ]
+    assert len(ships) == 1
+
+
 def test_fixup_path_fail_bundle_fixup_green(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     world.agent.playbooks[("fixer", 1)] = AgentPlaybook(final_text="fixed", session_id="ses_f1")
-    _stage3_reads(world, parked_pulls=0)
+    _ship_children(world, trailing_pulls=0)
     world.script_watch_failing()  # wait(1) + the failing status read
     world.script_status(check="FAIL")  # the fixup task's pr_status read
     world.script_status(check="FAIL")  # the bundle's status child
@@ -269,7 +530,7 @@ def test_fixup_exhaustion_caps_at_three(tmp_path: Path) -> None:
             for attempt in range(1, FIXUP_MAX_ATTEMPTS + 1)
         }
     )
-    _stage3_reads(world, parked_pulls=0)
+    _ship_children(world, trailing_pulls=0)
     world.script_watch_failing()  # the one watch that enters the loop
     for _round in range(FIXUP_MAX_ATTEMPTS):
         world.script_status(check="FAIL")  # the fixup task's read
@@ -288,7 +549,7 @@ def test_fixup_exhaustion_caps_at_three(tmp_path: Path) -> None:
 
 def test_conflict_path_rebase_then_watch(tmp_path: Path) -> None:
     world = make_world(tmp_path)
-    _stage3_reads(world, parked_pulls=0)
+    _ship_children(world, trailing_pulls=0)
     # watch exit 3 (behind/dirty, no failed checks) + the status read.
     world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
     world.script_status()
@@ -305,7 +566,7 @@ def test_conflict_path_rebase_then_watch(tmp_path: Path) -> None:
 def test_rebase_conflict_becomes_fixup(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     world.agent.playbooks[("fixer", 1)] = AgentPlaybook(final_text="rebased by hand")
-    _stage3_reads(world, parked_pulls=0)
+    _ship_children(world, trailing_pulls=0)
     world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
     world.script_status()
     world.script_bash(FakeResult(returncode=5, stdout=b"conflict\n"))  # EX_CONFLICT
@@ -352,7 +613,7 @@ def test_crash_records_failed_before_reraising(tmp_path: Path) -> None:
 
 def test_watch_timeout_fails_with_pr_recorded(tmp_path: Path) -> None:
     world = make_world(tmp_path)
-    _stage3_reads(world)
+    _ship_children(world)
     world.script_bash(FakeResult(returncode=2, stdout=b"pending\n"))
     world.script_status(check="PENDING")
     outcome = run_dispatch(world.seams, _spec(world))
@@ -585,7 +846,7 @@ def _milestone_children(
 def test_milestone_ensured_and_assigned_once(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     _milestone_children(world, milestones_page=b"[]", issue_milestone=None, assign=True)
-    _stage3_reads(world)
+    _ship_children(world)
     world.script_watch_green()
     outcome = run_dispatch(world.seams, _spec(world, milestone="pipeline-harness"))
     assert outcome.state is RunState.READY_FOR_MERGE
@@ -620,7 +881,7 @@ def test_milestone_ensured_and_assigned_once(tmp_path: Path) -> None:
         issue_milestone="pipeline-harness",
         assign=False,
     )
-    _stage3_reads(world)
+    _ship_children(world)
     world.script_watch_green()
     second = run_dispatch(world.seams, _spec(world, milestone="pipeline-harness"))
     assert second.state is RunState.READY_FOR_MERGE
@@ -642,7 +903,7 @@ def test_milestone_skips_issue_with_milestone(tmp_path: Path) -> None:
         issue_milestone="other-milestone",
         assign=False,
     )
-    _stage3_reads(world)
+    _ship_children(world)
     world.script_watch_green()
     outcome = run_dispatch(world.seams, _spec(world, milestone="pipeline-harness"))
     assert outcome.state is RunState.READY_FOR_MERGE
@@ -704,7 +965,7 @@ def test_resume_does_not_rerun_verified_stages(tmp_path: Path) -> None:
         clock=world.clock,
     )
     record_exit(world.ledger, second, exit_code=0, clock=world.clock)
-    _stage3_reads(world)
+    _ship_children(world)
     world.script_watch_green()
     outcome = resume_run(world.seams, run.run_id)
     assert outcome.state is RunState.READY_FOR_MERGE
@@ -754,7 +1015,7 @@ def test_resume_dead_session_with_landed_commits_sends_resume_message(
         ),
         session_id="ses_i2",
     )
-    _stage3_reads(world)
+    _ship_children(world)
     world.script_watch_green()
     outcome = resume_run(world.seams, run.run_id)
     assert outcome.state is RunState.READY_FOR_MERGE
@@ -815,7 +1076,7 @@ def test_from_terminal_state_refuses(tmp_path: Path) -> None:
 
 def test_merge_guard_refusal_other_than_unclean_fails(tmp_path: Path) -> None:
     world = make_world(tmp_path)
-    _stage3_reads(world, parked_pulls=0)
+    _ship_children(world, trailing_pulls=0)
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
     _refusal_children(world)
@@ -830,7 +1091,7 @@ def test_merge_guard_refusal_other_than_unclean_fails(tmp_path: Path) -> None:
 def test_merge_rebase_conflict_becomes_fixup(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     world.agent.playbooks[("fixer", 1)] = AgentPlaybook(final_text="rebased by hand")
-    _stage3_reads(world, parked_pulls=0)
+    _ship_children(world, trailing_pulls=0)
     world.script_watch_green()
     # The merge snapshot says BEHIND (main moved) — the guard refuses
     # before any merge call; the rebase child then exits 5 (conflict).

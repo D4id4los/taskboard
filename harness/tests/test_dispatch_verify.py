@@ -19,6 +19,7 @@ from harness.dispatch.verify import (
     Finding,
     FindingKind,
     StageFacts,
+    verify_pr_facts,
     verify_stage,
 )
 from harness.gh.client import GhClient
@@ -263,131 +264,124 @@ def _stage3_client(tmp_path: Path, runner: InterceptRunner) -> GhClient:
     )
 
 
-def test_stage3_findings(repo: Path, tmp_path: Path) -> None:
+def test_stage3_local_findings(repo: Path, tmp_path: Path) -> None:
+    """Stage 3's LOCAL facts (D3, ruling Q5/#2461): the clean tree and
+    the parsed hand-off block — no PR read at this layer (the
+    orchestrator ships after the local verify, so the verification
+    never touches gh; the PR facts are ``verify_pr_facts``'s)."""
     from fixtures.git_repo import git_out
 
-    head = git_out("rev-parse", "HEAD", cwd=repo)
-    # BranchNotPushed: origin/main is behind the local branch tip.
     runner = _runner(tmp_path, repo)
-    runner.script(
-        "gh",
-        [
-            FakeResult(
-                returncode=0,
-                stdout=_gh_json(
-                    {
-                        "number": 2390,
-                        "title": "t",
-                        "state": "OPEN",
-                        "headRefName": "main",
-                        "baseRefName": "main",
-                        "headRefOid": head,
-                        "mergeStateStatus": "CLEAN",
-                        "mergeable": "MERGEABLE",
-                        "url": "https://x/pr/2390",
-                    }
-                ),
-            ),
-            FakeResult(returncode=0, stdout=_gh_json({"body": "Closes #2390\n"})),
-        ],
-    )
     result = verify_stage(
         runner,
         stage=3,
         facts=_facts(repo, stage=3, final_text=_report_text(stage=3)),
         store=EventStore(home=tmp_path),
         clock=_NOW,
-        client=_stage3_client(tmp_path, runner),
     )
-    assert result.findings == (Finding(kind=FindingKind.BRANCH_NOT_PUSHED),)
-    assert result.verified_sha == head
+    assert result.findings == ()
+    assert result.report is not None
+    assert result.verified_sha == git_out("rev-parse", "HEAD", cwd=repo)
+    # The local verification never touches gh (the unscripted-gh law
+    # would raise; the count stays zero).
+    assert [argv for argv in runner.calls if argv[0] == "gh"] == []
 
-    # Push the branch (update the remote-tracking ref — the fixture
-    # idiom for "the fetched tip moved"), then the clean path verifies.
-    from fixtures.git_repo import update_origin_main
+    # The tree must be clean before the orchestrator pushes: uncommitted
+    # work would silently vanish at the push, so a dirty file is the
+    # typed finding with its name.
+    (repo / "scratch.txt").write_text("dirty\n", encoding="utf-8")
+    dirty = verify_stage(
+        runner,
+        stage=3,
+        facts=_facts(repo, stage=3, final_text=_report_text(stage=3)),
+        store=EventStore(home=tmp_path),
+        clock=_NOW,
+    )
+    assert dirty.findings == (Finding(kind=FindingKind.DIRTY_TREE, files=("scratch.txt",)),)
+    (repo / "scratch.txt").unlink()
 
-    update_origin_main(repo, head)
+    # The hand-off block's fate stays the stage's own finding.
+    missing = verify_stage(
+        runner,
+        stage=3,
+        facts=_facts(repo, stage=3, final_text=None),
+        store=EventStore(home=tmp_path),
+        clock=_NOW,
+    )
+    assert missing.findings == (Finding(kind=FindingKind.REPORT_MISSING),)
+
+
+def test_pr_facts_findings(repo: Path, tmp_path: Path) -> None:
+    """The PR facts after the orchestrator's ship (D3): the head the PR
+    carries is the worktree tip and the body is non-empty; a drifted
+    head is BRANCH_NOT_PUSHED (the branch's remote head is not the
+    local tip — GitHub's view is the P6-authoritative one, and it is
+    the value pr merge's HeadDrifted guard consumes); a broken read is
+    PR_MISSING; an empty body is PR_BODY_EMPTY. verified_sha pins the
+    worktree HEAD."""
+    from fixtures.git_repo import git_out
+
+    head = git_out("rev-parse", "HEAD", cwd=repo)
+    facts = _facts(repo, stage=3, final_text=None)
+
+    def _pull_row(head_oid: str) -> FakeResult:
+        return FakeResult(
+            returncode=0,
+            stdout=_gh_json(
+                {
+                    "number": 2390,
+                    "title": "t",
+                    "state": "OPEN",
+                    "headRefName": "main",
+                    "baseRefName": "main",
+                    "headRefOid": head_oid,
+                    "mergeStateStatus": "CLEAN",
+                    "mergeable": "MERGEABLE",
+                    "url": "https://x/pr/2390",
+                }
+            ),
+        )
+
+    runner = _runner(tmp_path, repo)
+    runner.script(
+        "gh",
+        [
+            _pull_row(head),
+            FakeResult(returncode=0, stdout=_gh_json({"body": "Closes #2390\n"})),
+        ],
+    )
+    clean = verify_pr_facts(runner, facts=facts, client=_stage3_client(tmp_path, runner))
+    assert clean.findings == ()
+    assert clean.verified_sha == head
+
     runner2 = _runner(tmp_path, repo)
     runner2.script(
         "gh",
         [
-            FakeResult(
-                returncode=0,
-                stdout=_gh_json(
-                    {
-                        "number": 2390,
-                        "title": "t",
-                        "state": "OPEN",
-                        "headRefName": "main",
-                        "baseRefName": "main",
-                        "headRefOid": head,
-                        "mergeStateStatus": "CLEAN",
-                        "mergeable": "MERGEABLE",
-                        "url": "https://x/pr/2390",
-                    }
-                ),
-            ),
-            FakeResult(returncode=0, stdout=_gh_json({"body": "Closes #2390\n"})),
+            _pull_row("0" * 40),
+            FakeResult(returncode=0, stdout=_gh_json({"body": "b"})),
         ],
     )
-    clean = verify_stage(
-        runner2,
-        stage=3,
-        facts=_facts(repo, stage=3, final_text=_report_text(stage=3)),
-        store=EventStore(home=tmp_path),
-        clock=_NOW,
-        client=_stage3_client(tmp_path, runner2),
-    )
-    assert clean.findings == ()
-    assert clean.verified_sha == head
+    drifted = verify_pr_facts(runner2, facts=facts, client=_stage3_client(tmp_path, runner2))
+    assert drifted.findings == (Finding(kind=FindingKind.BRANCH_NOT_PUSHED),)
+    assert drifted.verified_sha == head
 
-    # PrMissing: the gh read fails (typed could-not-check at the gh
-    # layer) — the verifier names the miss instead of crashing.
     runner3 = _runner(tmp_path, repo)
     runner3.script("gh", [FakeResult(returncode=1) for _ in range(6)])
-    missing = verify_stage(
-        runner3,
-        stage=3,
-        facts=_facts(repo, stage=3, final_text=_report_text(stage=3)),
-        store=EventStore(home=tmp_path),
-        clock=_NOW,
-        client=_stage3_client(tmp_path, runner3),
-    )
-    assert Finding(kind=FindingKind.PR_MISSING) in missing.findings
+    broken = verify_pr_facts(runner3, facts=facts, client=_stage3_client(tmp_path, runner3))
+    assert broken.findings == (Finding(kind=FindingKind.PR_MISSING),)
+    assert broken.verified_sha == head
 
-    # PrBodyEmpty: the PR exists with an empty body.
     runner4 = _runner(tmp_path, repo)
     runner4.script(
         "gh",
         [
-            FakeResult(
-                returncode=0,
-                stdout=_gh_json(
-                    {
-                        "number": 2390,
-                        "title": "t",
-                        "state": "OPEN",
-                        "headRefName": "main",
-                        "baseRefName": "main",
-                        "headRefOid": head,
-                        "mergeStateStatus": "CLEAN",
-                        "mergeable": "MERGEABLE",
-                        "url": "https://x/pr/2390",
-                    }
-                ),
-            ),
+            _pull_row(head),
             FakeResult(returncode=0, stdout=_gh_json({"body": None})),
         ],
     )
-    empty = verify_stage(
-        runner4,
-        stage=3,
-        facts=_facts(repo, stage=3, final_text=_report_text(stage=3)),
-        store=EventStore(home=tmp_path),
-        clock=_NOW,
-        client=_stage3_client(tmp_path, runner4),
-    )
-    assert Finding(kind=FindingKind.PR_BODY_EMPTY) in empty.findings
+    empty = verify_pr_facts(runner4, facts=facts, client=_stage3_client(tmp_path, runner4))
+    assert empty.findings == (Finding(kind=FindingKind.PR_BODY_EMPTY),)
 
 
 def test_evidence_block_forwarded_verbatim(repo: Path, tmp_path: Path) -> None:
