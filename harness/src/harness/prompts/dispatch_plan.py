@@ -106,12 +106,16 @@ class NoChunkHeadings(PlanParseError):
 class ParsedChunk:
     """One chunk heading plus its raw Covers/Acceptance lines (the
     parser does not interpret the items; the drift gate uses counts).
-    ``docs_only`` is the dispatcher's explicit ``- **docs-only**`` mark
-    in the Covers block — the compressed walk's only eligibility fact
-    (D8); never inferred from the chunk's content."""
+    ``title`` is the heading's name — the tail before the backticked
+    branch group, trailing separators stripped; the orchestrator's ship
+    composes the PR title from it (D2, chunk 12). ``docs_only`` is the
+    dispatcher's explicit ``- **docs-only**`` mark in the Covers block —
+    the compressed walk's only eligibility fact (D8); never inferred
+    from the chunk's content."""
 
     number: int
     branch: str
+    title: str
     issue_number: int | None
     covers_lines: tuple[str, ...]
     acceptance_lines: tuple[str, ...]
@@ -205,6 +209,13 @@ def _evidence_slots_of(lines: list[str], where: str) -> tuple[str, ...] | PlanPa
     return tuple(slots)
 
 
+def _heading_title_of(tail: str) -> str:
+    """The heading's title: the tail before the backticked branch
+    group, trailing separators stripped (D2's recorded derivation — the
+    heading title is the chunk's own name, deterministic)."""
+    return tail.split("`", 1)[0].rstrip(" -—(").strip()
+
+
 def _chunk_heading_of(line: str) -> ParsedChunk | PlanParseError | None:
     match = _CHUNK_HEADING.match(line)
     if match is None:
@@ -217,6 +228,7 @@ def _chunk_heading_of(line: str) -> ParsedChunk | PlanParseError | None:
     return ParsedChunk(
         number=int(match.group(2)),
         branch=branch.group(1),
+        title=_heading_title_of(tail),
         issue_number=int(issue.group(1)) if issue is not None else None,
         covers_lines=(),
         acceptance_lines=(),
@@ -270,6 +282,7 @@ def parse_dispatch_plan(text: str) -> ParsedDispatchPlan | PlanParseError:
             chunks[-1] = ParsedChunk(
                 number=chunks[-1].number,
                 branch=chunks[-1].branch,
+                title=chunks[-1].title,
                 issue_number=chunks[-1].issue_number,
                 covers_lines=block,
                 acceptance_lines=chunks[-1].acceptance_lines,
@@ -281,6 +294,7 @@ def parse_dispatch_plan(text: str) -> ParsedDispatchPlan | PlanParseError:
             chunks[-1] = ParsedChunk(
                 number=chunks[-1].number,
                 branch=chunks[-1].branch,
+                title=chunks[-1].title,
                 issue_number=chunks[-1].issue_number,
                 covers_lines=chunks[-1].covers_lines,
                 acceptance_lines=block,
