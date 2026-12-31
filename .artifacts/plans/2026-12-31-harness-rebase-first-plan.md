@@ -528,6 +528,71 @@ rejected: re-running `_record_pr_facts` after the fixup push (D3's
 rejection applies verbatim — a `gh` read and entangled bookkeeping to
 write one column).
 
+### As built (stage 2, recorded at review)
+
+Five landed refinements and two RED-shape records this plan's letters
+above do not yet carry (each pinned by its commit and its tests; read
+these WITH D1–D11, not instead of them):
+
+- **D10's moving-rebase helper records the head pair** (commits
+  0baef40c2…, 253893607…): a DONE walk's teardown removes the lane, so
+  "the row's `verified_sha` equals `world.head()` AFTER the walk" is
+  not directly runnable — `script_reconcile_rebases()`'s lazy factory
+  records the (before, after) lane-head pair on
+  `world.rebase_pairs` at production time, and A1/B2/D1t/D2t pin
+  `verified_sha` against it (== the `dispatch.repin` NOTE's `"to"`).
+  A measurement seam, not a behavior change; B1's fixer hook captures
+  its own before/after pair the same way.
+- **The D6 NOTE lives in `_watch_event`** (commit 07857ac50…): the
+  helper holds the `BehindOrDirty` outcome with `merge_state` in hand,
+  so it logs the `dispatch.watch_event` NOTE there and the arm's
+  `continue` cites it — same verb, payload and trail as D6 spells; the
+  arm keeps no duplicate logging.
+- **C3 and D3t needed NO scripted-order change** (commits 07857ac50…,
+  60cb35de4…): the exit-5 children's positions are actor-invariant —
+  the arm's inline rebase consumed them before, the re-entry reconcile
+  consumes them now — so the scripted queues are byte-identical and
+  only the comments name the new consumer. The plan listed both as
+  shape-changing updates; the shapes turned out identical.
+- **The ship-park resume tests script the reconcile's head reads**
+  (commit 0baef40c2…): once a test arms the scripted `git` queue
+  (E6/E15's push-mode entries, E9's push attempts), EVERY subsequent
+  git child must be scripted — so the resume tests append explicit
+  rev-parse entries for the reconcile's before/after reads (and, since
+  Phase B, E9's D11 read) carrying the unchanged head. Mechanical;
+  no assertion weakened.
+- **B3's foreign commit rides the watch child's lazy factory** (commit
+  253893607…): a human's unpushed commit landing WHILE the watch runs,
+  never inside the reconcile's rebase child — a movement observed
+  during the walk's own `pr_rebase` child is exactly what D3's gate
+  ADOPTS, so the foreign actor must be any other child. The plan's
+  "the test's own amend hook" is this lazy watch child.
+
+RED-shape records (both tests written first, both green from their
+phase's module change on, neither weakened):
+
+- **A5 was RED for the queue-misalignment reason**, not the plan's
+  compositional note: with the reconcile row scripted and the old
+  code's wait child consuming it, the follow-up status read lands on
+  the watch-green child's non-JSON stdout and the walk parks at
+  WATCHING — the mechanical reality of the same commit's shape change.
+  Green from Phase A's module change on; it pins the foreign-drift
+  refusal (`merge_refused:HeadDrifted`, zero `dispatch.repin` NOTEs).
+- **D2t went green at Phase A's code**, not Phase D's: the plan's RED
+  expectation ("the resume walks straight into the watch") was
+  projected against the pre-Phase-A world, but D1's arm-top placement
+  covers EVERY entry to `watching` — resumes included — from Phase A
+  on. The test is not weakened: it pins the dispatcher's trial trace
+  (fact 2) end to end — the resume's first bash child is the rebase,
+  one watch, the merge at the re-pinned head, DONE.
+
+One test bug caught and fixed in-phase (the TDD law applied to the
+test): C1's first draft asserted `len(rebases) == 1`; the correct
+per-entry bound of D4 is ONE rebase child per ENTRY, and C1's trace
+has two entries — the landed assertion is `len(rebases) == 2` plus the
+order pin (the re-entry's rebase child precedes the SECOND wait
+child). The production behavior was correct; the test was wrong.
+
 ## 4. TDD plan — behaviours, named tests, RED→GREEN
 
 Rules in force (design §15; AGENTS §5 applied to Python): typed
