@@ -877,7 +877,11 @@ def _reconcile_base(seams: Seams, run_id: str) -> DispatchOutcome | Literal["ski
 
 def _watch_event(seams: Seams, run: Run) -> DispatchEvent:
     """One blocking ``pr watch`` child (P3); the typed outcome becomes
-    the watch_outcome event."""
+    the watch_outcome event. The conflict outcome (BehindOrDirty — main
+    moved under the watch) applies NO transition (chunk 14, D6): only
+    the trail NOTE ``dispatch.watch_event`` records the fact here, and
+    the arm ``continue``s — the re-entered WATCHING arm's reconcile
+    rebases (one rebase site) and re-pins."""
     outcome = pr_wait(
         seams.runner,
         seams.script,
@@ -891,6 +895,18 @@ def _watch_event(seams: Seams, run: Run) -> DispatchEvent:
     if isinstance(outcome, Failing):
         return DispatchEvent(DispatchEventKind.WATCH_OUTCOME, outcome="failing")
     if isinstance(outcome, BehindOrDirty):
+        log_run_event(
+            seams.ledger,
+            seams.store,
+            seams.clock,
+            kind=EventKind.NOTE,
+            data={
+                "verb": "dispatch.watch_event",
+                "outcome": "conflict",
+                "merge_state": outcome.merge_state,
+            },
+            run_id=run.run_id,
+        )
         return DispatchEvent(DispatchEventKind.WATCH_OUTCOME, outcome="conflict")
     if isinstance(outcome, PendingTimeout):
         return DispatchEvent(
@@ -1289,32 +1305,15 @@ def _drive(
             except Transport:
                 return _park_transport(seams, run_id, touch="watch", attempts=_PARK_ATTEMPTS)
             if event.outcome == "conflict":
-                try:
-                    pr_rebase(
-                        seams.runner,
-                        seams.script,
-                        _pr_of(run),
-                        _worktree_of(run),
-                        branch=run.branch,
-                        store=seams.store,
-                        clock=seams.clock,
-                        sleeper=seams.sleeper,
-                    )
-                    # The rebase pushed: stay watching, watch again.
-                    continue
-                except RebaseConflict:
-                    apply_transition(
-                        seams.ledger,
-                        store=seams.store,
-                        clock=seams.clock,
-                        run_id=run_id,
-                        event=event,
-                    )
-                    continue
-                except Transport:
-                    return _park_transport(seams, run_id, touch="rebase", attempts=_PARK_ATTEMPTS)
-                except HarnessError:
-                    return _fail(seams, run_id, "rebase_failed")
+                # D6 (chunk 14): main moved under the watch — the NOTE
+                # logged by _watch_event records the fact (today's
+                # inline shape recorded nothing on the happy conflict
+                # path). The row stays WATCHING: the loop re-enters the
+                # arm, whose reconcile rebases (one rebase site) and
+                # re-pins; a conflicting rebase surfaces there and
+                # routes to the fixup round through the table's
+                # conflict row.
+                continue
             run = apply_transition(
                 seams.ledger, store=seams.store, clock=seams.clock, run_id=run_id, event=event
             )

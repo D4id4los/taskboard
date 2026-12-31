@@ -601,11 +601,12 @@ def test_conflict_path_rebase_then_watch(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
     world.script_reconcile_uptodate()
-    # watch exit 3 (behind/dirty, no failed checks) + the status read.
+    # watch exit 3 (behind/dirty, no failed checks) + the status read;
+    # the moving rebase now fires at the re-entry reconcile (D6 — the
+    # arm's inline conflict rebase is gone).
     world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
     world.script_status()
-    world.script_bash(FakeResult(returncode=0, stdout=b"rebased\n"))  # the rebase child
-    world.script_reconcile_uptodate()
+    world.script_reconcile_rebases()
     world.script_watch_green()
     world.script_pull()
     outcome = run_dispatch(world.seams, _spec(world))
@@ -622,7 +623,10 @@ def test_rebase_conflict_becomes_fixup(tmp_path: Path) -> None:
     world.script_reconcile_uptodate()
     world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
     world.script_status()
-    world.script_bash(FakeResult(returncode=5, stdout=b"conflict\n"))  # EX_CONFLICT
+    # EX_CONFLICT — consumed by the re-entry reconcile since D6 (the
+    # arm's inline conflict rebase is gone); the child order is
+    # actor-invariant, so the scripted queue is unchanged.
+    world.script_bash(FakeResult(returncode=5, stdout=b"conflict\n"))
     # The fixup round's pr_status (no failed checks → the rebase task).
     world.script_status()
     world.script_pull()  # the fixer prompt's pull
@@ -1600,9 +1604,12 @@ def test_record_pr_facts_transport_parks_at_pr_open(tmp_path: Path) -> None:
 
 
 def test_conflict_rebase_transport_parks_at_watching(tmp_path: Path) -> None:
-    # E8: the conflict arm's rebase exits 6 persistently -> parked at
-    # WATCHING with error_reason NULL (NOT rebase_failed); the resume
-    # with green rebase rows continues. Today: rebase_failed FAILED.
+    # E8 (chunk-14 D6 update): the mid-watch conflict re-enters, and the
+    # re-entry reconcile's rebase exits 6 persistently -> parked at
+    # WATCHING with error_reason NULL (NOT rebase_failed), touch
+    # "reconcile" (the arm's inline "rebase" touch is gone — one token
+    # for the one mechanism); the resume with an uptodate reconcile and
+    # a green watch continues.
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
     world.script_reconcile_uptodate()
@@ -1619,11 +1626,7 @@ def test_conflict_rebase_transport_parks_at_watching(tmp_path: Path) -> None:
     assert row.error_reason is None
     notes = _park_notes(world)
     assert len(notes) == 1
-    assert notes[0].data["touch"] == "rebase"
-    world.script_reconcile_uptodate()
-    world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
-    world.script_status()
-    world.script_bash(FakeResult(returncode=0, stdout=b"rebased\n"))
+    assert notes[0].data["touch"] == "reconcile"
     world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_pull()  # the parked outcome's URL read
@@ -2062,3 +2065,43 @@ def test_foreign_drift_after_a_fixup_round_still_refuses(tmp_path: Path) -> None
     repins = _notes_of(world, "dispatch.repin")
     assert len(repins) == 1
     assert repins[0].data["source"] == "fixup"
+
+
+def test_midwatch_conflict_rebases_on_reentry_and_repins(tmp_path: Path) -> None:
+    # C1 (chunk-14 D6): a mid-watch move (BehindOrDirty) leaves the
+    # trail NOTE and re-enters — the re-entry's reconcile rebases and
+    # re-pins, and only then the second watch runs (the per-entry bound
+    # of D4: one rebase per entry, then the watch). The old inline
+    # conflict rebase is gone; no un-pinned head move survives a watch.
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
+    world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
+    world.script_status(merge_state="BEHIND")
+    world.script_reconcile_rebases()
+    world.script_watch_green()
+    world.script_merge_children(_MERGE_SHA)
+    _merge_children(world)
+    world.script_pull()  # the finish flow's URL read
+    _closure_children(world, body=f"Closes #{ISSUE}")
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    watch_notes = _notes_of(world, "dispatch.watch_event")
+    assert len(watch_notes) == 1
+    assert watch_notes[0].data["outcome"] == "conflict"
+    assert watch_notes[0].data["merge_state"] == "BEHIND"
+    rebases = _rebase_children(world)
+    waits = _wait_children(world)
+    # The per-entry bound of D4: ONE rebase child per entry, then the
+    # watch — two entries, two rebase children, two wait children.
+    assert len(rebases) == 2
+    assert len(waits) == 2
+    # The re-entry's rebase child precedes the SECOND wait child.
+    assert world.runner.calls.index(rebases[-1]) < world.runner.calls.index(waits[1])
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.verified_sha == world.rebase_pairs[-1][1]
+    repins = _notes_of(world, "dispatch.repin")
+    assert len(repins) == 1
+    assert repins[0].data["source"] == "rebase"
