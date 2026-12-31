@@ -231,17 +231,16 @@ def verify_pr_facts(
     ``_ship``): the PR exists for the branch, its remote head IS the
     worktree tip (GitHub's view is the P6-authoritative one, and it is
     the value ``pr merge``'s ``HeadDrifted`` guard later consumes), its
-    body is non-empty; ``verified_sha`` pins the worktree HEAD."""
+    body is non-empty; ``verified_sha`` pins the worktree HEAD. A
+    transport failure PROPAGATES (the parkable class, #2465 D5.4 — it
+    is never typed as the PR_MISSING verdict; that finding survives
+    only for the branch-None fact below)."""
     findings: list[Finding] = []
     head = _git_out(runner, facts.worktree, ["rev-parse", "HEAD"])
     if facts.branch is None:
         findings.append(Finding(kind=FindingKind.PR_MISSING))
         return Verification(findings=tuple(findings), report=None, verified_sha=head)
-    try:
-        pull = pull_get(client, facts.branch)
-    except Transport:
-        findings.append(Finding(kind=FindingKind.PR_MISSING))
-        return Verification(findings=tuple(findings), report=None, verified_sha=head)
+    pull = pull_get(client, facts.branch)
     if pull.head_ref_oid != head:
         findings.append(Finding(kind=FindingKind.BRANCH_NOT_PUSHED))
     body = pull_body(client, pull.number)

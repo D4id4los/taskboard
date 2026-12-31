@@ -8,9 +8,17 @@ file, never argv; the created PR is read back through the same
 ``pr list`` read instead of parsing ``gh pr create``'s human URL line.
 
 The push is a writing child, so its intent logs before it runs and its
-outcome after (D14) — through the client's own store and clock.
+outcome after (D14) — one outcome event per retry attempt. The push
+carries the bounded unknown-outcome tolerance (#2465 D5.2): git
+re-derives the remote state per attempt (a landed push re-runs as a
+no-op success; ``--force-with-lease`` re-reads the leased ref), so a
+re-issued push is never blind; exit 128 retries through the injected
+sleeper and exhausts to the typed Transport (the outcome is unknown —
+a park reconciles), any other nonzero exits immediately as the typed
+Tooling (a deterministic refusal — a refusal is never retried).
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -18,10 +26,11 @@ from typing import Literal
 from harness.clock import Clock
 from harness.config import REPOSITORY_SLUG
 from harness.errors import Refused, Tooling
-from harness.gh.client import GhClient, Transport, optional_str, required_int, rows_of
+from harness.gh.client import GhClient, GhPolicy, Transport, optional_str, required_int, rows_of
 from harness.logstore import EventStore
 from harness.pr.watch import log_script_intent, log_script_outcome
-from harness.runner import SubprocessRunner
+from harness.runner import RunResult, SubprocessRunner
+from harness.sleep import Sleeper
 
 #: How the branch's push spells itself (D2.3): a plain ``-u`` push, or
 #: ``--force-with-lease -u`` when history was rewritten — never a plain
@@ -32,6 +41,12 @@ PushMode = Literal["push", "force-with-lease"]
 #: no UX plan in origin — developer tooling, nothing a user of the app
 #: can see.
 NO_UX_DELTA_LINE = "No UX surface delta: developer tooling, nothing a user of the app can see."
+
+#: The git push exit that means the outcome is UNKNOWN (network/transport
+#: — git's fatal network errors exit 128): the retryable class of D5.2,
+#: decided by the exit code alone, never by parsing stderr. Any other
+#: nonzero (a remote rejection, non-fast-forward) is deterministic.
+_GIT_PUSH_TRANSPORT_EXIT = 128
 
 _TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates" / "pr"
 
@@ -149,6 +164,43 @@ def push_mode_of(runner: SubprocessRunner, worktree: Path, branch: str) -> PushM
     return "force-with-lease"
 
 
+def _push_retrying(
+    runner: SubprocessRunner,
+    argv: Sequence[str],
+    *,
+    store: EventStore,
+    clock: Clock,
+    sleeper: Sleeper,
+) -> RunResult:
+    """The bounded push retry (D5.2, the D3.2 helper's shape): git
+    re-derives the remote state per attempt, so a re-issued push is
+    never blind. Exit 128 retries ``GhPolicy().max_attempts`` times
+    through the injected sleeper (one outcome event per attempt, D14);
+    exhaustion is the typed Transport (the outcome is unknown — the
+    walk's park reconciles: the resume recomputes ``push_mode_of``, and
+    a landed-but-unacknowledged push reads as a no-op); any other
+    nonzero exits immediately as the typed Tooling (a deterministic
+    refusal — non-fast-forward and remote-rejected push exit 1)."""
+    policy = GhPolicy()
+    log_script_intent(store, clock, argv=list(argv), subcommand="push")
+    result = runner.run(argv)
+    log_script_outcome(
+        store, clock, argv=list(argv), subcommand="push", returncode=result.returncode
+    )
+    for attempt in range(1, policy.max_attempts + 1):
+        if result.returncode == 0:
+            return result
+        if result.returncode != _GIT_PUSH_TRANSPORT_EXIT:
+            raise Tooling("git push failed")
+        if attempt < policy.max_attempts:
+            sleeper.sleep(policy.base_seconds * 2 ** (attempt - 1))
+            result = runner.run(argv)
+            log_script_outcome(
+                store, clock, argv=list(argv), subcommand="push", returncode=result.returncode
+            )
+    raise Transport(f"retries exhausted after {policy.max_attempts} attempts (git push exited 128)")
+
+
 def push_branch(
     runner: SubprocessRunner,
     worktree: Path,
@@ -157,21 +209,20 @@ def push_branch(
     force_lease: bool,
     store: EventStore,
     clock: Clock,
+    sleeper: Sleeper,
 ) -> None:
     """The fixup round's own push (D7): ``--force-with-lease`` (no
     ``-u`` — the ship set the upstream), intent logged before the child
-    and the outcome after, through the caller's store — the ``pr open``
-    push's own spelling. A failed push is the typed Tooling; the fixup
-    round records it as ``fixup:Tooling``."""
+    and one outcome event per attempt, through the caller's store — the
+    ``pr open`` push's own spelling. Exit 128 exhausts to the typed
+    Transport, any other nonzero is the typed Tooling (D5.2); the fixup
+    round records the Transport as a park and the Tooling as
+    ``fixup:Tooling``."""
     argv = ["git", "-C", str(worktree), "push"]
     if force_lease:
         argv.append("--force-with-lease")
     argv.extend(["origin", branch])
-    log_script_intent(store, clock, argv=argv, subcommand="push")
-    result = runner.run(argv)
-    log_script_outcome(store, clock, argv=argv, subcommand="push", returncode=result.returncode)
-    if result.returncode != 0:
-        raise Tooling("git push failed")
+    _push_retrying(runner, argv, store=store, clock=clock, sleeper=sleeper)
 
 
 def _first_open_pr(client: GhClient, branch: str) -> ExistingPr | None:
@@ -208,13 +259,7 @@ def pr_open(
         return existing
 
     push = _push_argv(worktree, branch, force_lease=push_mode == "force-with-lease")
-    log_script_intent(client.store, client.clock, argv=push, subcommand="push")
-    push_result = runner.run(push)
-    log_script_outcome(
-        client.store, client.clock, argv=push, subcommand="push", returncode=push_result.returncode
-    )
-    if push_result.returncode != 0:
-        raise Tooling("git push failed")
+    _push_retrying(runner, push, store=client.store, clock=client.clock, sleeper=client.sleeper)
 
     client.call_ok(pr_create_argv(branch, title, body_path, draft=draft), write=True)
 
