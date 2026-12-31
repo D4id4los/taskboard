@@ -41,9 +41,9 @@ from harness.dispatch.orchestrator import (
     resume_run,
     run_dispatch,
 )
-from harness.errors import Usage
+from harness.errors import Tooling, Usage
 from harness.gh.client import Transport
-from harness.logstore import EventKind, show_events
+from harness.logstore import Event, EventKind, show_events
 from harness.runner import FakeResult
 
 _MERGE_SHA = "merge" + "0" * 37
@@ -615,18 +615,22 @@ def test_crash_records_failed_before_reraising(tmp_path: Path) -> None:
         clock=world.clock,
     )
     world.ledger.execute(
-        "UPDATE run SET state = 'pr_open', branch = ?, worktree = ?, no_merge = 1 WHERE run_id = ?",
-        (world.branch, str(world.worktree), run.run_id),
+        "UPDATE run SET state = 'pr_open', branch = NULL, worktree = ?, no_merge = 1 "
+        "WHERE run_id = ?",
+        (str(world.worktree), run.run_id),
     )
-    # The PR_OPEN record read's payload is not a JSON object -> Transport
-    # out of _record_pr_facts -> out of _drive.
-    world.script_gh(FakeResult(returncode=0, stdout=json.dumps([1, 2]).encode()))
-    with pytest.raises(Transport):
+    # A NON-transport program fault out of the PR_OPEN arm (#2465 E11):
+    # _record_pr_facts raises Tooling (the run names no branch) — the
+    # crash guard records crash:<Type> BEFORE re-raising. The transport
+    # half of this test's old assertion MOVED to the park tests
+    # (test_unguarded_transport_parks_via_crash_guard: park, not fail —
+    # stronger), where it is recorded again.
+    with pytest.raises(Tooling):
         resume_run(world.seams, run.run_id)
     row = get_run(world.ledger, run.run_id)
     assert row is not None
     assert row.state is RunState.FAILED
-    assert row.error_reason == "crash:Transport"
+    assert row.error_reason == "crash:Tooling"
 
 
 def test_watch_timeout_fails_with_pr_recorded(tmp_path: Path) -> None:
@@ -1145,3 +1149,427 @@ def test_merge_rebase_conflict_becomes_fixup(tmp_path: Path) -> None:
     row = get_run(world.ledger, outcome.run_id)
     assert row is not None
     assert row.fixup_attempts == 1
+
+
+# --- the transport park (#2465 D4; the plan's E1-E12) ---
+
+
+def _park_notes(world: World) -> list[Event]:
+    """The walk's dispatch.park NOTE events (one per park)."""
+    return [
+        event
+        for event in show_events(world.home)
+        if event.kind is EventKind.NOTE and event.data.get("verb") == "dispatch.park"
+    ]
+
+
+def _merge_draft_and_rulesets(world: World) -> None:
+    world.script_gh(
+        FakeResult(returncode=0, stdout=json.dumps({"isDraft": False}).encode()),
+        api_ok(b'[{"id": 1, "enforcement": "active", "target": "branch"}]'),
+        api_ok(
+            b'{"rules": [{"type": "required_status_checks",'
+            b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
+        ),
+    )
+
+
+def test_transport_blip_is_invisible(tmp_path: Path) -> None:
+    # E1: ONE transport failure at each of three layers in sequence —
+    # a watch follow-up read exit 6 once (the wrapper retries), a
+    # pull_get read failing once (the client retries), a merge snapshot
+    # exit 6 once (the wrapper retries) — and the full happy-path merge
+    # run is DONE with zero park notes. Written first to pin the
+    # invisible-blip acceptance as one test (RED only in composition:
+    # the layers went green with Phases B-D).
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    # layer 1: the watch child is green; the follow-up read's first
+    # attempt exits 6, the second serves green.
+    world.script_bash(FakeResult(returncode=0, stdout=b"all green\n"))
+    world.script_bash(FakeResult(returncode=6, stdout=b""))
+    world.script_status()
+    # layer 2: the merge snapshot's first attempt exits 6.
+    world.script_bash(FakeResult(returncode=6, stdout=b""))
+    world.script_merge_children(_MERGE_SHA)
+    _merge_children(world)
+    # layer 3: one pull_get read fails once before the finish flow's URL
+    # read — the client's bounded retry absorbs it.
+    world.script_gh(FakeResult(returncode=1, stdout=b""))
+    world.script_pull()
+    _closure_children(world, body=f"Closes #{ISSUE}")
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    assert _park_notes(world) == []
+
+
+def test_watch_transport_exhaustion_parks_and_resume_completes(tmp_path: Path) -> None:
+    # E2: the watch follow-up read exits 6 five times -> the run PARKS
+    # at WATCHING (verdict pending, error_reason NULL, one dispatch.park
+    # note — touch watch, attempts 5); the resume then completes to DONE
+    # over green rows. Today: crash:Transport FAILED (verdict failed).
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    world.script_bash(FakeResult(returncode=0, stdout=b"all green\n"))
+    for _ in range(5):
+        world.script_bash(FakeResult(returncode=6, stdout=b""))
+    world.script_pull()  # the park's lenient URL read
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
+    assert outcome.verdict is Verdict.PENDING
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.state is RunState.WATCHING
+    assert row.error_reason is None
+    notes = _park_notes(world)
+    assert len(notes) == 1
+    assert notes[0].data["reason"] == "transport"
+    assert notes[0].data["touch"] == "watch"
+    assert notes[0].data["attempts"] == 5
+    world.script_watch_green()
+    world.script_merge_children(_MERGE_SHA)
+    _merge_children(world)
+    world.script_pull()  # the finish flow's URL read
+    _closure_children(world, body=f"Closes #{ISSUE}")
+    resumed = resume_run(world.seams, outcome.run_id)
+    assert resumed.state is RunState.DONE
+    assert resumed.verdict is Verdict.COMPLETED
+
+
+def test_merge_child_failure_with_merged_readback_never_reissues(tmp_path: Path) -> None:
+    # E3: at the MERGING arm the merge child fails and the read-back
+    # says MERGED — the walk proceeds through MERGED to DONE with
+    # exactly one merge argv (the arm-level twin of the merge verb's
+    # C1; today: merge_refused:guard FAILED).
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    world.script_watch_green()
+    world.script_merge_children(_MERGE_SHA)
+    _merge_draft_and_rulesets(world)
+    world.script_gh(
+        FakeResult(returncode=1, stderr=b"refused"),  # the merge child
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": _MERGE_SHA}}).encode(),
+        ),  # the read-back: MERGED
+    )
+    world.script_gh(
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": _MERGE_SHA}}).encode(),
+        ),  # the finish flow's confirmation
+    )
+    world.script_pull()  # the finish flow's URL read
+    _closure_children(world, body=f"Closes #{ISSUE}")
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
+    assert outcome.state is RunState.DONE
+    assert _merge_argv_count(world) == 1
+
+
+def test_merge_guard_refusal_after_reevaluation_is_typed_failure(tmp_path: Path) -> None:
+    # E4: the merge child fails, the read-back says OPEN, the fresh
+    # bounded attempt's snapshot carries a failing check — the TYPED
+    # guard's name reaches the row (merge_refused:ChecksFailing, not
+    # the generic merge_refused:guard), and it is a failure, never a
+    # park.
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    world.script_watch_green()
+    world.script_merge_children(_MERGE_SHA)
+    _merge_draft_and_rulesets(world)
+    world.script_gh(
+        FakeResult(returncode=1, stderr=b"refused"),  # the merge child
+        FakeResult(returncode=0, stdout=json.dumps({"state": "OPEN"}).encode()),  # read-back
+    )
+    world.script_status(check="FAIL")  # the re-evaluation's fresh snapshot
+    _merge_draft_and_rulesets(world)
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
+    assert outcome.state is RunState.FAILED
+    assert outcome.error_reason == "merge_refused:ChecksFailing"
+    assert _park_notes(world) == []
+
+
+def test_finish_tail_transport_parks_at_merged_and_resume_closes(tmp_path: Path) -> None:
+    # E5: the walk reaches MERGED; the finish flow's first read
+    # transports persistently -> parked at MERGED (touch finish); the
+    # resume runs closures + teardown to DONE with zero duplicate
+    # closure writes (the park interrupted before any write).
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    world.script_watch_green()
+    world.script_merge_children(_MERGE_SHA)
+    _merge_children(world)
+    for _ in range(5):
+        world.script_gh(FakeResult(returncode=1, stdout=b""))
+    world.script_pull()  # the park's lenient URL read
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
+    assert outcome.verdict is Verdict.PENDING
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.state is RunState.MERGED
+    assert row.error_reason is None
+    notes = _park_notes(world)
+    assert len(notes) == 1
+    assert notes[0].data["touch"] == "finish"
+    world.script_gh(
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": _MERGE_SHA}}).encode(),
+        ),  # the resume's confirmation
+    )
+    world.script_pull()
+    _closure_children(world, body=f"Closes #{ISSUE}")
+    resumed = resume_run(world.seams, outcome.run_id)
+    assert resumed.state is RunState.DONE
+    posts = [argv for argv in world.runner.calls if "POST" in argv]
+    assert len(posts) == 1
+
+
+def test_ship_transport_parks_and_resume_ships_idempotently(tmp_path: Path) -> None:
+    # E6: the ship's push exits 128 five times -> parked at the verified
+    # state (the row unchanged); the resume's detection finds the PR
+    # (scripted present) -> ExistingPr, zero second create, zero second
+    # push. Today: ship:Tooling FAILED.
+    world = make_world(tmp_path, playbooks={})
+    world.create_worktree()
+    world.commit_plan()
+    world.commit_change()
+    run = get_or_create_run(
+        world.ledger,
+        plan_path=str(world.plan_path),
+        plan_sha256="sha-ship-park",
+        chunk_id=9,
+        clock=world.clock,
+    )
+    world.ledger.execute(
+        "UPDATE run SET state = 'stage3_verified', branch = ?, worktree = ?, no_merge = 1 "
+        "WHERE run_id = ?",
+        (world.branch, str(world.worktree), run.run_id),
+    )
+    world.script_gh(FakeResult(returncode=0, stdout=b"[]"))  # the detection read
+    world.runner.append_script("git", FakeResult(returncode=1))  # push_mode_of: no tracking ref
+    world.runner.append_script(
+        "git", FakeResult(returncode=0, stdout=f"{world.branch}\n".encode())
+    )  # the branch read
+    for _ in range(5):
+        world.runner.append_script("git", FakeResult(returncode=128))  # the push attempts
+    outcome = resume_run(world.seams, run.run_id)
+    assert outcome.verdict is Verdict.PENDING
+    row = get_run(world.ledger, run.run_id)
+    assert row is not None
+    assert row.state is RunState.STAGE3_VERIFIED
+    assert row.error_reason is None
+    notes = _park_notes(world)
+    assert len(notes) == 1
+    assert notes[0].data["touch"] == "ship"
+    # The resume: the PR-list detection finds the PR -> ExistingPr.
+    world.script_gh(
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps([{"number": ISSUE, "url": f"https://x/pr/{ISSUE}"}]).encode(),
+        )
+    )
+    world.script_pull()  # verify_pr_facts' pull_get
+    world.script_gh(
+        FakeResult(returncode=0, stdout=json.dumps({"body": f"Closes #{ISSUE}"}).encode())
+    )
+    world.script_pull()  # _record_pr_facts' pull_get
+    world.runner.append_script("git", FakeResult(returncode=1))  # the resume's push_mode_of
+    world.runner.append_script(
+        "git", FakeResult(returncode=0, stdout=f"{world.branch}\n".encode())
+    )  # the resume's branch read
+    for _ in range(2):
+        world.runner.append_script(
+            "git", FakeResult(returncode=0, stdout=f"{world.head()}\n".encode())
+        )  # the resume's rev-parse HEAD reads (verify + record)
+    world.script_watch_green()
+    world.script_pull()  # the parked outcome's URL read
+    resumed = resume_run(world.seams, run.run_id)
+    assert resumed.state is RunState.READY_FOR_MERGE
+    assert resumed.verdict is Verdict.PARKED
+    assert not [argv for argv in world.runner.calls if "create" in argv]
+    pushes = [argv for argv in world.runner.calls if "push" in argv]
+    assert len(pushes) == 5  # the five failed attempts; zero after
+    ships = [
+        event
+        for event in show_events(world.home)
+        if event.kind is EventKind.NOTE and event.data.get("verb") == "dispatch.ship"
+    ]
+    assert ships[-1].data["outcome"] == "ExistingPr"
+
+
+def test_record_pr_facts_transport_parks_at_pr_open(tmp_path: Path) -> None:
+    # E7: pull_get exhausts at the PR_OPEN arm -> parked at PR_OPEN (the
+    # crash guard's transport arm — the E10 posture: the PR_OPEN arm
+    # carries no except of its own); the resume pins pr/verified_sha and
+    # continues. Today: crash:Transport FAILED.
+    world = make_world(tmp_path)
+    world.create_worktree()
+    world.commit_plan()
+    world.commit_change()
+    run = get_or_create_run(
+        world.ledger,
+        plan_path=str(world.plan_path),
+        plan_sha256="sha-record-park",
+        chunk_id=9,
+        clock=world.clock,
+    )
+    world.ledger.execute(
+        "UPDATE run SET state = 'pr_open', branch = ?, worktree = ?, no_merge = 1 WHERE run_id = ?",
+        (world.branch, str(world.worktree), run.run_id),
+    )
+    for _ in range(5):
+        world.script_gh(FakeResult(returncode=1, stdout=b""))
+    outcome = resume_run(world.seams, run.run_id)
+    assert outcome.verdict is Verdict.PENDING
+    row = get_run(world.ledger, run.run_id)
+    assert row is not None
+    assert row.state is RunState.PR_OPEN
+    assert row.error_reason is None
+    notes = _park_notes(world)
+    assert len(notes) == 1
+    assert notes[0].data["touch"] == "unguarded"
+    world.script_pull()  # the record read
+    world.script_watch_green()
+    world.script_pull()  # the parked outcome's URL read
+    resumed = resume_run(world.seams, run.run_id)
+    assert resumed.state is RunState.READY_FOR_MERGE
+    assert resumed.verdict is Verdict.PARKED
+    row = get_run(world.ledger, run.run_id)
+    assert row is not None
+    assert row.pr == ISSUE
+    assert row.verified_sha == world.head()
+
+
+def test_conflict_rebase_transport_parks_at_watching(tmp_path: Path) -> None:
+    # E8: the conflict arm's rebase exits 6 persistently -> parked at
+    # WATCHING with error_reason NULL (NOT rebase_failed); the resume
+    # with green rebase rows continues. Today: rebase_failed FAILED.
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
+    world.script_status()
+    for _ in range(5):
+        world.script_bash(FakeResult(returncode=6, stdout=b""))
+    world.script_pull()  # the park's lenient URL read
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.verdict is Verdict.PENDING
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.state is RunState.WATCHING
+    assert row.error_reason is None
+    notes = _park_notes(world)
+    assert len(notes) == 1
+    assert notes[0].data["touch"] == "rebase"
+    world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
+    world.script_status()
+    world.script_bash(FakeResult(returncode=0, stdout=b"rebased\n"))
+    world.script_watch_green()
+    world.script_pull()  # the parked outcome's URL read
+    resumed = resume_run(world.seams, outcome.run_id)
+    assert resumed.state is RunState.READY_FOR_MERGE
+    assert resumed.verdict is Verdict.PARKED
+
+
+def test_fixup_push_transport_parks_and_consumes_the_attempt(tmp_path: Path) -> None:
+    # E9: the fixup round's push exits 128 persistently -> parked at
+    # FIXUP_RUNNING with fixup_attempts == 1 (D7's pin: the round DID
+    # spawn and re-run the gates — the attempt is consumed honestly);
+    # the resume re-enters the round and the push lands. Today:
+    # fixup:Transport FAILED.
+    world = make_world(tmp_path)
+
+    def fixer_exit_arms_push_failures() -> None:
+        # The on_exit hook (the world's own idiom) arms the push rows at
+        # the moment the fixer exits — a git queue armed before
+        # run_dispatch would be consumed by the admission/prepare git
+        # children instead of the round's push.
+        for _ in range(5):
+            world.runner.append_script("git", FakeResult(returncode=128))
+
+    def fixer_exit_arms_push_success() -> None:
+        world.runner.append_script("git", FakeResult(returncode=0))
+
+    world.agent.playbooks[("fixer", 1)] = AgentPlaybook(
+        final_text="fixed", session_id="ses_f1", on_exit=fixer_exit_arms_push_failures
+    )
+    world.agent.playbooks[("fixer", 2)] = AgentPlaybook(
+        final_text="fixed", session_id="ses_f2", on_exit=fixer_exit_arms_push_success
+    )
+    _ship_children(world, trailing_pulls=0)
+    world.script_watch_failing()  # wait(1) + the failing status read
+    world.script_status(check="FAIL")  # the fixup task's pr_status read
+    world.script_status(check="FAIL")  # the bundle's status child
+    world.script_diffstat()
+    world.script_pull()  # the fixer prompt's pull read
+    world.script_pull()  # the park's lenient URL read (pr is pinned)
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.verdict is Verdict.PENDING
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.state is RunState.FIXUP_RUNNING
+    assert row.error_reason is None
+    assert row.fixup_attempts == 1
+    notes = _park_notes(world)
+    assert len(notes) == 1
+    assert notes[0].data["touch"] == "fixup"
+    world.script_status(check="FAIL")  # the fixup task's read
+    world.script_status(check="FAIL")  # the bundle's status child
+    world.script_diffstat()
+    world.script_pull()  # the fixer prompt's pull read
+    world.script_watch_green()
+    world.script_pull()  # the parked outcome's URL read
+    resumed = resume_run(world.seams, outcome.run_id)
+    assert resumed.state is RunState.READY_FOR_MERGE
+    assert resumed.verdict is Verdict.PARKED
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.fixup_attempts == 2
+
+
+def test_unguarded_transport_parks_via_crash_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # E10: fault injection at a seam (the recorded posture — a stand-in
+    # for a touch point this chunk missed, not a stateful mock):
+    # _record_pr_facts raises Transport mid-drive -> the crash guard's
+    # transport arm parks (touch unguarded); the row is NOT failed.
+    # Today: crash:Transport FAILED.
+    from harness.dispatch import orchestrator
+
+    def _raise_transport(*args: object, **kwargs: object) -> None:
+        raise Transport("injected at the seam")
+
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    world.script_watch_green()
+    monkeypatch.setattr(orchestrator, "_record_pr_facts", _raise_transport)
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.verdict is Verdict.PENDING
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.state is RunState.PR_OPEN
+    assert row.error_reason is None
+    notes = _park_notes(world)
+    assert len(notes) == 1
+    assert notes[0].data["touch"] == "unguarded"
+
+
+def test_parked_outcome_url_read_is_lenient(tmp_path: Path) -> None:
+    # E12: a park whose URL read would transport still returns, with
+    # pr_url None (row 18's leniency — the park's URL is garnish).
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    world.script_bash(FakeResult(returncode=0, stdout=b"all green\n"))
+    for _ in range(5):
+        world.script_bash(FakeResult(returncode=6, stdout=b""))
+    for _ in range(5):
+        world.script_gh(FakeResult(returncode=1, stdout=b""))
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.verdict is Verdict.PENDING
+    assert outcome.pr_url is None
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.state is RunState.WATCHING
+    assert row.error_reason is None
+    assert len(_park_notes(world)) == 1
