@@ -41,6 +41,7 @@ from harness.dispatch.orchestrator import (
     run_dispatch,
 )
 from harness.errors import Usage
+from harness.gh.client import Transport
 from harness.logstore import EventKind, show_events
 from harness.runner import FakeResult
 
@@ -316,6 +317,37 @@ def test_rebase_conflict_becomes_fixup(tmp_path: Path) -> None:
     outcome = run_dispatch(world.seams, _spec(world))
     assert outcome.state is RunState.READY_FOR_MERGE
     assert world.agent.spawn_count("fixer") == 1
+
+
+def test_crash_records_failed_before_reraising(tmp_path: Path) -> None:
+    # #2460 item 2: an escaping HarnessError records `failed` with
+    # error_reason crash:<Type> BEFORE re-raising — the ledger never
+    # disagrees with reality (the trial crash left stage2_verified with
+    # error_reason NULL and no failed event).
+    world = make_world(tmp_path)
+    world.create_worktree()
+    world.commit_plan()
+    world.commit_change()
+    run = get_or_create_run(
+        world.ledger,
+        plan_path=str(world.plan_path),
+        plan_sha256="sha-crash",
+        chunk_id=9,
+        clock=world.clock,
+    )
+    world.ledger.execute(
+        "UPDATE run SET state = 'pr_open', branch = ?, worktree = ?, no_merge = 1 WHERE run_id = ?",
+        (world.branch, str(world.worktree), run.run_id),
+    )
+    # The PR_OPEN record read's payload is not a JSON object -> Transport
+    # out of _record_pr_facts -> out of _drive.
+    world.script_gh(FakeResult(returncode=0, stdout=json.dumps([1, 2]).encode()))
+    with pytest.raises(Transport):
+        resume_run(world.seams, run.run_id)
+    row = get_run(world.ledger, run.run_id)
+    assert row is not None
+    assert row.state is RunState.FAILED
+    assert row.error_reason == "crash:Transport"
 
 
 def test_watch_timeout_fails_with_pr_recorded(tmp_path: Path) -> None:
