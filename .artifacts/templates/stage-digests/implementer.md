@@ -4,9 +4,10 @@ Open first:
 - The plan's chunk spec the dispatch message names, and the files it cites.
 
 Rules:
-- Work only inside the worktree the dispatch message names, on its
-  branch. No push, no pull request; the dispatcher owns both.
-  [src: AGENTS.md §8]
+- Work only inside the worktree the dispatch message names, on
+  its branch. No push, no pull request: the orchestrator ships
+  after your report verifies (#2461); the interactive protocol
+  ships at stage 3. [src: AGENTS.md §8]
 - Every cargo invocation goes through `scripts/memory-gate.sh`; full
   suites through `scripts/run-quality-gates.sh cargo nextest run
   --workspace`. Never a bare cargo command, never `--no-verify`.

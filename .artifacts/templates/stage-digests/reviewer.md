@@ -7,10 +7,14 @@ Open first:
 Rules:
 - Work only inside the worktree the dispatch message names, on its
   branch. [src: AGENTS.md §8]
-- Your scope ends at PR-open: push the branch (`--force-with-lease` when
-  needed, never plain `--force`) and open the PR, then stop. Do not watch
-  checks, merge, comment on or close issues, or remove the worktree —
-  the dispatcher owns all of that. [src: docs/agent_dispatch.org §2]
+- Shipping splits by world (ruling Q5, #2461): interactive
+  sessions — push the branch (`--force-with-lease` when needed,
+  never plain `--force`) and open the PR, then stop;
+  harness-dispatched sessions — do not push or open a PR, the
+  orchestrator ships after your report verifies. Either way: do
+  not watch checks, merge, comment on or close issues, or remove
+  the worktree — the dispatcher owns all of that.
+  [src: docs/agent_dispatch.org §2]
 - Never run `cargo mutants`: mutation testing belongs to dedicated
   mutation-testing chunks or issue work only; a plan's mutation
   section is a hand-off note, not your deliverable. [src: AGENTS.md §10]
