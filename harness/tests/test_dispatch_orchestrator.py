@@ -37,6 +37,7 @@ from harness.dispatch.orchestrator import (
     RunSpec,
     Verdict,
     abort_run,
+    dispatch_status,
     finish_run,
     resume_run,
     run_dispatch,
@@ -1572,4 +1573,26 @@ def test_parked_outcome_url_read_is_lenient(tmp_path: Path) -> None:
     assert row is not None
     assert row.state is RunState.WATCHING
     assert row.error_reason is None
+    assert len(_park_notes(world)) == 1
+
+
+def test_transport_park_keeps_status_and_resume_report_shape(tmp_path: Path) -> None:
+    # F1 (D4's rendering pin): after an E2-shaped park, dispatch_status
+    # shows the parked run exactly as it shows any in-flight run (the
+    # state, error_reason NULL — no schema or render change; the park
+    # trail is the NOTE event), and the parked outcome's payload is the
+    # pending rendering (verdict "pending", error_reason None).
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    world.script_bash(FakeResult(returncode=0, stdout=b"all green\n"))
+    for _ in range(5):
+        world.script_bash(FakeResult(returncode=6, stdout=b""))
+    world.script_pull()  # the park's lenient URL read
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.verdict.value == "pending"
+    assert outcome.error_reason is None
+    rows = dispatch_status(world.ledger)
+    assert rows[0].run_id == outcome.run_id
+    assert rows[0].state is RunState.WATCHING
+    assert rows[0].error_reason is None
     assert len(_park_notes(world)) == 1
