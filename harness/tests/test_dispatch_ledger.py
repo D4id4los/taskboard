@@ -266,6 +266,26 @@ def test_live_sessions_counts_only_live_identities(
     assert RunState.ADMITTED not in TERMINAL_STATES
 
 
+def test_fail_from_stage2_verified_lands_failed(
+    conn: sqlite3.Connection, store: EventStore
+) -> None:
+    # #2460's literal repro (the cutover trial's crash, run 9788e122…):
+    # a stage2_verified row whose stage-3 facts verification failed —
+    # the FAIL event lands in FAILED with the reason verbatim, never a
+    # TransitionDenied out of _fail itself.
+    run = _make_run(conn)
+    conn.execute("UPDATE run SET state = 'stage2_verified' WHERE run_id = ?", (run.run_id,))
+    failed = apply_transition(
+        conn,
+        store=store,
+        clock=_CLOCK,
+        run_id=run.run_id,
+        event=DispatchEvent(DispatchEventKind.FAIL, reason="verify:BranchNotPushed+PrMissing"),
+    )
+    assert failed.state is RunState.FAILED
+    assert failed.error_reason == "verify:BranchNotPushed+PrMissing"
+
+
 def test_fail_event_lands_reason_verbatim(conn: sqlite3.Connection, store: EventStore) -> None:
     run = _make_run(conn)
     failed = apply_transition(

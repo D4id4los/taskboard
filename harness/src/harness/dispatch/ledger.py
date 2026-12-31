@@ -228,7 +228,8 @@ class Transition:
     outcome; a ``stage``-pinned row only matches the event carrying that
     stage (chunk 9's compressed walk: the same spawn/verify kinds move
     different states depending on which stage the walk is at); ``state
-    is None`` is the abort wildcard (any non-terminal state)."""
+    is None`` is a wildcard (any non-terminal state) — the abort's and,
+    since chunk 12 (#2460), the fail's."""
 
     state: RunState | None
     event: DispatchEventKind
@@ -437,6 +438,15 @@ TRANSITIONS: tuple[Transition, ...] = (
         "design §13 (stops only the children the harness itself started"
         " (by pid) and removes nothing); non-terminal states only — a"
         " terminal run has nothing left to stop",
+    ),
+    Transition(
+        None,
+        DispatchEventKind.FAIL,
+        RunState.FAILED,
+        "#2460 + design §13 + agent_dispatch §3: failing is never denied"
+        " — every non-terminal state records its failure; the per-state"
+        " FAIL rows above keep their specific citations (first match"
+        " wins; every row targets FAILED)",
     ),
 )
 

@@ -72,11 +72,24 @@ def _walk(events: tuple[DispatchEvent, ...]) -> tuple[RunState, bool]:
     return state, True
 
 
+def test_fail_reaches_failed_from_every_non_terminal_state() -> None:
+    # Failing is never denied (#2460): from EVERY non-terminal state a
+    # FAIL event reaches FAILED; from a terminal state the deny is the
+    # typed truth (a done run cannot fail, a failed run is not
+    # re-failed, an aborted run has nothing left to fail).
+    event = DispatchEvent(DispatchEventKind.FAIL)
+    for state in set(RunState) - TERMINAL_STATES:
+        assert next_state_of(state, event) is RunState.FAILED, state
+    for state in TERMINAL_STATES:
+        assert next_state_of(state, event) is None, state
+
+
 def test_table_rows_carry_citations() -> None:
     # 29 since chunk 9 (#2391): the two compressed-mode rows (the
     # stage-2-only walk's PREPARED->stage2_running spawn and its
-    # STAGE2_VERIFIED->pr_open verify) joined the 27.
-    assert len(TRANSITIONS) == 29
+    # STAGE2_VERIFIED->pr_open verify) joined the 27. Chunk 12 (#2461)
+    # adds the wildcard FAIL row (#2460: failing is never denied).
+    assert len(TRANSITIONS) == 30
     for row in TRANSITIONS:
         assert isinstance(row.cite, str)
         assert len(row.cite) > 0
