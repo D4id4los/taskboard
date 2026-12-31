@@ -159,11 +159,13 @@ observable activity, so long silent commands kill working agents.
    (`.artifacts/reports/2026-11-17-oom-incident-concurrency-learning-report.md`);
    full law: `docs/agent_dispatch.org` §2.
 
-0. **Every stage, every agent**: out-of-scope findings become
-   `backlog:` GitHub issues (or comments on existing ones) the moment
-   they are discovered, without asking (AGENTS §7 standing
-   authorization). "No push / no PR" governs git refs only — never
-   issues.
+0. **Every stage, every agent**: out-of-scope findings reach the
+   tracker the moment they are discovered, without asking (AGENTS
+   §7 standing authorization): interactive sessions open
+   `backlog:` GitHub issues (or comment on existing ones);
+   harness-dispatched stage sessions put them in the hand-off
+   block's `out_of_scope` and the pipeline files them (ruling Q5,
+   #2395). "No push / no PR" governs git refs only — never issues.
 
 **Agent-facing read verbs (#2391)**: stage prompts hand agents the
 read-only fact surface once — `harness version`, `harness status`,
@@ -292,7 +294,7 @@ You are the stage-1 PLANNING agent for chunk <N> of <dispatch-plan short name> (
 3. Run scripts/worktree-doctor.sh from the project root /home/viktoria/src/taskboard first (nonzero exit = free disk below the floor: STOP and report instead of planning), then create the worktree with git worktree add -b <branch> ../taskboard-WT-<branch> off main (never without -b and never on main — AGENTS §8 active-worktree safety).
 4. Write a detailed TDD-first plan at .artifacts/plans/<today>-<topic>-plan.md: <enumerate the concrete decisions this plan must settle — shapes, semantics, seams, test catalogue, including the compile-carrier scan for any chunk that extends domain/state types — exhaustive `match`es on every enum the chunk extends (not only struct literals) and fixtures embedding the extended types' serialized form (insta snapshots, wire/storage round-trip assertions), each carrier with a forced-vs-deferred ruling in the plan (#1934)>. Resolve every open question with a recorded decision; deviations from the origin need a recorded reason.
 5. Commit it as: docs(plan): <subject>. Do not implement; do not push.
-6. Backlog issues: open/comment on `backlog:` GitHub issues autonomously for any out-of-scope finding (AGENTS §7 standing authorization) — "no push" never means "no issues"; list the issue numbers in your report.
+6. Backlog duty: see every out-of-scope finding reach the tracker autonomously (AGENTS §7 standing authorization) — open/comment on `backlog:` GitHub issues when your session can call `gh`; a harness-dispatched stage puts it in the report block's `out_of_scope` instead (ruling Q5, #2395). "No push" never means "no issues"; report the numbers where filing happened.
 
 Report: plan path, decisions, risks, estimated diff size.
 ```
@@ -307,7 +309,7 @@ You are the stage-2 IMPLEMENTATION agent for chunk <N> of <dispatch-plan short n
 3. Run the full gate suite from AGENTS.md §10 and make it green <research chunks: whatever gates apply — the pre-commit hooks run regardless>.
 4. <Bookkeeping this chunk owns — backlog ✅ DONE / annotations, ADRs, architecture.org/README amendments — or: do NOT touch the backlog origin entries, chunk <M> lands them.>
 5. No push, no PR. Shipping is not a stage task: a harness-dispatched run's orchestrator opens the PR after the stage reports (ruling Q5; #2461); the interactive protocol's stage 3 ships as its last task.
-6. Backlog issues: open/comment on `backlog:` GitHub issues autonomously for any out-of-scope finding (AGENTS §7 standing authorization) — "no push" never means "no issues"; list the issue numbers in your report.
+6. Backlog duty: see every out-of-scope finding reach the tracker autonomously (AGENTS §7 standing authorization) — open/comment on `backlog:` GitHub issues when your session can call `gh`; a harness-dispatched stage puts it in the report block's `out_of_scope` instead (ruling Q5, #2395). "No push" never means "no issues"; report the numbers where filing happened.
 
 Report: per-gate results, any deviation from the plan and why.
 ```
@@ -323,7 +325,7 @@ You are the stage-3 REVIEW agent for chunk <N> of <dispatch-plan short name> (br
 4. Re-run the full gate suite yourself (AGENTS §10); any failure is a finding.
 5. Fix every issue directly on the branch (amend/reword — no duplicate-subject fixups).
 6. Ship (interactive/by-hand protocol only — under harness dispatch do NOT push or open a PR: the orchestrator ships after your report verifies, ruling Q5 #2461): push the branch (`--force-with-lease` when needed, never plain `--force`), open the PR to main with gh, and report the URL. Do not watch checks — the dispatcher owns the watch and sends any failing check back as a finding; diagnose, fix, push `--force-with-lease`, repeat until all checks are green.
-7. Backlog issues: open/comment on `backlog:` GitHub issues autonomously for any out-of-scope finding (AGENTS §7 standing authorization) — "no push" never means "no issues"; list the issue numbers in your report.
+7. Backlog duty: see every out-of-scope finding reach the tracker autonomously (AGENTS §7 standing authorization) — open/comment on `backlog:` GitHub issues when your session can call `gh`; a harness-dispatched stage puts it in the report block's `out_of_scope` instead (ruling Q5, #2395). "No push" never means "no issues"; report the numbers where filing happened.
 8. Teardown: from the project root, git -C /home/viktoria/src/taskboard worktree remove --force ../taskboard-WT-<branch> (everything is pushed; a resuming round starts a fresh <branch>-v2 branch per AGENTS §8 — never recreates on the landed branch). Confirm with git worktree list that the removed path was the intended one.
 
 Report: verdict, findings (functional + mandate), what you fixed, PR URL, green-checks confirmation, worktree-removed confirmation. Never merge; never touch main.
