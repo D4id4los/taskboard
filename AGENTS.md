@@ -278,6 +278,16 @@ implementation specs into the root directory or source folders.
     branches and pull requests only. Search first
     (`gh issue list --search`) to comment instead of duplicating.
     Report the issue numbers in the final report.
+  - **Harness-dispatched stage sessions (ruling Q5, 2026-12-29;
+    enforced since #2395):** these agents do not call `gh` — the
+    workspace hook denies it (`.zcode/config.json`, a `PreToolUse`
+    `Bash` matcher over `harness enforce check`, also denying a bare
+    `cargo` and `git push`), and opencode roster agents carry the
+    same deny rules. Their findings travel in the hand-off block's
+    `out_of_scope` field (`{title, body}` per finding), and the
+    dispatch pipeline files each one — search-first, full label set —
+    through the GitHub layer. The duty for the dispatcher,
+    interactive sessions, and the harness itself is unchanged.
   - One issue per idea, title prefixed `backlog:`; the body is a
     summary plus a permalink to the originating plan/report under
     `.artifacts/` — deep context stays in the artefact file, never
