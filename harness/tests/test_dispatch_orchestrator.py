@@ -1188,7 +1188,9 @@ def test_merge_rebase_conflict_becomes_fixup(tmp_path: Path) -> None:
     world.script_reconcile_uptodate()
     world.script_watch_green()
     # The merge snapshot says BEHIND (main moved) — the guard refuses
-    # before any merge call; the rebase child then exits 5 (conflict).
+    # before any merge call; the conflicting rebase then fires at the
+    # re-entry reconcile (D5 — _merge drops its own inline rebase; the
+    # child position is actor-invariant).
     world.script_status(merge_state="BEHIND")
     world.script_gh(
         FakeResult(returncode=0, stdout=json.dumps({"isDraft": False}).encode()),
@@ -1198,7 +1200,7 @@ def test_merge_rebase_conflict_becomes_fixup(tmp_path: Path) -> None:
             b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
         ),
     )
-    world.script_bash(FakeResult(returncode=5, stdout=b"conflict\n"))  # the conflicting rebase
+    world.script_bash(FakeResult(returncode=5, stdout=b"conflict\n"))
     # The fixup round: pr_status (no failed checks → the rebase task).
     world.script_status()
     world.script_pull()  # the fixer prompt's pull read
@@ -2099,6 +2101,74 @@ def test_midwatch_conflict_rebases_on_reentry_and_repins(tmp_path: Path) -> None
     assert len(waits) == 2
     # The re-entry's rebase child precedes the SECOND wait child.
     assert world.runner.calls.index(rebases[-1]) < world.runner.calls.index(waits[1])
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.verified_sha == world.rebase_pairs[-1][1]
+    repins = _notes_of(world, "dispatch.repin")
+    assert len(repins) == 1
+    assert repins[0].data["source"] == "rebase"
+
+
+def test_merge_late_behind_reenters_and_reconcile_repins(tmp_path: Path) -> None:
+    # D1t (chunk-14 D5): THE REGRESSION TEST for the latent bug — the
+    # merge guard's BEHIND refusal re-enters watching, the reconcile
+    # rebases and re-pins, and the second merge runs at the pinned head:
+    # the stale-verified_sha bug cannot recur, and no HeadDrifted ever
+    # surfaces in the row's trail.
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    # The merge snapshot says BEHIND (main moved) — the guard refuses
+    # before any merge call; the re-entry reconcile then rebases (D5:
+    # _merge drops its own inline rebase).
+    world.script_status(merge_state="BEHIND")
+    _merge_draft_and_rulesets(world)
+    world.script_reconcile_rebases()
+    world.script_watch_green()
+    world.script_merge_children(_MERGE_SHA)
+    _merge_children(world)
+    world.script_pull()  # the finish flow's URL read
+    _closure_children(world, body=f"Closes #{ISSUE}")
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    assert outcome.error_reason is None
+    assert _merge_argv_count(world) == 1
+    assert len(_wait_children(world)) == 2
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.verified_sha == world.rebase_pairs[-1][1]
+    repins = _notes_of(world, "dispatch.repin")
+    assert [note.data["source"] for note in repins] == ["rebase"]
+
+
+def test_resume_into_watching_reconciles_first(tmp_path: Path) -> None:
+    # D2t (chunk-14 D1/D3): the trial's exact shape — a row at watching
+    # with verified_sha == the lane head resumes, and the FIRST child of
+    # the resume is the reconcile's rebase (the operator's order: rebase
+    # first, then ONE watch), the merge runs at the re-pinned head, and
+    # the walk ends DONE.
+    world = make_world(tmp_path)
+    world.create_worktree()
+    world.commit_plan()
+    world.commit_change()
+    world.push_branch()
+    run_id = _watching_row(world, verified_sha=world._current_head())
+    before = len(world.runner.calls)
+    world.script_reconcile_rebases()
+    world.script_watch_green()
+    world.script_merge_children(_MERGE_SHA)
+    _merge_children(world)
+    world.script_pull()  # the finish flow's URL read
+    _closure_children(world, body=f"Closes #{ISSUE}")
+    outcome = resume_run(world.seams, run_id)
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    resume_calls = world.runner.calls[before:]
+    resume_bash = [argv for argv in resume_calls if argv[0] == "bash"]
+    assert "rebase" in resume_bash[0]
+    assert len(_wait_children(world)) == 1
     row = get_run(world.ledger, outcome.run_id)
     assert row is not None
     assert row.verified_sha == world.rebase_pairs[-1][1]

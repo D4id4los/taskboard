@@ -1039,8 +1039,11 @@ def _merge(seams: Seams, run: Run) -> None:
     """The ONLY merge call under ``dispatch/`` (the grep-law): chunk 5's
     guarded ``pr_merge`` — never past a failing or pending check, never
     a second argv after a guard refusal. A strict-policy refusal (main
-    moved) rebases and re-enters watching — a conflicting rebase hands
-    over to the fixup task (§13's loop); an unconfirmed merge re-enters
+    moved) re-enters watching ONLY (chunk 14, D5): the reconcile at the
+    arm's top performs the rebase — one rebase site for the whole walk —
+    and re-pins the verified head; a conflicting rebase surfaces one
+    arm-pass later, at the reconcile, and routes to the fixup round
+    through the table's conflict row. An unconfirmed merge re-enters
     watching (the merge was accepted). The loop re-reads the row, so
     the walk continues from wherever the row now sits."""
     pr = _pr_of(run)
@@ -1056,41 +1059,10 @@ def _merge(seams: Seams, run: Run) -> None:
             store=seams.store,
         )
     except MergeStateNotClean:
-        try:
-            pr_rebase(
-                seams.runner,
-                seams.script,
-                pr,
-                _worktree_of(run),
-                branch=run.branch,
-                store=seams.store,
-                clock=seams.clock,
-                sleeper=seams.sleeper,
-            )
-        except RebaseConflict:
-            # main moved under the merge and the rebase conflicts: the
-            # watch path's fixup task takes over (design §13). The table
-            # has no MERGING→FIXUP_RUNNING edge; the reconciliation
-            # writer walks MERGING→WATCHING, the table's conflict row
-            # then does WATCHING→FIXUP_RUNNING.
-            _reenter_watching(seams, run.run_id, "merge_rebase_reenter")
-            apply_transition(
-                seams.ledger,
-                store=seams.store,
-                clock=seams.clock,
-                run_id=run.run_id,
-                event=DispatchEvent(
-                    DispatchEventKind.WATCH_OUTCOME,
-                    outcome="conflict",
-                ),
-            )
-            return
-        except Transport:
-            # The merge-arm rebase's transport parks at MERGING (row 9).
-            raise
-        except HarnessError:
-            _fail(seams, run.run_id, "rebase_failed")
-            return
+        # D5 (chunk 14): main moved under the merge — re-enter watching
+        # only; the reconcile does the rebase. No inline rebase here:
+        # the old duplicated mechanism (two rebase sites, NEITHER
+        # re-pinning) was the bug's root.
         _reenter_watching(seams, run.run_id, "merge_rebase_reenter")
         return
     except WatchTimedOut:
