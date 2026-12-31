@@ -87,6 +87,13 @@ from harness.dispatch.scheduler import (
     run_ready_chunks,
 )
 from harness.dispatch.usage import aggregate_usage, usage_rows
+from harness.enforce import (
+    HOOK_DENY_EXIT,
+    Denied,
+    PayloadError,
+    decide,
+    parse_payload,
+)
 from harness.errors import ExitCode, HarnessError, Refused, Tooling, Usage, exit_code_for
 from harness.gates.status import GateStatus, gates_status
 from harness.gh.client import GhClient
@@ -2971,11 +2978,65 @@ VERBS_LLM: dict[tuple[str, str], VerbSpec] = {
     ),
 }
 
+
+def _run_enforce_check(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    """The PreToolUse decision (design §14, ruling Q5; stage-1 plan D1).
+
+    Exit contract note: the HOOK protocol owns the code — deny is 2
+    (ZCode maps a PreToolUse hook's exit 2 to ``permissionDecision:
+    "deny"``), deliberately colliding with this CLI's PENDING slot
+    because the caller is ZCode's hook runner, not a CLI consumer. The
+    deny reason goes to stderr (the hook consumer reads stderr first);
+    it names the verdict only — the payload is never echoed (§16)."""
+    payload_file = flags.get("payload_file")
+    try:
+        if isinstance(payload_file, str) and payload_file:
+            text = Path(payload_file).read_text(encoding="utf-8")
+        else:
+            text = sys.stdin.read()
+    except OSError as error:
+        raise Tooling(f"payload unreadable ({type(error).__name__})") from error
+    parsed = parse_payload(text)
+    if isinstance(parsed, PayloadError):
+        raise parsed
+    verdict = decide(parsed)
+    if isinstance(verdict, Denied):
+        sys.stderr.write(
+            f"[enforce] denied: {verdict.rule.value} — the invoked program is on the deny list\n"
+        )
+        return VerbOutput(
+            json_payload={"verdict": "Denied", "rule": verdict.rule.value},
+            headers=(),
+            rows=(),
+            raw_text="",
+            exit_code=HOOK_DENY_EXIT,
+        )
+    return VerbOutput(
+        json_payload={"verdict": "Allowed"},
+        headers=(),
+        rows=(),
+        raw_text="",
+        exit_code=int(ExitCode.OK),
+    )
+
+
+#: The chunk-11 enforcement verb (D1's wiring): ``--payload-file`` is
+#: the test and dry-run seam; stdin is the hook's real input.
+VERBS_ENFORCE: dict[tuple[str, str], VerbSpec] = {
+    ("enforce", "check"): VerbSpec(
+        noun="enforce",
+        verb="check",
+        schema="harness/enforce/check",
+        flags=(FlagSpec(name="--payload-file", dest="payload_file"),),
+        run=_run_enforce_check,
+    ),
+}
+
 #: The whole surface: foundation plus the chunk-2 gh verbs, chunk 3's
 #: store verbs, chunk 4's worktree/cache/gates verbs, the chunk-6
 #: commit verbs, the chunk-5 pr verbs, the chunk-7 llm/plan/prompt
-#: verbs, chunk 10's git verbs, chunk 8's dispatch verbs, and chunk 9's
-#: usage and status-view verbs.
+#: verbs, chunk 10's git verbs, chunk 8's dispatch verbs, chunk 9's
+#: usage and status-view verbs, and chunk 11's enforcement verb.
 VERBS: dict[tuple[str, str], VerbSpec] = {
     **_VERBS_FOUNDATION,
     **VERBS_GH,
@@ -2983,6 +3044,7 @@ VERBS: dict[tuple[str, str], VerbSpec] = {
     **VERBS_PR,
     **VERBS_WT,
     **VERBS_LLM,
+    **VERBS_ENFORCE,
     **VERBS_GIT,
     **VERBS_DISPATCH,
     **VERBS_USAGE,
