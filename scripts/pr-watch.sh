@@ -20,8 +20,9 @@
 #   1  at least one check FAILed (even if others are still pending)
 #   2  checks still pending (and none failed) — or wait timed out
 #   3  PR is BEHIND or DIRTY while no check failed
-#   4  usage or lookup error
+#   4  usage or precondition refusal
 #   5  rebase conflict (rebase aborted; resolve by hand)
+#   6  could not read the PR's state (lookup/transport)
 #
 # wait polls the status state every --interval (default 30 s) until no check
 # is pending, the PR becomes MERGED/CLOSED, mergeStateStatus becomes DIRTY,
@@ -43,7 +44,7 @@ REPO="D4id4los/taskboard"
 GH="${GH:-gh}"
 GIT="${GIT:-git}"
 
-readonly EX_OK=0 EX_FAIL=1 EX_PENDING=2 EX_BEHIND=3 EX_USAGE=4 EX_CONFLICT=5
+readonly EX_OK=0 EX_FAIL=1 EX_PENDING=2 EX_BEHIND=3 EX_USAGE=4 EX_CONFLICT=5 EX_LOOKUP=6
 
 usage() {
   sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'
@@ -95,15 +96,44 @@ fmt_duration() {
   fi
 }
 
-# fetch_state <pr> -> sets PR_JSON and CHECKS_JSON (globals)
+# gh_retry <args...>: run "$GH" with up to 3 attempts (2 s then 4 s
+# between them, the script's own sleep idiom), returning the last exit —
+# the internal bound that absorbs a transient lookup blip (#2465).
+gh_retry() {
+  local attempt
+  for attempt in 1 2 3; do
+    if "$GH" "$@"; then
+      return 0
+    fi
+    (( attempt < 3 )) && sleep $(( attempt * 2 ))
+  done
+  return 1
+}
+
+# git_retry <args...>: the same bound around "$GIT" (fetch and push
+# only; a conflicted rebase stays deterministic).
+git_retry() {
+  local attempt
+  for attempt in 1 2 3; do
+    if "$GIT" "$@"; then
+      return 0
+    fi
+    (( attempt < 3 )) && sleep $(( attempt * 2 ))
+  done
+  return 1
+}
+
+# fetch_state <pr> -> sets PR_JSON and CHECKS_JSON (globals); returns 1
+# when the lookup fails through its internal bound (the view AND the
+# checks read — a failed checks read is a failed lookup, never an empty
+# table) — the callers decide: status/rebase exit 6, wait absorbs (#2465).
 fetch_state() {
   local pr="$1"
-  PR_JSON="$("$GH" pr view "$pr" --repo "$REPO" --json \
-    state,mergeStateStatus,headRefName,baseRefName,headRefOid,mergeable)" \
-    || die "cannot read PR #$pr in $REPO"
-  CHECKS_JSON="$("$GH" pr checks "$pr" --repo "$REPO" \
-    --json name,state,link,startedAt,completedAt 2>/dev/null)" \
-    || CHECKS_JSON="[]"
+  PR_JSON="$(gh_retry pr view "$pr" --repo "$REPO" --json \
+    state,mergeStateStatus,headRefName,baseRefName,headRefOid,mergeable)" || return 1
+  CHECKS_JSON="$(gh_retry pr checks "$pr" --repo "$REPO" \
+    --json name,state,link,startedAt,completedAt 2>/dev/null)" || return 1
+  return 0
 }
 
 # checks_tsv -> classified checks as "CLASS<TAB>name<TAB>seconds<TAB>link"
@@ -226,7 +256,10 @@ cmd_status() {
     shift
   done
   [[ -n "$pr" ]] || usage_die
-  fetch_state "$pr"
+  fetch_state "$pr" || {
+    echo "pr-watch: cannot read PR #$pr in $REPO" >&2
+    exit "$EX_LOOKUP"
+  }
   print_status "$pr" "$json"
 }
 
@@ -250,7 +283,19 @@ cmd_wait() {
 
   local deadline=$(( $(date +%s) + timeout_min * 60 ))
   while :; do
-    fetch_state "$pr"
+    # A failed poll never ends the wait (#2465): the deadline is the
+    # only failure exit — the absorb path prints a progress line,
+    # honours the deadline (a persistent outage exits 2, never 4/6),
+    # sleeps the interval, and polls again.
+    if ! fetch_state "$pr"; then
+      printf '%s lookup failed, retrying\n' "$(date +%H:%M:%S)"
+      if (( $(date +%s) >= deadline )); then
+        echo "timed out after ${timeout_min}m"
+        exit "$EX_PENDING"
+      fi
+      sleep "$interval"
+      continue
+    fi
     local state mss tsv pass=0 fail=0 pending=0
     state="$(jq -r .state <<<"$PR_JSON")"
     mss="$(jq -r .mergeStateStatus <<<"$PR_JSON")"
@@ -298,7 +343,10 @@ cmd_rebase() {
   [[ -n "$pr" && -n "$worktree" ]] || usage_die
   [[ -d "$worktree" ]] || die "worktree not found: $worktree"
 
-  fetch_state "$pr"
+  fetch_state "$pr" || {
+    echo "pr-watch: cannot read PR #$pr in $REPO" >&2
+    exit "$EX_LOOKUP"
+  }
   local state head_oid head_branch base
   state="$(jq -r .state <<<"$PR_JSON")"
   head_oid="$(jq -r .headRefOid <<<"$PR_JSON")"
@@ -326,7 +374,14 @@ cmd_rebase() {
     local_branch="$("$GIT" rev-parse --abbrev-ref HEAD)"
   fi
 
-  "$GIT" fetch origin
+  # The fetch is could-not-check; the push is outcome-unknown (#2465 D5)
+  # — both retry through the same bound and exit 6 on exhaustion; the
+  # push's caller reconciles by reading. git rebase itself stays
+  # un-retried (a conflicted rebase is deterministic -> 5).
+  if ! git_retry fetch origin; then
+    echo "pr-watch: git fetch failed after 3 attempts" >&2
+    exit "$EX_LOOKUP"
+  fi
   if "$GIT" merge-base --is-ancestor "origin/$base" HEAD; then
     echo "already up to date with origin/$base — nothing to do, no push"
     exit "$EX_OK"
@@ -346,7 +401,10 @@ cmd_rebase() {
     exit "$EX_OK"
   fi
 
-  "$GIT" push --force-with-lease origin "$local_branch:$head_branch"
+  if ! git_retry push --force-with-lease origin "$local_branch:$head_branch"; then
+    echo "pr-watch: git push failed after 3 attempts — the push outcome is unknown" >&2
+    exit "$EX_LOOKUP"
+  fi
   echo "pushed $local_branch (now $("$GIT" rev-parse --short HEAD))" \
     "to $head_branch on PR #$pr"
 }
