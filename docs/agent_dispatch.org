@@ -395,3 +395,10 @@ verbs. Design:
 =.artifacts/plans/2026-12-29-pipeline-harness-design-plan.md=;
 dispatch:
 =.artifacts/plans/2026-12-29-pipeline-harness-implementation-dispatch-plan.md=.
+From the cutover (#2395, ruling Q5) dispatched stage sessions lose
+=gh=: the workspace =PreToolUse= hook denies =gh=, a bare =cargo=, and
+=git push= in every session rooted in this checkout, the dispatcher's
+included (its duties have harness verbs — =pr wait=, =pr merge=,
+=dispatch finish=, the =issue= verbs), and a stage's out-of-scope
+findings ride the hand-off block's =out_of_scope=, which the pipeline
+files search-first with the full label set.
