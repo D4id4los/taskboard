@@ -102,8 +102,16 @@ observable activity, so long silent commands kill working agents.
    its own session between stage 2's landing and stage 3's ship; CI's
    Code Coverage check runs it authoritatively on the PR.
 2. *Stage 3's scope ends at PR-open*: the stage-3 agent rebases,
-   reviews, fixes, pushes, opens the PR, and reports — it does NOT
-   watch CI. The dispatcher owns `gh pr checks --watch`, the
+   reviews, fixes, and reports. Shipping splits by world (ruling
+   Q5, 2026-12-29; #2461): in a harness-dispatched run NO stage
+   pushes or opens a PR — after the stage's local facts verify,
+   the orchestrator pushes the branch and opens the PR through
+   the harness's `pr open` path, then owns the watch (the
+   unattended merge of ruling A1 runs from there); in an
+   interactive/by-hand protocol run the stage-3 agent pushes the
+   branch (`--force-with-lease` when needed, never plain
+   `--force`), opens the PR, and reports the URL. The dispatcher
+   owns `gh pr checks --watch` either way, the
    `mergeStateStatus CLEAN` verification, teardown, and at-merge issue
    closures.
 3. *Any command a subagent expects to exceed ~5 minutes runs
@@ -207,10 +215,12 @@ skill instead of restating the verbs' documentation.
    AGENTS rules **plus the mandate below**, re-runs whatever gates
    apply (fast gate per the discipline above), implements fixes for
    every finding on the branch (amend/reword, never duplicate-subject
-   fixups). **Its scope ends at PR-open**: push the branch, open the
-   PR to `main` with `gh`, and report the URL — the *dispatcher* owns
-   `gh pr checks --watch` (any failing check is a finding: the
-   dispatcher sends it back or fixes it), the `mergeStateStatus CLEAN`
+   fixups). **Its scope ends at PR-open** (interactive/by-hand
+   protocol): push the branch, open the PR to `main` with `gh`, and
+   report the URL. Under harness dispatch no stage ships: after the
+   stage's local facts verify, the orchestrator pushes and opens the
+   PR (ruling Q5; #2461). Either way the *dispatcher* owns the CI
+   watch, the `mergeStateStatus CLEAN`
    verification (`BEHIND`/`DIRTY` ⇒ rebase, push `--force-with-lease`,
    repeat), **the teardown** — from the project root, `git -C
    /home/viktoria/src/taskboard worktree remove --force
@@ -296,7 +306,7 @@ You are the stage-2 IMPLEMENTATION agent for chunk <N> of <dispatch-plan short n
 2. <Implement | Execute | Research> exactly per the approved plan, TDD where code is involved, every commit standalone (rebase-merge hygiene). When a chunk changes committed goldens, the golden re-baseline rides the SAME commit as the behaviour change it witnesses (a split produces a red intermediate commit under rebase merges; PNG review extracts both images from the single commit's tree and compares against the parent). A plan that names a golden regeneration cites the sanctioned spelling -- `scripts/regen-atlas-goldens.sh <job>` for the atlas tiers, or the journeys tier's documented targeted per-test run in `docs/testing_strategy.org` §7 -- and never spells an atlas regeneration as a hand-inlined `TASKBOARD_REGEN_GOLDENS=1 ...` command (#2271). <Chunk-specific hard rules: SPDX headers, #![forbid(unsafe_code)] boundaries, no sleeps in tests, hermetic-only tests, no text assertions, scratch code never lands, etc.>
 3. Run the full gate suite from AGENTS.md §10 and make it green <research chunks: whatever gates apply — the pre-commit hooks run regardless>.
 4. <Bookkeeping this chunk owns — backlog ✅ DONE / annotations, ADRs, architecture.org/README amendments — or: do NOT touch the backlog origin entries, chunk <M> lands them.>
-5. No push, no PR — shipping is stage 3's last task. Never push to or merge main.
+5. No push, no PR. Shipping is not a stage task: a harness-dispatched run's orchestrator opens the PR after the stage reports (ruling Q5; #2461); the interactive protocol's stage 3 ships as its last task.
 6. Backlog issues: open/comment on `backlog:` GitHub issues autonomously for any out-of-scope finding (AGENTS §7 standing authorization) — "no push" never means "no issues"; list the issue numbers in your report.
 
 Report: per-gate results, any deviation from the plan and why.
@@ -312,7 +322,7 @@ You are the stage-3 REVIEW agent for chunk <N> of <dispatch-plan short name> (br
 3. <Code-quality | Evidence & artefact> mandate: <spell out the applicable one in full — copy verbatim from §1 of this dispatch plan.>
 4. Re-run the full gate suite yourself (AGENTS §10); any failure is a finding.
 5. Fix every issue directly on the branch (amend/reword — no duplicate-subject fixups).
-6. Ship: push the branch, open the PR to main with gh, then gh pr checks --watch; any failing check is a finding — diagnose, fix, push --force-with-lease, repeat until all checks are green. <main is protected: never merge yourself; the dispatcher merges on green (AGENTS §8).>
+6. Ship (interactive/by-hand protocol only — under harness dispatch do NOT push or open a PR: the orchestrator ships after your report verifies, ruling Q5 #2461): push the branch (`--force-with-lease` when needed, never plain `--force`), open the PR to main with gh, and report the URL. Do not watch checks — the dispatcher owns the watch and sends any failing check back as a finding; diagnose, fix, push `--force-with-lease`, repeat until all checks are green.
 7. Backlog issues: open/comment on `backlog:` GitHub issues autonomously for any out-of-scope finding (AGENTS §7 standing authorization) — "no push" never means "no issues"; list the issue numbers in your report.
 8. Teardown: from the project root, git -C /home/viktoria/src/taskboard worktree remove --force ../taskboard-WT-<branch> (everything is pushed; a resuming round starts a fresh <branch>-v2 branch per AGENTS §8 — never recreates on the landed branch). Confirm with git worktree list that the removed path was the intended one.
 
