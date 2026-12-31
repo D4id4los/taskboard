@@ -16,11 +16,15 @@ full law `docs/agent_dispatch.org` §2)*
 1. *The coverage trio never runs inside a subagent*; CI's Code
    Coverage job is the oracle (operator ruling 2026-12-04). No
    `cargo mutants` anywhere (operator ruling 2026-12-16).
-2. *Stage 3's scope ends at PR-open*: the stage-3 agent rebases,
-   reviews, fixes, pushes, opens the PR and reports. The dispatcher
-   owns the CI watch, the `mergeStateStatus CLEAN` verification, the
-   merge on green (operator ruling 2026-12-29), the teardown and the
-   at-merge issue closures.
+2. *Stage 3's scope ends at PR-open*: shipping splits by world
+   (ruling Q5, 2026-12-29; #2461) — in a harness-dispatched run no
+   stage pushes or opens a PR: the orchestrator ships after the
+   stage's local facts verify. In an interactive/by-hand protocol
+   run the stage-3 agent pushes the branch (`--force-with-lease`
+   when needed, never plain `--force`) and opens the PR. The
+   dispatcher owns the CI watch, the `mergeStateStatus CLEAN`
+   verification, the merge on green (operator ruling 2026-12-29),
+   the teardown and the at-merge issue closures.
 3. *Any command a subagent expects to exceed ~5 minutes runs
    backgrounded* with short interleaved polls and useful work between
    polls; the agent commits all landed work BEFORE any wait. *Flock
