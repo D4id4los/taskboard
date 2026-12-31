@@ -230,6 +230,13 @@ decisions the original already recorded. If resumption is impossible
 (quota exhausted), the fallback is a fresh agent seeded with the
 landed-state summary, not a from-scratch prompt.
 
+A transport park (#2465, 2026-12-31): when the harness's GitHub/git
+touch points exhaust their bounded retries mid-walk, the run's row
+stays in its state and the verb ends pending (exit 2) with a
+`dispatch.park` NOTE — resuming it re-reads the world's facts and
+continues; no stage of the run is re-run, no ledger surgery is
+needed.
+
 * 5. Prompt organisation (what a dispatch plan must carry)
 
 - *Verbatim prompts*: every stage prompt is complete and paste-ready;

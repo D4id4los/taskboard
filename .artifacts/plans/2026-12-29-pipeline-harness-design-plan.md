@@ -506,7 +506,14 @@ Actor: **agent** = read-only, safe to expose in a stage prompt;
 - **Retry policy.** Transport errors and 5xx: bounded exponential
   backoff (base 2 s, five attempts). `X-RateLimit-Remaining: 0` → the
   typed `RateLimited(reset_at)`, no retry. Other 4xx: no retry, typed
-  error. Every attempt is a `gh.read`/`gh.write` event.
+  error. Every attempt is a `gh.read`/`gh.write` event. Chunk 13
+  (#2465, 2026-12-31): the bound extends past the client's own reads —
+  `pr-watch.sh` retries its lookups internally (3 attempts) and its
+  wrappers re-try a transport-classified child through the injected
+  `Sleeper` under the same `GhPolicy` defaults; the script's
+  lookup/transport failure is exit 6, a class the wrappers map to
+  `Transport` (usage stays 4; #2417 records the precondition-refusal
+  renumbering).
 - **Idempotency.** Each write computes a key `uuid5(verb, number,
   canonical payload)`. Comments and bodies embed an HTML comment
   `<!-- harness:<key> -->`; before a write or a replay the client
@@ -959,7 +966,10 @@ again; at most three attempts, then `failed(fixup_exhausted)`.
 `BehindOrDirty` → `pr rebase` → `RebaseConflict` → a fixup agent with
 the rebase task → `pr watch`. `PendingTimeout` → `failed(
 watch_timeout)` with the PR URL; `dispatch resume` re-enters at
-`watching`.
+`watching`. A transport failure at any touch point never transitions
+the row: the arm parks with a `dispatch.park` NOTE (verdict pending,
+exit 2) and `dispatch resume` continues from fresh facts — a write's
+unknown outcome is always reconciled by reading first (#2465).
 
 **Compressed mode** (§7 of the law): `--compressed` runs stage 2
 only, for a chunk whose plan row is marked docs-only. Chunk 9.
