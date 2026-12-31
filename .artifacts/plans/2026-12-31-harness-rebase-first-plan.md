@@ -172,19 +172,23 @@ BEFORE any CI watch child is spawned: the WATCHING arm runs the script's
 local ancestry check is the detector ("already up to date … exit 0" is
 the no-rebase-need report the operator's instruction names) — so a
 rebase that will be required is performed immediately, and the watch
-starts once, on a pushed head with no rebase pending. After a reconcile
-that moved the lane's head, the walk re-pins `verified_sha` to the lane's
-new HEAD (one NOTE), so the head the watch validates is the head the
-merge guard expects; the merge guards themselves are byte-unchanged and
-still refuse a head that drifted for any OTHER reason. `main` moving
-during a watch keeps both late surfaces — the watch's `BehindOrDirty`
-and the merge guard's `MergeStateNotClean` — and both now re-enter
-`watching`, where the same reconcile rebases and re-pins; `_merge`
-drops its own inline `pr_rebase` (one place rebases). A transport
-failure inside the reconcile parks at `WATCHING` with chunk-13's exact
-semantics; a rebase conflict routes to the fixup round through the
-EXISTING `conflict` transition row. The transition table stays at 31
-rows; the ledger schema is untouched; no state is added or renamed.
+starts once, on a pushed head with no rebase pending. `verified_sha`
+becomes what it always meant: the head the WALK itself last put on the
+PR — the ship's push (pinned by `_record_pr_facts` today), a fixup
+round's push (NEW: the round re-pins right after its successful
+`push_branch`, D11), and a performed rebase (the reconcile's re-pin) —
+so the head every watch validates and the merge guard expects is the
+walk's own last pin; a lane head that differs from that pin for any
+other reason stays foreign drift and `HeadDrifted` keeps refusing it
+(the guards are byte-unchanged). `main` moving during a watch keeps
+both late surfaces — the watch's `BehindOrDirty` and the merge guard's
+`MergeStateNotClean` — and both now re-enter `watching`, where the same
+reconcile rebases and re-pins; `_merge` drops its own inline
+`pr_rebase` (one place rebases). A transport failure inside the
+reconcile parks at `WATCHING` with chunk-13's exact semantics; a rebase
+conflict routes to the fixup round through the EXISTING `conflict`
+transition row. The transition table stays at 31 rows; the ledger
+schema is untouched; no state is added or renamed.
 
 ## 3. Decisions (each with its recorded reason)
 
@@ -244,29 +248,42 @@ rows 13-18, 25-26 staying green byte-unchanged).
 
 ### D3 — The re-pin: a before/after head comparison around the walk's OWN rebase child, never a `_record_pr_facts` re-run
 
+**The semantics, stated once (amended per the dispatcher's F1):**
+`verified_sha` is the head the WALK itself last put on the PR — the
+ship's push (pinned at PR-open by `_record_pr_facts`, :1276), a fixup
+round's push (re-pinned by D11), and a performed rebase (this
+decision). That head is what the following watch validates and what
+the merge guard expects. Every walk-own push re-pins; a lane head that
+differs from the last walk-own pin for any OTHER reason is foreign
+drift, and `HeadDrifted` stays its correct refusal.
+
 The helper reads the lane's HEAD through the runner (`git -C <worktree>
 rev-parse HEAD` — a real, local child) BEFORE the `pr_rebase` child and
 again AFTER it. Re-pin rule: `update_run(verified_sha=head_after)` plus
-one NOTE `{"verb": "dispatch.repin", "from": <old>, "to": <new>}` — if
-and only if `head_before == row.verified_sha` AND `head_after !=
-head_before`. The first conjunct is the whole law: a head movement
-observed DURING the harness's own `pr_rebase` child is the walk's own
-rebase; a lane head that differs from `verified_sha` at entry moved
-OUTSIDE the walk (a human reset), and adopting it would silently
-launder foreign drift past the merge guard. In that case the helper
-re-pins NOTHING, logs the rebase NOTE, proceeds to the watch, and
-`_first_guard`'s `HeadDrifted` refusal (`merge.py:256-257`) does its
-job unchanged — the guard is NOT weakened by this chunk; the fix is the
-re-pin. `verified_sha` NULL at `watching` is out-of-shape (both writers
-fact 2 always set it): treated as foreign drift, refused at the merge,
-recorded here. *Why not re-running `_record_pr_facts`*: it would cost a
-`gh` read (`pull_get`) per rebase, and it entangles the re-pin with the
-chunk-link bookkeeping (fact 9) — the tight helper has zero network
-reads and one purpose. A no-op or up-to-date reconcile (`head_before ==
-head_after`) writes nothing (one NOTE `dispatch.rebase outcome=
-"uptodate"`); a moved head logs `dispatch.rebase outcome="rebased"`
-first, so the trail shows every rebase the walk performed (the
-operator's "the trail shows it").
+one NOTE `{"verb": "dispatch.repin", "source": "rebase", "from": <old>,
+"to": <new>}` — if and only if `head_before == row.verified_sha` (the
+row's last walk-own pin) AND `head_after != head_before`. The first
+conjunct is the whole law: a head movement observed DURING the
+harness's own `pr_rebase` child is the walk's own rebase; a lane head
+that differs from the last walk-own pin at entry moved OUTSIDE the
+walk (a human reset), and adopting it would silently launder foreign
+drift past the merge guard. In that case the helper re-pins NOTHING,
+logs the rebase NOTE, proceeds to the watch, and `_first_guard`'s
+`HeadDrifted` refusal (`merge.py:256-257`) does its job unchanged —
+the guard is NOT weakened by this chunk; the fix is the re-pin.
+`verified_sha` NULL at `watching` is out-of-shape (both writers fact 2
+always set it): treated as foreign drift, refused at the merge,
+recorded here. *Why not re-running `_record_pr_facts`*: it would cost
+a `gh` read (`pull_get`) per rebase, and it entangles the re-pin with
+the chunk-link bookkeeping (fact 9) — the tight helper has zero
+network reads and one purpose. A no-op or up-to-date reconcile
+(`head_before == head_after`) writes nothing (one NOTE
+`dispatch.rebase outcome="uptodate"`); a moved head logs
+`dispatch.rebase outcome="rebased"` first, so the trail shows every
+rebase the walk performed (the operator's "the trail shows it"). The
+`dispatch.repin` NOTE carries `source` (`"rebase"` here, `"fixup"` in
+D11, the ship's historical pin reads as the implicit third producer)
+so the trail names the walk-own act each pin followed.
 
 ### D4 — Bounded repetition: ONE reconcile per watch entry, then the watch runs regardless
 
@@ -332,7 +349,7 @@ child itself is unchanged (:1173-1174). The park touch token `"rebase"`
 (:1198-1199 today) disappears from the walk — the reconcile parks as
 `touch="reconcile"` everywhere (one token for the one mechanism; the
 NOTE payload is a trail field, not a typed contract; the E8 test row
-updates accordingly, §4 Phase B, no weakening — its park/resume
+updates accordingly, §4 Phase C, no weakening — its park/resume
 assertions are preserved verbatim).
 
 ### D7 — The fixup round's pre-rebase gates: accepted for this chunk, recorded
@@ -349,7 +366,7 @@ existing machinery; adding a post-rebase gates re-run inside the walk
 would duplicate CI's job on the box's budget for a case the fixup loop
 already owns. Recorded so stage 3 checks the reasoning, not the code.
 
-### D8 — Law edits and untouched surfaces (exact texts)
+### D8 — Law edits and untouched surfaces (exact texts; amended for the walk-own-pin semantics, F1)
 
 1. **Design plan §13, the fixup-loop paragraph** (after the
    "`BehindOrDirty` → `pr rebase` … `pr watch`" sentence, before the
@@ -358,19 +375,25 @@ already owns. Recorded so stage 3 checks the reasoning, not the code.
    > Chunk 14 (#2472, 2026-12-31): every entry to `watching` first
    > reconciles with the base — the arm runs `pr rebase` before any
    > watch child (the script's own ancestry check is the detector;
-   > "already up to date" is its no-rebase-need report), a performed
-   > rebase re-pins `verified_sha` to the lane's new HEAD before the
-   > watch starts, and only then does the watch run — the walk never
-   > watches a head it can already see must be rebased. `main` moving
-   > during a watch still surfaces (`BehindOrDirty` at the watch,
-   > `MergeStateNotClean` at the merge); both re-enter `watching`,
-   > where the same reconcile runs; a rebase performed by the walk is
-   > the only thing that re-pins the verified head — any other head
-   > drift stays the merge guard's `HeadDrifted` refusal.
+   > "already up to date" is its no-rebase-need report), and only then
+   > does the watch run — the walk never watches a head it can already
+   > see must be rebased. `verified_sha` is the head the walk itself
+   > last put on the PR — the ship's push, a fixup round's push, a
+   > performed rebase — and every one of those walk-own pushes re-pins
+   > it before the next watch, so the head the watch validates is
+   > always the head the merge guard expects; `main` moving during a
+   > watch still surfaces (`BehindOrDirty` at the watch,
+   > `MergeStateNotClean` at the merge), and both re-enter `watching`,
+   > where the same reconcile runs. Any other head drift stays the
+   > merge guard's `HeadDrifted` refusal.
 
-2. **Design plan §10, the merge bullet's last sentence** ("A refusal
-   from GitHub is the typed `MergeRefused(reason)`; a strict-policy
-   refusal means `main` moved, and the caller rebases and re-enters at
+2. **Design plan §10, the merge bullet**: the guard list's
+   `HeadDrifted(expected, actual)` parenthetical ("the PR head is not
+   the SHA stage 3 verified") becomes "(the PR head is not the SHA the
+   walk itself last pinned — its ship push, fixup push, or rebase;
+   chunk 14 #2472)", and the bullet's last sentence ("A refusal from
+   GitHub is the typed `MergeRefused(reason)`; a strict-policy refusal
+   means `main` moved, and the caller rebases and re-enters at
    `watching`.") becomes:
 
    > A refusal from GitHub is the typed `MergeRefused(reason)`; a
@@ -433,6 +456,78 @@ existing watch-reaching test gains. No production code is test-aware;
 the suite's no-network audit (chunk-13 D10) still holds (the factory
 runs real LOCAL git only).
 
+**The fixup producer needs no new machinery** (amended per F1): the
+fixture idiom already exists — the test-local `fixer_amends` playbook
+hook (`test_dispatch_orchestrator.py:472-487`: write a distinct token
+to `harness/src/fixture.py`, `git commit -q --amend`) lands the fixer's
+commit in the lane, and `_fixup_round`'s `push_branch` child is REAL
+git in the fixture (a `git`-prefix child falls through to
+`RealRunner`, `intercept.py:118`), so the pushed head — and every lazy
+document and `rev-parse` after it — already reports the fixer's head.
+The reason the suite never saw the bug on this producer is
+distributional, not mechanical: the fixup tests either arm a fixer
+that commits NOTHING (:524, :1119) or — when the fixer does amend
+(:485-487) — run `no_merge=True`, so the walk parks at
+`READY_FOR_MERGE` and `_first_guard` never compares. The new Phase B
+tests combine the two halves the suite kept apart: a committing fixer
+AND a merge.
+
+### D11 — The fixup round's push is a walk-own push: it re-pins too (added for the dispatcher's F1)
+
+**The finding, accepted**: `_fixup_round` pushes the lane — the fixer's
+commits — through `push_branch` (:872-880), and the row takes
+`FIXUP_PUSHED` (:1230-1238) into `watching` with `verified_sha` still
+at the PR-open head (the only writers on main are fact 2's two). As
+first written, D3's first conjunct then classified the walk's OWN
+fixup head as foreign drift at every post-fixup reconcile entry — no
+re-pin, `HeadDrifted` at the merge, a FAILED unresumable row — i.e.
+the walk could never merge a PR that went through its own fixup loop,
+the loop whose purpose is to end in a merge (design §13). The risk
+note "every walk-produced row satisfies `verified_sha` == lane head at
+entry" was false for this producer; this decision replaces it.
+
+**The mechanism**: a re-pin right after `_fixup_round`'s successful
+`push_branch`, inside the same `if clean:` branch (:870-885), before
+the `dispatch.fixup` NOTE (:886-893): read the lane's HEAD through the
+runner, and when it differs from the row's `verified_sha`,
+`update_run(verified_sha=<head>)` + one NOTE
+`{"verb": "dispatch.repin", "source": "fixup", "from": <old>,
+"to": <new>}` — the same write-and-NOTE spelling as D3's, shared as
+one tiny helper (`_repin_verified_head(seams, run_id, *, source, new)`)
+with the PRODUCER-SPECIFIC gate at each call site: the reconcile keeps
+D3's two-conjunct gate (pin only the walk's own rebase's movement);
+the fixup call is gated on `head != verified` only, because reaching
+it at all means the walk's own push just succeeded. D3 itself needs no
+rule change beyond its wording — the fixup re-pin restores its first
+conjunct (`head_before == row.verified_sha`) at every post-fixup
+reconcile entry. The fixer that committed nothing leaves the head
+equal to the pin: no write, no NOTE (the helper's comparison).
+
+**The two ordering questions, answered**:
+1. *A fixup push that lands while `main` moved*: the pin follows the
+   push — `_fixup_round` re-pins to the fixer's head FIRST, the row
+   re-enters `watching`, and the reconcile then rebases onto the moved
+   `main` and re-pins AGAIN (`source: "fixup"` then
+   `source: "rebase"`, two NOTEs, the trail shows both acts in order).
+   Pinning before the reconcile is what restores D3's conjunct; the
+   reverse order would re-create the F1 bug one layer down.
+2. *A failed `push_branch`*: the pin is untouched — the re-pin sits
+   strictly after the push's success. A `Transport` raise parks at
+   `FIXUP_RUNNING` (chunk-13 D7's consumed-attempt semantics,
+   unchanged) and a `HarnessError` fails `fixup:<Type>`; neither
+   reaches the re-pin, and nothing reached the PR, so the last
+   walk-own pin (the ship's) remains the truth.
+
+**Why not one unconditional mechanism tracking "the walk's own push"
+across producers**: the producers differ in what they can observe —
+the reconcile sees the before/after of ITS child and must distinguish
+foreign drift; the fixup round owns its push outright. Two call sites,
+one helper, per-producer gates: three lines of gate logic instead of a
+producer-tagged write path threaded through both arms. Recorded and
+rejected: re-running `_record_pr_facts` after the fixup push (D3's
+rejection applies verbatim — a `gh` read and entangled bookkeeping to
+write one column).
+
 ## 4. TDD plan — behaviours, named tests, RED→GREEN
 
 Rules in force (design §15; AGENTS §5 applied to Python): typed
@@ -457,7 +552,7 @@ rebase child, before/after head reads, the re-pin rule, the
 `dispatch.rebase`/`dispatch.repin` NOTEs, the conflict event on
 `RebaseConflict`, the `touch="reconcile"` park, `_fail("rebase_failed")`
 on `Usage`/`Tooling`) called at the TOP of the WATCHING arm; the arm's
-conflict path keeps its OLD inline shape in this commit (Phase B
+conflict path keeps its OLD inline shape in this commit (Phase C
 reroutes it) — so the only behavioural delta here is the new entry
 step.
 
@@ -519,43 +614,90 @@ watch ENTRY).
   exist to NOT re-pin); written to pin the boundary the same commit
   introduces.
 
-### Phase B — the conflict path reroutes through the re-entry (commit 2: `orchestrator.py` + the three updated tests + one new)
+### Phase B — the fixup round's push re-pins (commit 2: `dispatch/orchestrator.py`'s `_fixup_round` + three new tests; D11, the dispatcher's F1)
+
+Production: the re-pin after `_fixup_round`'s successful `push_branch`
+(:870-885, before the `dispatch.fixup` NOTE :886-893) — the shared
+`_repin_verified_head(seams, run_id, *, source, new)` write-and-NOTE
+helper (D3's NOTE gains `source`; the reconcile's call passes
+`source="rebase"` behind its two-conjunct gate), the fixup call gated
+on `head != verified` only (D11).
+
+- **B1 (RED)** `test_fixup_push_repins_and_merges_when_up_to_date` —
+  full merge walk (`no_merge=False`); the fixer arms the
+  `fixer_amends` playbook hook (:472-487's idiom, a distinct token) so
+  the round lands a commit; scripting: ship children, entry reconcile
+  uptodate, watch failing, the round's reads (two FAIL statuses,
+  diffstat, pull), gates, the REAL push (the fixer's head H2 reaches
+  the PR), entry reconcile uptodate, green watch, merge children.
+  Asserts: one `dispatch.repin` NOTE with `source == "fixup"`,
+  `from` == the PR-open head, `to` == H2; the row's `verified_sha` ==
+  H2 (`world.head()`); the merge snapshot's document head equals the
+  pinned head (the merge runs at H2 with NO `HeadDrifted`); outcome
+  `DONE`; `fixup_attempts == 1`; the fixup push argv unchanged (the
+  :504-512 pin preserved). RED against Phase A's code: no fixup re-pin
+  exists — `verified_sha` stays the PR-open head and the merge refuses
+  `merge_refused:HeadDrifted`.
+- **B2 (RED)** `test_fixup_push_then_behind_reconciles_repins_and_merges`
+  — the same shape, but after the fixup push the entry reconcile
+  REBASES (`script_reconcile_rebases()` — `main` moved during the
+  round): re-pinned to the fixer's head (B1's NOTE) and then to the
+  rebased head (a second NOTE, `source == "rebase"`); the final
+  `verified_sha` == the rebased head; exactly two `wait` children;
+  outcome `DONE`; NO `HeadDrifted` anywhere. RED: same missing re-pin
+  — and D3's gate would additionally skip the reconcile's re-pin
+  (head_before H2 != verified H1), leaving the stale PR-open pin at
+  the merge.
+- **B3 (RED)** `test_foreign_drift_after_a_fixup_round_still_refuses` —
+  the walk-own-pin boundary on this producer: run the B1 shape to the
+  fixup re-pin (`verified_sha` == H2), then a FOREIGN commit in the
+  lane (the test's own amend hook, a third token — a human's unpushed
+  commit), uptodate reconcile, green watch, merge children. Asserts:
+  NO second `dispatch.repin` NOTE; outcome `FAILED` with
+  `error_reason == "merge_refused:HeadDrifted"` — a lane head that
+  differs from the LAST WALK-OWN pin for any other reason is still
+  foreign drift (A5's refusal extended to the post-fixup state; the
+  guard is not weakened in either direction). RED: fails only in
+  composition (without B's re-pin the precondition state cannot even
+  be built — the test pins the boundary the same commit introduces).
+
+### Phase C — the conflict path reroutes through the re-entry (commit 3: `orchestrator.py` + the three updated tests + one new)
 
 Production: the WATCHING arm's inline conflict block (:1175-1201)
 becomes D6's NOTE + `continue`; `touch="rebase"` disappears (D6).
 
-- **B1 (RED)** `test_midwatch_conflict_rebases_on_reentry_and_repins` —
+- **C1 (RED)** `test_midwatch_conflict_rebases_on_reentry_and_repins` —
   entry uptodate; the watch child exits 3 with a BEHIND status read;
   then `script_reconcile_rebases()`; then a green watch; merge
   children; `no_merge=False`. Asserts: exactly ONE
   `dispatch.watch_event` NOTE (`outcome == "conflict"`); the
   re-entry's `rebase` child precedes the SECOND `wait` child (the
   per-entry bound of D4: one rebase per entry, then the watch);
-  `dispatch.repin` present (`verified_sha` == the new head); outcome
-  `DONE`; total `wait` children == 2. RED today: the arm's inline
-  rebase consumes the moving child BEFORE re-entering, and the trail
-  NOTE does not exist.
-- **B2 (UPDATE, stays green)** `test_conflict_path_rebase_then_watch`
+  `dispatch.repin` present (`source == "rebase"`, `verified_sha` ==
+  the new head); outcome `DONE`; total `wait` children == 2. RED at
+  Phase B's code: the arm's inline rebase consumes the moving child
+  BEFORE re-entering, and the trail NOTE does not exist.
+- **C2 (UPDATE, stays green)** `test_conflict_path_rebase_then_watch`
   (:569-582) — the scripted order changes (the moving/uptodate rebase
   now fires at the re-entry reconcile); the outcome assertions
   (`READY_FOR_MERGE`, one rebase argv present, zero fixer spawns) are
   preserved verbatim. No-weakening note rides the commit body.
-- **B3 (UPDATE, stays green)** `test_rebase_conflict_becomes_fixup`
+- **C3 (UPDATE, stays green)** `test_rebase_conflict_becomes_fixup`
   (:585-599) — the exit-5 child is now consumed by the re-entry's
   reconcile; the fixer round follows; `fixer spawn == 1`,
   `READY_FOR_MERGE` preserved.
-- **B4 (UPDATE, stays green)** `test_conflict_rebase_transport_parks_at_watching`
+- **C4 (UPDATE, stays green)** `test_conflict_rebase_transport_parks_at_watching`
   (:1520-1548) — the five exit-6 children now belong to the re-entry
   reconcile; the park assertion flips `touch` `"rebase"` →
   `"reconcile"` (D6's recorded token change); parked-at-`WATCHING`,
   `error_reason` NULL, resume-completes assertions preserved.
 
-### Phase C — `_merge`'s late path simplifies (commit 3: `orchestrator.py` + one new test, one update, one new resume test)
+### Phase D — `_merge`'s late path simplifies (commit 4: `orchestrator.py` + one new test, one update, one new resume test)
 
 Production: D5 — `MergeStateNotClean` → `_reenter_watching` only; the
 inline rebase block (:936-969) is removed.
 
-- **C1 (RED)** `test_merge_late_behind_reenters_and_reconcile_repins` —
+- **D1t (RED)** `test_merge_late_behind_reenters_and_reconcile_repins` —
   THE REGRESSION TEST for the latent bug. Entry uptodate; green watch;
   merge snapshot says BEHIND (`script_status(merge_state="BEHIND")`,
   the :1124 idiom) so the guard refuses `MergeStateNotClean` before any
@@ -563,37 +705,40 @@ inline rebase block (:936-969) is removed.
   children; `no_merge=False`. Asserts: outcome `DONE` with NO
   `merge_refused:HeadDrifted` anywhere in `error_reason` history (the
   row ends DONE — the stale-`verified_sha` bug cannot recur);
-  `dispatch.repin` present; the final `verified_sha` == the lane's new
-  head; `merge` argv count == 1; total `wait` children == 2. RED today
-  (with Phase A/B landed but `_merge` unchanged): `_merge`'s inline
-  rebase consumes the moving child and re-enters WITHOUT the re-pin —
-  the second merge refuses `HeadDrifted` → FAILED.
-- **C2 (RED)** `test_resume_into_watching_reconciles_first` — the
+  `dispatch.repin` present (`source == "rebase"`); the final
+  `verified_sha` == the lane's new head; `merge` argv count == 1; total
+  `wait` children == 2. RED at Phase C's code (`_merge` unchanged):
+  `_merge`'s inline rebase consumes the moving child and re-enters
+  WITHOUT the re-pin — the second merge refuses `HeadDrifted` → FAILED.
+- **D2t (RED)** `test_resume_into_watching_reconciles_first` — the
   trial's exact shape: craft the row at `watching` (the `_parked_run`
   :774-788 idiom, state forced to `watching`, `verified_sha` = the
   lane head, `pr` set, `no_merge=0`), script the moving rebase, one
   green watch, the merge children; `resume_run`. Asserts: the first
   `bash` child of the resume is the `rebase` child; `dispatch.repin`
-  present; exactly one `wait` child; outcome `DONE`; final
-  `verified_sha` == `world.head()`. RED today: the resume walks
-  straight into the watch (the moving child consumed by it → the head
-  moves un-pinned → `HeadDrifted` at the merge).
-- **C3 (UPDATE, stays green)** `test_merge_rebase_conflict_becomes_fixup`
+  present (`source == "rebase"`); exactly one `wait` child; outcome
+  `DONE`; final `verified_sha` == `world.head()`. RED at Phase C's
+  code: the resume walks straight into the watch (the moving child
+  consumed by it → the head moves un-pinned → `HeadDrifted` at the
+  merge).
+- **D3t (UPDATE, stays green)** `test_merge_rebase_conflict_becomes_fixup`
   (:1117-1152) — the merge-arm exit-5 child disappears (D5); the
   conflict surfaces at the re-entry reconcile (the exit-5 child moves
   there in the scripted queue); the fixer round follows; assertions
   preserved: merge argv count == 1 (the guard refused pre-call),
   fixer spawn == 1, `fixup_attempts == 1`, outcome `DONE`. No-weakening
-  note rides the commit body.
+  note rides the commit body. (The round's fixer commits nothing here —
+  :1119 has no `on_exit` — so the D11 re-pin is a no-op and the test's
+  ledger assertions are untouched by Phase B.)
 
-### Phase D — the law edits (commit 4: the design plan only)
+### Phase E — the law edits (commit 5: the design plan only)
 
 D8.1 and D8.2's two texts, one commit, no test; no gates beyond the
 pre-commit hooks. `docs/agent_dispatch.org`, the template, the digests
 and the skill are untouched (D8.3-D8.4, recorded here as the review's
 diff-shape expectation).
 
-### Phase E — the pins that stay green without edits (recorded, no commit)
+### Phase F — the pins that stay green without edits (recorded, no commit)
 
 - `test_dispatch_table.py::test_table_rows_carry_citations` (:95, the
   31-row pin) — stays green untouched: the proof no row landed (the
@@ -613,7 +758,9 @@ diff-shape expectation).
   extends — `harness/src/harness/dispatch/orchestrator.py` (the
   WATCHING arm :1170-1208, `_merge` :914-998, `_reenter_watching`
   :900-912, `_record_pr_facts` :1265-1280, `_park_transport` :295-313,
-  `_drive_guarded` :1301-1317), `harness/src/harness/pr/watch.py`
+  `_drive_guarded` :1301-1317, `_fixup_round` :823-894 — the push at
+  :870-885 and the `dispatch.fixup` NOTE at :886-893 bracket D11's
+  re-pin), `harness/src/harness/pr/watch.py`
   (`pr_rebase` :469-507, `pr_wait` :387-447,
   `script_child_retrying` :79-104), `pr/merge.py` (`_first_guard`
   :243-268 — READ-ONLY, the guards are pinned), `pr/merge_watch.py`
@@ -623,19 +770,24 @@ diff-shape expectation).
   `test_dispatch_table.py` (the 31-row pin),
   `test_dispatch_ledger.py`, `test_pr_watch.py`, `test_pr_merge.py`,
   `test_cli_pr.py`, and every outcome assertion of the five
-  shape-changing orchestrator tests (fact 10) — the scripted-queue
-  updates may reorder children but must preserve each test's outcome,
-  count and payload assertions, with the no-weakening note in the
-  commit body when a scripted order changes.
+  shape-changing orchestrator tests (fact 10) plus the fixup-round
+  pins (`test_fixup_round_pushes_with_force_with_lease` :463-519 — its
+  push argv pin :504-512 and its parked outcome survive D11's re-pin
+  verbatim) — the scripted-queue updates may reorder children but must
+  preserve each test's outcome, count and payload assertions, with the
+  no-weakening note in the commit body when a scripted order changes.
 - **Stage 3 reads**: this plan; the stage-2 evidence block; AGENTS §5
-  (the no-weakening law — the recorded scripted-order updates of B2,
-  B3, B4, C3 are its checkpoints); §7's invariants: the merge guards
+  (the no-weakening law — the recorded scripted-order updates of C2,
+  C3, C4, D3t are its checkpoints); §7's invariants: the merge guards
   and `scripts/pr-watch.sh` byte-unchanged (`git diff origin/main --
   harness/src/harness/pr/merge.py scripts/pr-watch.sh` is EMPTY), the
   table at 31 rows, no ledger schema change, one `dispatch.repin` NOTE
-  per performed re-pin and the re-pin rule's two conjuncts (D3), one
-  reconcile child per watch entry (D4), the trial row untouched by the
-  chunk (§7), and D8's negative diff shape (agent_dispatch.org, the
+  per performed re-pin with its `source` naming the walk-own act (D3's
+  `"rebase"` behind the two-conjunct gate, D11's `"fixup"` behind the
+  push-success gate), one reconcile child per watch entry (D4), the
+  fixup re-pin strictly after the push's success and never on a failed
+  push (D11's ordering answers), the trial row untouched by the chunk
+  (§7), and D8's negative diff shape (agent_dispatch.org, the
   template, the digests, the skill: untouched).
 - **Stage 2 appends** an `### As built (stage 2, recorded at review)`
   subsection to this plan's §3 tail (chunk-13's pattern) recording any
@@ -654,9 +806,9 @@ diff-shape expectation).
 
 | File | Change |
 |---|---|
-| `harness/src/harness/dispatch/orchestrator.py` | `_reconcile_base` (the helper: rebase child, before/after head reads, the re-pin rule, `dispatch.rebase`/`dispatch.repin` NOTEs, the conflict event, `touch="reconcile"` park, `_fail("rebase_failed")`); the WATCHING arm calls it at the top; the arm's inline conflict block → NOTE + `continue`; `_merge`'s `MergeStateNotClean` arm → `_reenter_watching` only. NO import changes (every name is already imported). |
-| `harness/tests/fixtures/dispatch_world.py` | `script_reconcile_uptodate()`, `script_reconcile_rebases()` (the lazy moving child, D10). |
-| `harness/tests/test_dispatch_orchestrator.py` | New tests A1-A5, B1, C1, C2; the scripted-order updates B2-B4, C3; the ~35 mechanical `script_reconcile_uptodate()` insertions; a `_rebase_children(world)` / `_wait_children(world)` argv-count helper pair for the order pins. |
+| `harness/src/harness/dispatch/orchestrator.py` | `_reconcile_base` (the helper: rebase child, before/after head reads, the re-pin rule, `dispatch.rebase`/`dispatch.repin` NOTEs, the conflict event, `touch="reconcile"` park, `_fail("rebase_failed")`); the shared `_repin_verified_head` write-and-NOTE helper (D11); the WATCHING arm calls `_reconcile_base` at the top; the arm's inline conflict block → NOTE + `continue`; `_merge`'s `MergeStateNotClean` arm → `_reenter_watching` only; `_fixup_round`'s re-pin after the push's success, before the `dispatch.fixup` NOTE (D11). NO import changes (every name is already imported). |
+| `harness/tests/fixtures/dispatch_world.py` | `script_reconcile_uptodate()`, `script_reconcile_rebases()` (the lazy moving child, D10). The fixup producer needs NO new fixture machinery — the tests reuse the `fixer_amends` playbook-hook idiom (:472-487) and the real `push_branch` child (D10's amended note). |
+| `harness/tests/test_dispatch_orchestrator.py` | New tests A1-A5, B1-B3 (the fixup re-pin), C1, D1t, D2t; the scripted-order updates C2-C4, D3t; the ~35 mechanical `script_reconcile_uptodate()` insertions; a `_rebase_children(world)` / `_wait_children(world)` argv-count helper pair for the order pins. |
 | `.artifacts/plans/2026-12-29-pipeline-harness-design-plan.md` | §13's reconcile sentence, §10's aligned sentence (D8.1-D8.2). |
 | `harness/src/harness/pr/watch.py`, `pr/merge.py`, `pr/merge_watch.py`, `scripts/pr-watch.sh`, `dispatch/ledger.py`, `tests/scripts/pr-watch-test.sh`, `test_pr_watch.py`, `test_pr_merge.py`, `docs/agent_dispatch.org` | UNTOUCHED (D2/D5/D8/D9 — the review's negative diff shape). |
 
@@ -678,14 +830,18 @@ PR #2471 is OPEN (head `fede6ca03`, base `main`, BEHIND `7ced25ba7`);
 the lane `taskboard-WT-docs-harness-usage-report` is clean at
 `fede6ca03`; the branch carries two docs-only commits on `377ebf709` —
 no conflict is possible against `main`'s doc/plan-only delta. The row
-needs NO repair: `watching` is exactly the new walk's entry state, and
-`verified_sha` == lane HEAD satisfies D3's first conjunct, so the
-resume's reconcile rebases that lane (the script's own ancestry check
-finds `origin/main` not an ancestor), re-pins, starts ONE watch on the
-rebased head (the pre-rebase CI results are stale and are never read —
-acceptance 4 of #2472), merges on green, closes #2438 through the
-finish flow's `Closes` closure, and tears the lane down. PIN: no stage
-of this chunk touches the ledger, the row, the lane, or PR #2471.
+has NEVER had a fixup round (`fixup_attempts == 0`, fact 11), so its
+`verified_sha` is the ship's own pin and the lane head equals it —
+D11's fixup re-pin is not in its path, and D3's reconcile re-pin fires
+exactly as planned. The row needs NO repair: `watching` is exactly the
+new walk's entry state, and `verified_sha` == lane HEAD satisfies D3's
+first conjunct, so the resume's reconcile rebases that lane (the
+script's own ancestry check finds `origin/main` not an ancestor),
+re-pins, starts ONE watch on the rebased head (the pre-rebase CI
+results are stale and are never read — acceptance 4 of #2472), merges
+on green, closes #2438 through the finish flow's `Closes` closure, and
+tears the lane down. PIN: no stage of this chunk touches the ledger,
+the row, the lane, or PR #2471.
 
 **The cutover's overlap** (verified from this tree:
 `git diff --stat origin/main...dx/harness-cutover`):
@@ -694,12 +850,15 @@ of this chunk touches the ledger, the row, the lane, or PR #2471.
    the filing call sites inside `_run_stage`/`_run_compressed_stage`
    (its D7: after the `STAGE_VERIFIED` transitions, ~:492/:551 on its
    branch) plus one import (`dispatch.filing`). This chunk edits the
-   OTHER functions: the WATCHING arm, `_merge`, and the new helper near
-   `_reenter_watching`/`_park_transport`. Textual adjacency: the import
+   OTHER functions: the WATCHING arm, `_merge`, `_fixup_round`'s push
+   tail, and the new helper near `_reenter_watching`/`_park_transport`.
+   Textual adjacency: the import
    block only (both sides may add one line there; this chunk adds NONE
    — recorded so the rebase expects at most the cutover's own import
    line). No semantic conflict: the filing step's transport posture
-   (best-effort NOTEs) composes with the reconcile unchanged.
+   (best-effort NOTEs) composes with the reconcile unchanged, and the
+   cutover's rebase of this file expects this chunk's `_fixup_round`
+   insertion as ordinary mid-file drift.
 2. `harness/tests/test_dispatch_orchestrator.py` — the cutover APPENDS
    three filing tests + fixture loads at its branch's file tail (its
    base is `8f94225de`, before chunk 13's E1-E14; after its rebase the
@@ -745,12 +904,20 @@ mutants (dedicated-chunk law).
    entry — a GitHub outage during a blip parks at `WATCHING` (D2's
    mapping) instead of watching; bounded, resumable, and strictly
    better than watching a doomed head.
-3. The D3 re-pin rule's first conjunct depends on `verified_sha`
-   being the lane's head at entry — true for every walk-produced row
-   (fact 2's two writers) and false only for foreign drift, which the
-   rule correctly refuses to launder (A5 pins it).
+3. The walk-own-pin invariant — `verified_sha` == the lane's head at
+   every reconcile entry — now has THREE producer-side keepers (the
+   ship's `_record_pr_facts`, D11's fixup re-pin, D3's reconcile
+   re-pin); a missed one would resurrect the F1 class on that
+   producer. The three Phase A/B regression tests (A1, B1, B2) pin
+   each producer's pin, and A5/B3 pin the foreign-drift refusal in
+   both states (pre- and post-fixup). (Amended: the original risk
+   note claimed the invariant held for every walk-produced row on
+   fact 2's two writers alone — false for the fixup producer, the
+   dispatcher's F1.)
 
-**Size**: ~4 commits, ~+235/−45 lines (orchestrator.py +~55/−~30,
-dispatch_world.py +~25, test_dispatch_orchestrator.py +~140/−~10,
-design plan +~14). One PR, branch `fix/harness-rebase-first`; every
-commit stands alone under rebase merges.
+**Size**: 5 commits, ~+330/−55 lines (orchestrator.py +~75/−~35 —
+D11's re-pin and the shared helper included; dispatch_world.py +~25;
+test_dispatch_orchestrator.py +~215/−~15 — the three Phase B tests and
+the playbook hooks included; design plan +~18 — the amended D8 texts).
+One PR, branch `fix/harness-rebase-first`; every commit stands alone
+under rebase merges.
