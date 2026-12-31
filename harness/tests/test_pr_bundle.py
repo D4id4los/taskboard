@@ -9,13 +9,14 @@ scripted on the shared recording runner; nothing touches the network.
 
 from pathlib import Path
 
+import pytest
 from conftest import RecordingSleeper
 from fixtures.gh_json import pr_view_object
 from fixtures.pr_watch_json import check_row, excerpt_row, status_document
 
 from harness.clock import Clock
 from harness.config import script_path
-from harness.gh.client import GhClient
+from harness.gh.client import GhClient, Transport
 from harness.logstore import EventStore
 from harness.pr.bundle import (
     LOG_TAIL_LINES,
@@ -298,3 +299,58 @@ def test_bundle_log_fetch_argv_pinned(
         "1234",
         "--log-failed",
     ]
+
+
+def test_bundle_status_child_is_retried(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock, sleeper_recorder: RecordingSleeper
+) -> None:
+    # B8 (D3.2): the bundle's snapshot read is checked and retried — one
+    # exit-6 child then green builds the dossier (today the unchecked
+    # read's empty stdout parses to Transport, #2465 fact 2); five
+    # exit-6 children exhaust to the typed Transport.
+    document = status_document(state="OPEN", merge_state_status="BLOCKED", head_ref_oid=_HEAD)
+    fake_runner._scripted = [
+        FakeResult(returncode=0, stdout=b"/wt\n"),
+        FakeResult(returncode=6),
+        FakeResult(returncode=0, stdout=document),
+        FakeResult(
+            returncode=0,
+            stdout=pr_view_object(
+                commits=[], changedFiles=0, additions=0, deletions=0, baseRefOid=_BASE
+            ),
+        ),
+    ]
+    path = script_path(fake_runner, "pr-watch.sh")
+    bundle = pr_bundle(
+        _client(fake_runner, tmp_path, fake_clock, sleeper_recorder),
+        fake_runner,
+        path,
+        5,
+        home=tmp_path,
+        store=EventStore(home=tmp_path),
+        clock=fake_clock,
+    )
+    assert bundle.head_sha == _HEAD
+    status_children = [call for call in fake_runner.calls if call[:1] == ["bash"]]
+    assert len(status_children) == 2
+    assert sleeper_recorder.requested == [2.0]
+
+    exhausted_sleeper = RecordingSleeper()
+    exhausted = FakeRunner(
+        [
+            FakeResult(returncode=0, stdout=b"/wt\n"),
+            *[FakeResult(returncode=6) for _ in range(5)],
+        ]
+    )
+    with pytest.raises(Transport):
+        pr_bundle(
+            _client(exhausted, tmp_path / "second", fake_clock, exhausted_sleeper),
+            exhausted,
+            script_path(exhausted, "pr-watch.sh"),
+            5,
+            home=tmp_path / "second",
+            store=EventStore(home=tmp_path / "second"),
+            clock=fake_clock,
+        )
+    assert len([call for call in exhausted.calls if call[:1] == ["bash"]]) == 5
+    assert exhausted_sleeper.requested == [2.0, 4.0, 8.0, 16.0]

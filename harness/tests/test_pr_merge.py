@@ -26,7 +26,7 @@ from fixtures.pr_watch_json import check_row, excerpt_row, status_document
 from harness.clock import Clock
 from harness.config import script_path
 from harness.errors import HarnessError
-from harness.gh.client import GhClient
+from harness.gh.client import GhClient, Transport
 from harness.logstore import EventKind, EventStore, show_events
 from harness.output import error_document
 from harness.pr.merge import (
@@ -550,3 +550,58 @@ def test_pr_status_is_the_only_check_state_source(
         "pr checks" in call or call[:2] == ["gh", "checks"] for call in fake_runner.calls
     )
     assert not any("run" in call and "list" in call for call in fake_runner.calls)
+
+
+def test_merge_snapshot_retries_transport(
+    fake_runner: FakeRunner, tmp_path: Path, fake_clock: Clock, sleeper_recorder: RecordingSleeper
+) -> None:
+    # B9 (D3.2): the merge's snapshot read is checked and retried — one
+    # exit-6 child then green proceeds through the guards to the
+    # confirmation (today the unchecked read Transport-parses on the
+    # first attempt, #2465 fact 2); five exit-6 children exhaust to the
+    # typed Transport BEFORE any merge argv.
+    runner = FakeRunner(
+        [
+            FakeResult(returncode=0, stdout=b"/wt\n"),
+            FakeResult(returncode=6),
+            FakeResult(returncode=0, stdout=_happy_document()),
+            FakeResult(returncode=0, stdout=pr_view_object(isDraft=False)),
+            api_ok(ruleset_list_json(ruleset_list_row(ruleset_id=1))),
+            api_ok(ruleset_detail_json(ruleset_id=1, contexts=list(_MEASURED))),
+            FakeResult(returncode=0),  # the merge child
+            _merged_watch_row(),
+        ]
+    )
+    outcome = pr_merge(
+        _client(runner, tmp_path, fake_clock, sleeper_recorder),
+        runner,
+        script_path(runner, "pr-watch.sh"),
+        5,
+        verified_sha=_HEAD,
+        sleeper=sleeper_recorder,
+        clock=fake_clock,
+        store=EventStore(home=tmp_path),
+    )
+    assert outcome == MergeOutcome(merged=True, merge_commit_sha=_MERGED_OID)
+    assert sleeper_recorder.requested == [2.0]
+
+    exhausted_sleeper = RecordingSleeper()
+    exhausted = FakeRunner(
+        [
+            FakeResult(returncode=0, stdout=b"/wt\n"),
+            *[FakeResult(returncode=6) for _ in range(5)],
+        ]
+    )
+    with pytest.raises(Transport):
+        pr_merge(
+            _client(exhausted, tmp_path / "second", fake_clock, exhausted_sleeper),
+            exhausted,
+            script_path(exhausted, "pr-watch.sh"),
+            5,
+            verified_sha=_HEAD,
+            sleeper=exhausted_sleeper,
+            clock=fake_clock,
+            store=EventStore(home=tmp_path / "second"),
+        )
+    _no_merge_argv(exhausted)
+    assert exhausted_sleeper.requested == [2.0, 4.0, 8.0, 16.0]

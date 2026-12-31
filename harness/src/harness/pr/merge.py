@@ -20,7 +20,7 @@ from pathlib import Path
 
 from harness.clock import Clock
 from harness.config import REPOSITORY_SLUG
-from harness.errors import ExitCode, HarnessError
+from harness.errors import ExitCode, HarnessError, Tooling, Usage
 from harness.gh.client import AttemptClassifier, GhClient, Transport
 from harness.gh.rulesets import required_contexts
 from harness.logstore import EventStore
@@ -35,7 +35,7 @@ from harness.pr.watch import (
     log_script_intent,
     log_script_outcome,
     parse_status_document,
-    run_script_child,
+    script_child_retrying,
     status_child_argv,
 )
 from harness.runner import RunResult, SubprocessRunner
@@ -195,6 +195,34 @@ def _draft_of(client: GhClient, pr: int) -> bool:
     return value
 
 
+def _snapshot_document(
+    runner: SubprocessRunner,
+    script: Path,
+    pr: int,
+    *,
+    store: EventStore,
+    clock: Clock,
+    sleeper: Sleeper,
+) -> PrStatus:
+    """One checked, retried ``status --json`` snapshot read (D1/D3.2):
+    6 rides the transport retry path, 4 is Usage (a snapshot argv bug is
+    a programming error, exactly as ``pr_status`` types it), other
+    non-status codes are Tooling."""
+    child = script_child_retrying(
+        runner,
+        status_child_argv(script, pr),
+        subcommand="status",
+        store=store,
+        clock=clock,
+        sleeper=sleeper,
+    )
+    if child.returncode == int(ExitCode.USAGE):
+        raise Usage
+    if child.returncode not in (0, 1, 2, 3):
+        raise Tooling(f"pr-watch.sh status exited {child.returncode}")
+    return parse_status_document(child.stdout)
+
+
 def _first_guard(
     document: PrStatus, is_draft: bool, contexts: tuple[str, ...], verified_sha: str
 ) -> HarnessError | None:
@@ -236,10 +264,7 @@ def pr_merge(
 ) -> MergeOutcome:
     """The guarded merge on green (D11): snapshot, guard, merge,
     confirm."""
-    child = run_script_child(
-        runner, status_child_argv(script, pr), subcommand="status", store=store, clock=clock
-    )
-    document = parse_status_document(child.stdout)
+    document = _snapshot_document(runner, script, pr, store=store, clock=clock, sleeper=sleeper)
     is_draft = _draft_of(client, pr)
     contexts = required_contexts(client)
 
