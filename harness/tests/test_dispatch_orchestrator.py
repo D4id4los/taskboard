@@ -33,6 +33,7 @@ from harness.dispatch.ledger import (
     set_stage_report_path,
 )
 from harness.dispatch.orchestrator import (
+    _CONFLICT_LAG_PARK,
     NotDocsOnly,
     RunSpec,
     Verdict,
@@ -2172,6 +2173,77 @@ def test_resume_into_watching_reconciles_first(tmp_path: Path) -> None:
     row = get_run(world.ledger, outcome.run_id)
     assert row is not None
     assert row.verified_sha == world.rebase_pairs[-1][1]
+    repins = _notes_of(world, "dispatch.repin")
+    assert len(repins) == 1
+    assert repins[0].data["source"] == "rebase"
+
+
+def test_conflict_lag_parks_after_a_bound_and_resume_completes(tmp_path: Path) -> None:
+    # The conflict-lag bound (chunk 14, review): GitHub's mergeStateStatus
+    # lags its own refs after the walk's own push — a watch that keeps
+    # reporting conflict while the reconcile finds the lane up to date
+    # makes NO progress. After the bound the walk PARKS at WATCHING
+    # (resumable, honest reason in the NOTE) instead of spinning on the
+    # API unbounded; the resume, with the world caught up, completes.
+    # The VALUE 20 is pinned literally on purpose: silently widening the
+    # module constant would re-open the unbounded spin this park closes.
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    for _ in range(20):
+        world.script_reconcile_uptodate()
+        world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
+        world.script_status(merge_state="BEHIND")
+    world.script_pull()  # the park's lenient URL read
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.verdict is Verdict.PENDING
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.state is RunState.WATCHING
+    assert row.error_reason is None
+    parks = _park_notes(world)
+    assert len(parks) == 1
+    assert parks[0].data["reason"] == "merge_state_lag"
+    assert parks[0].data["touch"] == "watch"
+    assert parks[0].data["attempts"] == 20
+    # One reconcile child and one watch child per cycle, then the park.
+    assert len(_rebase_children(world)) == 20
+    assert len(_wait_children(world)) == 20
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    world.script_pull()  # the parked outcome's URL read
+    resumed = resume_run(world.seams, outcome.run_id)
+    assert resumed.state is RunState.READY_FOR_MERGE
+    assert resumed.verdict is Verdict.PARKED
+
+
+def test_conflict_lag_count_restarts_when_the_reconcile_rebases(tmp_path: Path) -> None:
+    # The bound counts the NO-progress cycle only: a cycle whose
+    # reconcile rebased is D4's progress cycle (new base landed) and
+    # restarts the count — so progress cycles interleaved with lag
+    # cycles never reach the park.
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    for _ in range(_CONFLICT_LAG_PARK - 1):  # lag cycles, below the bound
+        world.script_reconcile_uptodate()
+        world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
+        world.script_status(merge_state="BEHIND")
+    # One PROGRESS cycle: the reconcile rebases onto main (which the
+    # stale document still denies), then the watch conflicts again.
+    world.script_reconcile_rebases()
+    world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
+    world.script_status(merge_state="BEHIND")
+    for _ in range(_CONFLICT_LAG_PARK - 1):  # the restart lets these pass
+        world.script_reconcile_uptodate()
+        world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
+        world.script_status(merge_state="BEHIND")
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    world.script_pull()  # the parked outcome's URL read
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    assert outcome.verdict is Verdict.PARKED
+    assert _park_notes(world) == []
+    # The progress cycle re-pinned exactly once (D3's gate).
     repins = _notes_of(world, "dispatch.repin")
     assert len(repins) == 1
     assert repins[0].data["source"] == "rebase"

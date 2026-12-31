@@ -291,21 +291,35 @@ def _fail(seams: Seams, run_id: str, reason: str) -> DispatchOutcome:
 #: override), recorded in each park NOTE's attempts field (#2465 D4).
 _PARK_ATTEMPTS = GhPolicy().max_attempts
 
+#: The conflict-lag bound (chunk 14, review): GitHub's mergeStateStatus
+#: lags its own refs for a while after every push — the walk's own
+#: rebase push makes the stale read a certainty for the next watch, and
+#: a wedged mergeability computation can hold BEHIND/DIRTY for minutes.
+#: A cycle whose reconcile finds the lane up to date and whose watch
+#: still reports conflict makes NO progress (no rebase landed); after
+#: this many consecutive such cycles the walk parks at WATCHING
+#: (resumable — the count restarts per pass) instead of spinning on the
+#: API unbounded. A cycle whose reconcile DID rebase is D4's progress
+#: cycle (new base landed) and resets the count.
+_CONFLICT_LAG_PARK = 20
 
-def _park_transport(seams: Seams, run_id: str, *, touch: str, attempts: int) -> DispatchOutcome:
-    """The transport park (D4): a Transport at an arm leaves the row in
-    its state — no transition, no ``force_state``, no ledger surgery;
-    exactly one NOTE ``dispatch.park`` event records the trail (the
-    reason, the arm's touch token, the exhausted bound) and the typed
-    pending outcome ends the verb (exit 2 through the CLI's verdict
-    mapping). The outcome's URL read is lenient: a park's URL is
-    garnish, never the walk."""
+
+def _park_transport(
+    seams: Seams, run_id: str, *, touch: str, attempts: int, reason: str = "transport"
+) -> DispatchOutcome:
+    """The park (D4, #2465; the conflict-lag bound shares the shape):
+    a touch point that cannot proceed leaves the row in its state — no
+    transition, no ``force_state``, no ledger surgery; exactly one NOTE
+    ``dispatch.park`` event records the trail (the reason, the arm's
+    touch token, the exhausted bound) and the typed pending outcome ends
+    the verb (exit 2 through the CLI's verdict mapping). The outcome's
+    URL read is lenient: a park's URL is garnish, never the walk."""
     log_run_event(
         seams.ledger,
         seams.store,
         seams.clock,
         kind=EventKind.NOTE,
-        data={"verb": "dispatch.park", "reason": "transport", "touch": touch, "attempts": attempts},
+        data={"verb": "dispatch.park", "reason": reason, "touch": touch, "attempts": attempts},
         run_id=run_id,
     )
     run = _require_row(seams, run_id)
@@ -804,7 +818,9 @@ def _repin_verified_head(seams: Seams, run_id: str, *, source: str, new: str) ->
     )
 
 
-def _reconcile_base(seams: Seams, run_id: str) -> DispatchOutcome | Literal["skip", "watch"]:
+def _reconcile_base(
+    seams: Seams, run_id: str
+) -> DispatchOutcome | Literal["skip", "uptodate", "rebased"]:
     """The base reconcile at the top of the WATCHING arm (chunk 14,
     D1-D4): EVERY entry to ``watching`` reconciles with the base before
     any watch child is spawned — one ``pr_rebase`` child whose own local
@@ -828,8 +844,9 @@ def _reconcile_base(seams: Seams, run_id: str) -> DispatchOutcome | Literal["ski
     fails typed exactly as the old conflict path typed it. Returns the
     typed outcome (the arm returns it), ``"skip"`` (the conflict event
     moved the row to ``FIXUP_RUNNING``; the loop re-reads), or
-    ``"watch"`` (reconciled; the arm falls through to the watch in the
-    same pass)."""
+    ``"uptodate"``/``"rebased"`` (reconciled either way; the arm falls
+    through to the watch in the same pass — the distinction is the
+    conflict-lag bound's progress signal: a rebase landed new base)."""
     run = _require_row(seams, run_id)
     head_before = _lane_head(seams, run)
     try:
@@ -859,7 +876,7 @@ def _reconcile_base(seams: Seams, run_id: str) -> DispatchOutcome | Literal["ski
     except HarnessError:
         return _fail(seams, run_id, "rebase_failed")
     head_after = _lane_head(seams, run)
-    outcome = "uptodate" if head_after == head_before else "rebased"
+    outcome: Literal["uptodate", "rebased"] = "uptodate" if head_after == head_before else "rebased"
     log_run_event(
         seams.ledger,
         seams.store,
@@ -872,7 +889,7 @@ def _reconcile_base(seams: Seams, run_id: str) -> DispatchOutcome | Literal["ski
         # D3's two-conjunct gate: the walk's own rebase moved the lane
         # from the last walk-own pin — re-pin before the watch.
         _repin_verified_head(seams, run_id, source="rebase", new=head_after)
-    return "watch"
+    return outcome
 
 
 def _watch_event(seams: Seams, run: Run) -> DispatchEvent:
@@ -1201,6 +1218,7 @@ def _drive(
     """The state-driven loop: every iteration reads the row fresh, acts
     per state, transitions before the effect, and returns only on a
     walk end (terminal or the --no-merge park)."""
+    conflict_lag = 0
     while True:
         run = _require_row(seams, run_id)
         state = run.state
@@ -1271,6 +1289,9 @@ def _drive(
             if isinstance(reconciliation, DispatchOutcome):
                 return reconciliation
             if reconciliation == "skip":
+                # The conflict event moved the row to FIXUP_RUNNING: the
+                # fixup round is walk progress — the lag count restarts.
+                conflict_lag = 0
                 continue
             try:
                 event = _watch_event(seams, run)
@@ -1284,8 +1305,23 @@ def _drive(
                 # arm, whose reconcile rebases (one rebase site) and
                 # re-pins; a conflicting rebase surfaces there and
                 # routes to the fixup round through the table's
-                # conflict row.
+                # conflict row. The lag bound counts the NO-progress
+                # cycle only — the watch still reporting conflict while
+                # the reconcile found the lane up to date (GitHub's
+                # mergeStateStatus lagging its own refs); a cycle whose
+                # reconcile rebased is D4's progress cycle and restarts
+                # the count (review, #2472 — unbounded otherwise).
+                conflict_lag = conflict_lag + 1 if reconciliation == "uptodate" else 0
+                if conflict_lag >= _CONFLICT_LAG_PARK:
+                    return _park_transport(
+                        seams,
+                        run_id,
+                        touch="watch",
+                        attempts=conflict_lag,
+                        reason="merge_state_lag",
+                    )
                 continue
+            conflict_lag = 0
             run = apply_transition(
                 seams.ledger, store=seams.store, clock=seams.clock, run_id=run_id, event=event
             )
