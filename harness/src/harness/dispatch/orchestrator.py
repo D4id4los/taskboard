@@ -981,6 +981,16 @@ def _fixup_round(seams: Seams, run: Run) -> bool:
         except HarnessError as error:
             _fail(seams, run.run_id, f"fixup:{type(error).__name__}")
             return False
+        # D11 (chunk 14): the fixup push is a walk-own push — it re-pins
+        # the verified head BEFORE the dispatch.fixup NOTE, gated on the
+        # lane head differing from the row's last pin only (reaching
+        # this point means the walk's own push just succeeded; a failed
+        # push never reaches this read). The row then re-enters
+        # watching, where the reconcile's D3 two-conjunct gate holds
+        # again.
+        head = _lane_head(seams, run)
+        if head != run.verified_sha:
+            _repin_verified_head(seams, run.run_id, source="fixup", new=head)
     log_run_event(
         seams.ledger,
         seams.store,
