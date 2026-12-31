@@ -53,9 +53,14 @@ full law `docs/agent_dispatch.org` §2)*
 
 ## Scope split
 
-Stage 2 does not push and does not open a pull request. Stage 3's scope
-ends at PR-open: it rebases, reviews, fixes, pushes, opens the PR and
-reports. The dispatcher owns the CI watch, the merge on green, the
+Interactive and by-hand protocol sessions: stage 2 does not push and
+does not open a pull request; stage 3's scope ends at PR-open — it
+rebases, reviews, fixes, pushes, opens the PR and reports.
+Harness-dispatched sessions (ruling Q5, 2026-12-29; #2461): no stage
+pushes or opens a PR — after a stage's local facts verify, the
+orchestrator pushes the branch and opens the PR, and the unattended
+merge (ruling A1) runs from there. Either way the dispatcher (the
+harness on its behalf) owns the CI watch, the merge on green, the
 teardown and the at-merge issue closures — a stage agent never watches
 CI, never merges, never touches `main`.
 [src: docs/agent_dispatch.org §2] [src: AGENTS.md §8]
