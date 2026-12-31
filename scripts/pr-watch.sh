@@ -18,17 +18,21 @@
 # Exit codes:
 #   0  all checks passed (PR open or merged)
 #   1  at least one check FAILed (even if others are still pending)
-#   2  checks still pending (and none failed) — or wait timed out
+#   2  checks still pending (and none failed) — or wait timed out (also
+#      when no check has registered yet: the zero-checks window is
+#      "not yet registered", never green)
 #   3  PR is BEHIND or DIRTY while no check failed
 #   4  usage or precondition refusal
 #   5  rebase conflict (rebase aborted; resolve by hand)
 #   6  could not read the PR's state (lookup/transport)
 #
 # wait polls the status state every --interval (default 30 s) until no check
-# is pending, the PR becomes MERGED/CLOSED, mergeStateStatus becomes DIRTY,
-# or --timeout (default 90 minutes) elapses. It prints one short progress
-# line per poll so a calling agent is not killed for silence, then the full
-# status screen and its exit code.
+# is pending AND at least one check has registered (the zero-checks window
+# right after a push is "not yet registered" — the poll prints its progress
+# line and waits on, #2415's wait half), the PR becomes MERGED/CLOSED,
+# mergeStateStatus becomes DIRTY, or --timeout (default 90 minutes) elapses.
+# It prints one short progress line per poll so a calling agent is not
+# killed for silence, then the full status screen and its exit code.
 #
 # rebase rebases the given worktree onto origin/<base> and pushes the result
 # with --force-with-lease to the PR's head branch (remote branch ALWAYS from
@@ -124,16 +128,32 @@ git_retry() {
 }
 
 # fetch_state <pr> -> sets PR_JSON and CHECKS_JSON (globals); returns 1
-# when the lookup fails through its internal bound (the view AND the
-# checks read — a failed checks read is a failed lookup, never an empty
-# table) — the callers decide: status/rebase exit 6, wait absorbs (#2465).
+# when the lookup fails through its internal bound — the callers decide:
+# status/rebase exit 6, wait absorbs (#2465). A PR with NO check run yet
+# is a first-class state, not a failure (#2465 F1): gh 2.102.0's
+# pkg/cmd/pr/checks/checks.go populateStatusChecks returns the "no
+# checks reported on the '%s' branch" error BEFORE checksRun's JSON
+# exporter block, so `gh pr checks <n> --json ...` exits 1 with EMPTY
+# stdout — `--json` or not. A failed checks read therefore
+# disambiguates with ONE structured read (`gh pr view --json
+# statusCheckRollup`, never stderr text — design §7 D2.3): an EMPTY
+# rollup means zero checks (the empty table, return 0); a non-empty
+# rollup or a failed disambiguation read is a real lookup failure
+# (return 1).
 fetch_state() {
-  local pr="$1"
+  local pr="$1" rollup
   PR_JSON="$(gh_retry pr view "$pr" --repo "$REPO" --json \
     state,mergeStateStatus,headRefName,baseRefName,headRefOid,mergeable)" || return 1
-  CHECKS_JSON="$(gh_retry pr checks "$pr" --repo "$REPO" \
-    --json name,state,link,startedAt,completedAt 2>/dev/null)" || return 1
-  return 0
+  if CHECKS_JSON="$(gh_retry pr checks "$pr" --repo "$REPO" \
+    --json name,state,link,startedAt,completedAt 2>/dev/null)"; then
+    return 0
+  fi
+  rollup="$(gh_retry pr view "$pr" --repo "$REPO" --json statusCheckRollup)" || return 1
+  if [[ "$(jq -r '.statusCheckRollup | length' <<<"$rollup")" == "0" ]]; then
+    CHECKS_JSON="[]"
+    return 0
+  fi
+  return 1
 }
 
 # checks_tsv -> classified checks as "CLASS<TAB>name<TAB>seconds<TAB>link"
@@ -194,14 +214,20 @@ print_status() {
 
   local tsv pass=0 fail=0 pending=0 skip=0
   tsv="$(checks_tsv)"
-  while IFS=$'\t' read -r cls _name _secs _link; do
-    case "$cls" in
-      PASS)    pass=$((pass + 1)) ;;
-      FAIL)    fail=$((fail + 1)) ;;
-      PENDING) pending=$((pending + 1)) ;;
-      SKIP)    skip=$((skip + 1)) ;;
-    esac
-  done <<<"$tsv"
+  # An empty table feeds `read` one empty line through the here-string —
+  # guard the loops so a zero-check table tallies and prints as EMPTY
+  # (the phantom row would defeat the wait's zero-checks condition,
+  # #2465 F1).
+  if [[ -n "$tsv" ]]; then
+    while IFS=$'\t' read -r cls _name _secs _link; do
+      case "$cls" in
+        PASS)    pass=$((pass + 1)) ;;
+        FAIL)    fail=$((fail + 1)) ;;
+        PENDING) pending=$((pending + 1)) ;;
+        SKIP)    skip=$((skip + 1)) ;;
+      esac
+    done <<<"$tsv"
+  fi
 
   if [[ "$json" == "yes" ]]; then
     local checks_arr excerpts_arr
@@ -229,13 +255,15 @@ print_status() {
     printf '#%s %s %s head=%s@%s base=%s\n' \
       "$pr" "$state" "$(merge_state_phrase "$state" "$mss")" \
       "$head" "${oid:0:8}" "$base"
-    while IFS=$'\t' read -r cls name secs link; do
-      printf '%s %s (%s) %s\n' "$cls" "$name" \
-        "$(fmt_duration "$secs")" "$link"
-      if [[ "$cls" == "FAIL" ]]; then
-        fail_excerpt "$link"
-      fi
-    done <<<"$tsv"
+    if [[ -n "$tsv" ]]; then
+      while IFS=$'\t' read -r cls name secs link; do
+        printf '%s %s (%s) %s\n' "$cls" "$name" \
+          "$(fmt_duration "$secs")" "$link"
+        if [[ "$cls" == "FAIL" ]]; then
+          fail_excerpt "$link"
+        fi
+      done <<<"$tsv"
+    fi
   fi
 
   if (( fail > 0 )); then return "$EX_FAIL"; fi
@@ -296,17 +324,20 @@ cmd_wait() {
       sleep "$interval"
       continue
     fi
-    local state mss tsv pass=0 fail=0 pending=0
+    local state mss tsv pass=0 fail=0 pending=0 total=0
     state="$(jq -r .state <<<"$PR_JSON")"
     mss="$(jq -r .mergeStateStatus <<<"$PR_JSON")"
     tsv="$(checks_tsv)"
-    while IFS=$'\t' read -r cls _name _secs _link; do
-      case "$cls" in
-        PASS)    pass=$((pass + 1)) ;;
-        FAIL)    fail=$((fail + 1)) ;;
-        PENDING) pending=$((pending + 1)) ;;
-      esac
-    done <<<"$tsv"
+    if [[ -n "$tsv" ]]; then
+      while IFS=$'\t' read -r cls _name _secs _link; do
+        total=$(( total + 1 ))
+        case "$cls" in
+          PASS)    pass=$((pass + 1)) ;;
+          FAIL)    fail=$((fail + 1)) ;;
+          PENDING) pending=$((pending + 1)) ;;
+        esac
+      done <<<"$tsv"
+    fi
 
     printf '%s %s pass, %s pending, %s fail\n' \
       "$(date +%H:%M:%S)" "$pass" "$pending" "$fail"
@@ -314,7 +345,12 @@ cmd_wait() {
     local stop="no"
     [[ "$state" == "MERGED" || "$state" == "CLOSED" ]] && stop="yes"
     [[ "$mss" == "DIRTY" ]] && stop="yes"
-    (( pending == 0 )) && stop="yes"
+    # A zero-check table is "not yet registered", never green (#2465 F1;
+    # the deliberate wait half of #2415 — that issue's status half stays
+    # open): the poll's progress line above is the trail, the loop
+    # sleeps the interval and polls again, and the deadline below stays
+    # the only exit (exit 2).
+    (( pending == 0 && total > 0 )) && stop="yes"
     if [[ "$stop" == "yes" ]]; then
       print_status "$pr"
       return  # print_status returns the status exit code
