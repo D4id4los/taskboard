@@ -34,6 +34,8 @@ from harness.dispatch.ledger import (
 )
 from harness.dispatch.orchestrator import (
     _CONFLICT_LAG_PARK,
+    MAIN_RED_POLL_LIMIT,
+    MAIN_RED_POLL_SECONDS,
     NotDocsOnly,
     RunSpec,
     Verdict,
@@ -98,6 +100,13 @@ def _ship_children(world: World, *, trailing_pulls: int = 1) -> None:
         world.script_pull()
 
 
+def _git_pushes(world: World) -> list[list[str]]:
+    """The walk's real ``git push`` children — the git-carrier filter
+    matters: the main-CI run listing carries ``--event push`` (2027-01-01
+    plan §5.3), so a bare ``"push" in argv`` would count it."""
+    return [argv for argv in world.runner.calls if argv[0] == "git" and "push" in argv]
+
+
 def _ship_argv_pins(world: World, *, push_count: int = 1) -> None:
     """The ship's argv pins (C5): one push through pr_open's spelling,
     the composed title rode the create, the body file lives under the
@@ -105,7 +114,7 @@ def _ship_argv_pins(world: World, *, push_count: int = 1) -> None:
     outcome_run_id = world.ledger.execute(
         "SELECT run_id FROM run ORDER BY created_at DESC, rowid DESC LIMIT 1"
     ).fetchone()[0]
-    pushes = [argv for argv in world.runner.calls if "push" in argv]
+    pushes = _git_pushes(world)
     assert len(pushes) == push_count
     assert pushes[0] == ["git", "-C", str(world.worktree), "push", "-u", "origin", world.branch]
     (create_index,) = [i for i, argv in enumerate(world.runner.calls) if "create" in argv]
@@ -127,16 +136,33 @@ def _ship_argv_pins(world: World, *, push_count: int = 1) -> None:
     assert ships[0].data["pr"] == ISSUE
 
 
-def _merge_children(world: World) -> None:
+def _merge_children(
+    world: World,
+    *,
+    labels: tuple[str, ...] = (),
+    main_run: dict[str, object] | None = None,
+) -> None:
     """The gh children of a successful guarded merge plus the inline
-    finish's confirmation: draft read, rulesets list + detail, the merge
+    finish's confirmation: the draft/labels read, the rulesets list +
+    detail, the main-CI run listing (2027-01-01 plan §5.3), the merge
     call, the merge confirmation, the finish confirmation."""
     world.script_gh(
-        FakeResult(returncode=0, stdout=json.dumps({"isDraft": False}).encode()),
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps(
+                {"isDraft": False, "labels": [{"name": label} for label in labels]}
+            ).encode(),
+        ),
         api_ok(b'[{"id": 1, "enforcement": "active", "target": "branch"}]'),
         api_ok(
             b'{"rules": [{"type": "required_status_checks",'
             b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
+        ),
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps(
+                [main_run if main_run is not None else world.green_main_run()]
+            ).encode(),
         ),
         FakeResult(returncode=0),  # the merge call itself
         FakeResult(
@@ -162,6 +188,7 @@ def _refusal_children(world: World) -> None:
             b'{"rules": [{"type": "required_status_checks",'
             b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
         ),
+        FakeResult(returncode=0, stdout=json.dumps([world.green_main_run()]).encode()),
         FakeResult(returncode=1, stderr=b"refused"),  # the merge child
         FakeResult(returncode=0, stdout=json.dumps({"state": "OPEN"}).encode()),  # read-back
         FakeResult(returncode=0, stdout=json.dumps({"isDraft": False}).encode()),
@@ -170,6 +197,7 @@ def _refusal_children(world: World) -> None:
             b'{"rules": [{"type": "required_status_checks",'
             b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
         ),
+        FakeResult(returncode=0, stdout=json.dumps([world.green_main_run()]).encode()),
         FakeResult(returncode=1, stderr=b"refused"),  # the re-issued child
         FakeResult(returncode=0, stdout=json.dumps({"state": "OPEN"}).encode()),  # read-back
     )
@@ -199,9 +227,10 @@ def _remove_argv_count(world: World) -> int:
 
 
 def _rebase_children(world: World) -> list[list[str]]:
-    """The walk's scripted ``rebase`` children (the entry reconcile's own
-    child and, before chunk 14's phase C, the conflict-path's inline
-    child) — the argv-order pins' subject."""
+    """The walk's scripted ``rebase`` children — under the 2027-01-01
+    conflict-only reconcile the walk spawns NONE (the reconcile is a
+    status read; ``git rebase-stack`` stays the manual tool), so every
+    assertion on this list is a zero-assertion."""
     return [argv for argv in world.runner.calls if "rebase" in argv]
 
 
@@ -217,6 +246,15 @@ def _notes_of(world: World, verb: str) -> list[Event]:
         for event in show_events(world.home)
         if event.kind is EventKind.NOTE and event.data.get("verb") == verb
     ]
+
+
+def _pushed_head(world: World) -> str:
+    """The pushed branch head from the remote-tracking ref — the head
+    the ship pushed and the merge guard verified against, readable even
+    after a DONE walk's teardown removed the lane."""
+    from fixtures.git_repo import git_out
+
+    return git_out("rev-parse", f"refs/remotes/origin/{world.branch}", cwd=world.main)
 
 
 def test_happy_path_parks_at_ready_for_merge_with_no_merge(tmp_path: Path) -> None:
@@ -598,36 +636,40 @@ def test_fixup_exhaustion_caps_at_three(tmp_path: Path) -> None:
     assert row.fixup_attempts == FIXUP_MAX_ATTEMPTS
 
 
-def test_conflict_path_rebase_then_watch(tmp_path: Path) -> None:
+def test_watch_conflict_reenters_watches_again_without_a_rebase(tmp_path: Path) -> None:
+    # A mid-watch move (BehindOrDirty) re-enters the WATCHING arm; the
+    # re-entry reconcile is one status read — under the 2027-01-01
+    # non-strict policy a merely-behind base needs no rebase and no
+    # re-run, so the second watch starts with NO rebase child anywhere
+    # and no fixer.
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
     world.script_reconcile_uptodate()
     # watch exit 3 (behind/dirty, no failed checks) + the status read;
-    # the moving rebase now fires at the re-entry reconcile (D6 — the
-    # arm's inline conflict rebase is gone).
+    # the re-entry reconcile then re-reads the base (non-DIRTY).
     world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
     world.script_status()
-    world.script_reconcile_rebases()
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_pull()
     outcome = run_dispatch(world.seams, _spec(world))
     assert outcome.state is RunState.READY_FOR_MERGE
-    # The rebase child ran; no fixer was ever spawned.
-    assert any("rebase" in argv for argv in world.runner.calls)
+    assert _rebase_children(world) == []
     assert world.agent.spawn_count("fixer") == 0
 
 
-def test_rebase_conflict_becomes_fixup(tmp_path: Path) -> None:
+def test_watch_conflict_with_a_dirty_base_becomes_fixup(tmp_path: Path) -> None:
+    # The one conflict route: the re-entry reconcile's status read
+    # reports DIRTY and the fixup round takes over through the table's
+    # conflict row — exactly the route a RebaseConflict used to take.
     world = make_world(tmp_path)
     world.agent.playbooks[("fixer", 1)] = AgentPlaybook(final_text="rebased by hand")
     _ship_children(world, trailing_pulls=0)
     world.script_reconcile_uptodate()
     world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
     world.script_status()
-    # EX_CONFLICT — consumed by the re-entry reconcile since D6 (the
-    # arm's inline conflict rebase is gone); the child order is
-    # actor-invariant, so the scripted queue is unchanged.
-    world.script_bash(FakeResult(returncode=5, stdout=b"conflict\n"))
+    # The re-entry reconcile's status read: DIRTY.
+    world.script_reconcile_dirty()
     # The fixup round's pr_status (no failed checks → the rebase task).
     world.script_status()
     world.script_pull()  # the fixer prompt's pull
@@ -637,6 +679,7 @@ def test_rebase_conflict_becomes_fixup(tmp_path: Path) -> None:
     outcome = run_dispatch(world.seams, _spec(world))
     assert outcome.state is RunState.READY_FOR_MERGE
     assert world.agent.spawn_count("fixer") == 1
+    assert _rebase_children(world) == []
 
 
 def test_crash_records_failed_before_reraising(tmp_path: Path) -> None:
@@ -1182,26 +1225,19 @@ def test_merge_guard_refusal_other_than_unclean_fails(tmp_path: Path) -> None:
     assert _merge_argv_count(world) == 2
 
 
-def test_merge_rebase_conflict_becomes_fixup(tmp_path: Path) -> None:
+def test_merge_dirty_base_becomes_fixup(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     world.agent.playbooks[("fixer", 1)] = AgentPlaybook(final_text="rebased by hand")
     _ship_children(world, trailing_pulls=0)
     world.script_reconcile_uptodate()
     world.script_watch_green()
     # The merge snapshot says BEHIND (main moved) — the guard refuses
-    # before any merge call; the conflicting rebase then fires at the
-    # re-entry reconcile (D5 — _merge drops its own inline rebase; the
-    # child position is actor-invariant).
+    # before any merge call; the re-entry reconcile's status read then
+    # reports DIRTY and the fixup round takes over (D5 + the 2027-01-01
+    # conflict-only reconcile).
     world.script_status(merge_state="BEHIND")
-    world.script_gh(
-        FakeResult(returncode=0, stdout=json.dumps({"isDraft": False}).encode()),
-        api_ok(b'[{"id": 1, "enforcement": "active", "target": "branch"}]'),
-        api_ok(
-            b'{"rules": [{"type": "required_status_checks",'
-            b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
-        ),
-    )
-    world.script_bash(FakeResult(returncode=5, stdout=b"conflict\n"))
+    _merge_draft_and_rulesets(world)
+    world.script_reconcile_dirty()
     # The fixup round: pr_status (no failed checks → the rebase task).
     world.script_status()
     world.script_pull()  # the fixer prompt's pull read
@@ -1219,6 +1255,7 @@ def test_merge_rebase_conflict_becomes_fixup(tmp_path: Path) -> None:
     # argv ran, and only after the fixup.
     assert _merge_argv_count(world) == 1
     assert world.agent.spawn_count("fixer") == 1
+    assert _rebase_children(world) == []
     row = get_run(world.ledger, outcome.run_id)
     assert row is not None
     assert row.fixup_attempts == 1
@@ -1244,6 +1281,7 @@ def _merge_draft_and_rulesets(world: World) -> None:
             b'{"rules": [{"type": "required_status_checks",'
             b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
         ),
+        FakeResult(returncode=0, stdout=json.dumps([world.green_main_run()]).encode()),
     )
 
 
@@ -1606,12 +1644,12 @@ def test_record_pr_facts_transport_parks_at_pr_open(tmp_path: Path) -> None:
     assert row.verified_sha == world.head()
 
 
-def test_conflict_rebase_transport_parks_at_watching(tmp_path: Path) -> None:
-    # E8 (chunk-14 D6 update): the mid-watch conflict re-enters, and the
-    # re-entry reconcile's rebase exits 6 persistently -> parked at
-    # WATCHING with error_reason NULL (NOT rebase_failed), touch
-    # "reconcile" (the arm's inline "rebase" touch is gone — one token
-    # for the one mechanism); the resume with an uptodate reconcile and
+def test_conflict_reconcile_transport_parks_at_watching(tmp_path: Path) -> None:
+    # E8 (chunk-14 D6, restated for the non-strict policy): the
+    # mid-watch conflict re-enters, and the re-entry reconcile's status
+    # read exits 6 persistently -> parked at WATCHING with error_reason
+    # NULL (NOT reconcile_failed), touch "reconcile" — one token for
+    # the one mechanism; the resume with a non-conflicting reconcile and
     # a green watch continues.
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
@@ -1778,16 +1816,17 @@ def test_transport_park_keeps_status_and_resume_report_shape(tmp_path: Path) -> 
 # --- chunk 14 (#2472): the entry reconcile and the walk-own re-pin ---
 
 
-def test_reconcile_precedes_the_first_watch_and_repins(tmp_path: Path) -> None:
-    # A1 (chunk-14 D1/D3): the entry reconcile runs BEFORE any watch
-    # child, its rebase moves the lane, and the walk re-pins the
-    # verified head to the moved head — the merge then runs at the
-    # pinned head (no HeadDrifted). The operator's instruction as a
-    # child order: the first bash child after the ship's children is
-    # the reconcile's rebase child.
+def test_reconcile_precedes_the_first_watch_and_rebases_nothing(tmp_path: Path) -> None:
+    # A1 (chunk-14 D1, restated for the 2027-01-01 non-strict policy,
+    # plan §5.2): the entry reconcile runs BEFORE any watch child and
+    # is one status read — the walk rebases NOTHING, re-pins nothing
+    # (the reconcile is no longer a pin producer), and the merge runs
+    # at the pinned head. The operator's instruction as a child order:
+    # the first bash child after the ship's children is the reconcile's
+    # status child.
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
-    world.script_reconcile_rebases()
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
     _merge_children(world)
@@ -1798,30 +1837,28 @@ def test_reconcile_precedes_the_first_watch_and_repins(tmp_path: Path) -> None:
     assert outcome.verdict is Verdict.COMPLETED
     assert outcome.error_reason is None
     bash_children = [argv for argv in world.runner.calls if argv[0] == "bash"]
-    assert "rebase" in bash_children[0]
+    assert "status" in bash_children[0]
     rebases = _rebase_children(world)
     waits = _wait_children(world)
-    assert len(rebases) == 1
+    assert rebases == []
     assert len(waits) == 1
-    assert world.runner.calls.index(rebases[0]) < world.runner.calls.index(waits[0])
+    assert world.runner.calls.index(bash_children[0]) < world.runner.calls.index(waits[0])
     row = get_run(world.ledger, outcome.run_id)
     assert row is not None
-    before, after = world.rebase_pairs[-1]
-    assert row.verified_sha == after
+    # The merge verified at the ship's pushed head: the walk (no rebase,
+    # no fixup here) never moved the lane after the pin.
+    assert row.verified_sha == _pushed_head(world)
     rebase_notes = _notes_of(world, "dispatch.rebase")
     assert len(rebase_notes) == 1
-    assert rebase_notes[0].data["outcome"] == "rebased"
-    repins = _notes_of(world, "dispatch.repin")
-    assert len(repins) == 1
-    assert repins[0].data["source"] == "rebase"
-    assert repins[0].data["from"] == before
-    assert repins[0].data["to"] == after
+    assert rebase_notes[0].data["outcome"] == "skipped_non_strict"
+    assert _notes_of(world, "dispatch.repin") == []
 
 
-def test_reconcile_uptodate_repins_nothing_and_watches_once(tmp_path: Path) -> None:
-    # A2 (chunk-14 D2/D4): an up-to-date reconcile is the no-rebase-need
-    # report — one rebase child, one watch child, no re-pin, no rebased
-    # outcome, the verified head unchanged.
+def test_reconcile_without_conflict_skips_the_rebase_and_watches_once(tmp_path: Path) -> None:
+    # A2 (chunk-14 D2/D4, restated for the non-strict policy): the
+    # reconcile's status read found no conflict — one status child, one
+    # watch child, no rebase child, no re-pin, the verified head
+    # unchanged, the trail NOTE recording the skipped rebase.
     world = make_world(tmp_path)
     _ship_children(world)
     world.script_reconcile_uptodate()
@@ -1829,25 +1866,26 @@ def test_reconcile_uptodate_repins_nothing_and_watches_once(tmp_path: Path) -> N
     outcome = run_dispatch(world.seams, _spec(world))
     assert outcome.state is RunState.READY_FOR_MERGE
     assert outcome.verdict is Verdict.PARKED
-    assert len(_rebase_children(world)) == 1
+    assert _rebase_children(world) == []
     assert len(_wait_children(world)) == 1
     assert _notes_of(world, "dispatch.repin") == []
     rebase_notes = _notes_of(world, "dispatch.rebase")
     assert len(rebase_notes) == 1
-    assert rebase_notes[0].data["outcome"] == "uptodate"
+    assert rebase_notes[0].data["outcome"] == "skipped_non_strict"
     row = get_run(world.ledger, outcome.run_id)
     assert row is not None
     assert row.verified_sha == world.head()
 
 
 def test_reconcile_conflict_moves_to_fixup_without_a_watch(tmp_path: Path) -> None:
-    # A3 (chunk-14 D1): the ENTRY reconcile's conflict (exit 5) routes
-    # to the fixup round through the table's conflict row — zero watch
-    # children before the fixer spawn, one watch after the round.
+    # A3 (chunk-14 D1, restated): the ENTRY reconcile's DIRTY status
+    # read routes to the fixup round through the table's conflict row —
+    # zero watch children before the fixer spawn, one watch after the
+    # round, no rebase child.
     world = make_world(tmp_path)
     world.agent.playbooks[("fixer", 1)] = AgentPlaybook(final_text="fixed", session_id="ses_f1")
     _ship_children(world, trailing_pulls=0)
-    world.script_bash(FakeResult(returncode=5, stdout=b"conflict\n"))
+    world.script_reconcile_dirty()
     world.script_status()  # the fixup task's pr_status read
     world.script_pull()  # the fixer prompt's pull read
     world.script_reconcile_uptodate()
@@ -1861,7 +1899,8 @@ def test_reconcile_conflict_moves_to_fixup_without_a_watch(tmp_path: Path) -> No
     assert row.fixup_attempts == 1
     assert world.agent.spawn_count("fixer") == 1
     bash_children = [argv for argv in world.runner.calls if argv[0] == "bash"]
-    assert "rebase" in bash_children[0]
+    assert "status" in bash_children[0]
+    assert _rebase_children(world) == []
     assert len(_wait_children(world)) == 1
 
 
@@ -1895,11 +1934,11 @@ def test_reconcile_transport_parks_at_watching(tmp_path: Path) -> None:
 
 def test_foreign_head_drift_still_refuses_at_the_merge(tmp_path: Path) -> None:
     # A5 (chunk-14 D3): a lane head that differs from the row's last
-    # walk-own pin for any OTHER reason is foreign drift — the reconcile
-    # re-pins nothing (the uptodate reconcile cannot launder it) and
-    # HeadDrifted keeps refusing it at the merge. The stale
-    # verified_sha hand-set is the --from-entry equivalent of a lane
-    # moved by hand.
+    # walk-own pin for any OTHER reason is foreign drift — the
+    # reconcile re-pins nothing (since the 2027-01-01 policy it is a
+    # status read and cannot launder anything) and HeadDrifted keeps
+    # refusing it at the merge. The stale verified_sha hand-set is the
+    # --from-entry equivalent of a lane moved by hand.
     world = make_world(tmp_path)
     world.create_worktree()
     world.commit_plan()
@@ -1975,7 +2014,7 @@ def test_fixup_push_repins_and_merges_when_up_to_date(tmp_path: Path) -> None:
     assert repins[0].data["source"] == "fixup"
     assert repins[0].data["from"] == heads["before"]
     assert repins[0].data["to"] == heads["after"]
-    pushes = [argv for argv in world.runner.calls if "push" in argv]
+    pushes = _git_pushes(world)
     assert len(pushes) == 2
     ship_push, fixup_push = pushes
     assert fixup_push == [
@@ -1990,12 +2029,11 @@ def test_fixup_push_repins_and_merges_when_up_to_date(tmp_path: Path) -> None:
     assert "--force-with-lease" not in ship_push
 
 
-def test_fixup_push_then_behind_reconciles_repins_and_merges(tmp_path: Path) -> None:
-    # B2 (chunk-14 D11, ordering answer 1): the fixup re-pin lands FIRST
-    # (source fixup), then the re-entry reconcile rebases onto the moved
-    # main and re-pins AGAIN (source rebase) — the trail shows both acts
-    # in order, the merge runs at the rebased head, and no HeadDrifted
-    # ever surfaces.
+def test_fixup_push_then_a_clean_reconcile_merges_at_the_fixup_head(tmp_path: Path) -> None:
+    # B2 (chunk-14 D11, restated): the fixup re-pin is the walk's LAST
+    # pin — the re-entry reconcile is a status read (the 2027-01-01
+    # non-strict policy: no rebase, no second re-pin), so the merge runs
+    # at the fixer's head and no HeadDrifted ever surfaces.
     world = make_world(tmp_path)
     heads: dict[str, str] = {}
     world.agent.playbooks[("fixer", 1)] = _amending_fixer(world, "x = 6\n", heads)
@@ -2006,7 +2044,7 @@ def test_fixup_push_then_behind_reconciles_repins_and_merges(tmp_path: Path) -> 
     world.script_status(check="FAIL")  # the bundle's status child
     world.script_diffstat()
     world.script_pull()  # the fixer prompt's pull read
-    world.script_reconcile_rebases()
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
     _merge_children(world)
@@ -2018,13 +2056,11 @@ def test_fixup_push_then_behind_reconciles_repins_and_merges(tmp_path: Path) -> 
     row = get_run(world.ledger, outcome.run_id)
     assert row is not None
     assert row.fixup_attempts == 1
-    assert row.verified_sha == world.rebase_pairs[-1][1]
+    assert row.verified_sha == heads["after"]
     repins = _notes_of(world, "dispatch.repin")
-    assert [note.data["source"] for note in repins] == ["fixup", "rebase"]
+    assert [note.data["source"] for note in repins] == ["fixup"]
     assert repins[0].data["from"] == heads["before"]
     assert repins[0].data["to"] == heads["after"]
-    assert repins[1].data["from"] == heads["after"]
-    assert repins[1].data["to"] == world.rebase_pairs[-1][1]
     assert len(_wait_children(world)) == 2
 
 
@@ -2070,18 +2106,18 @@ def test_foreign_drift_after_a_fixup_round_still_refuses(tmp_path: Path) -> None
     assert repins[0].data["source"] == "fixup"
 
 
-def test_midwatch_conflict_rebases_on_reentry_and_repins(tmp_path: Path) -> None:
-    # C1 (chunk-14 D6): a mid-watch move (BehindOrDirty) leaves the
-    # trail NOTE and re-enters — the re-entry's reconcile rebases and
-    # re-pins, and only then the second watch runs (the per-entry bound
-    # of D4: one rebase per entry, then the watch). The old inline
-    # conflict rebase is gone; no un-pinned head move survives a watch.
+def test_midwatch_conflict_reenters_and_watches_again_without_a_rebase(tmp_path: Path) -> None:
+    # C1 (chunk-14 D6, restated for the non-strict policy): a mid-watch
+    # move (BehindOrDirty) leaves the trail NOTE and re-enters — the
+    # re-entry's reconcile is one status read (no conflict → no rebase,
+    # no re-pin), and only then the second watch runs. No un-pinned
+    # head move survives a watch; the merge runs at the pinned head.
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
     world.script_reconcile_uptodate()
     world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
     world.script_status(merge_state="BEHIND")
-    world.script_reconcile_rebases()
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
     _merge_children(world)
@@ -2094,38 +2130,33 @@ def test_midwatch_conflict_rebases_on_reentry_and_repins(tmp_path: Path) -> None
     assert len(watch_notes) == 1
     assert watch_notes[0].data["outcome"] == "conflict"
     assert watch_notes[0].data["merge_state"] == "BEHIND"
-    rebases = _rebase_children(world)
     waits = _wait_children(world)
-    # The per-entry bound of D4: ONE rebase child per entry, then the
-    # watch — two entries, two rebase children, two wait children.
-    assert len(rebases) == 2
+    assert _rebase_children(world) == []
     assert len(waits) == 2
-    # The re-entry's rebase child precedes the SECOND wait child.
-    assert world.runner.calls.index(rebases[-1]) < world.runner.calls.index(waits[1])
     row = get_run(world.ledger, outcome.run_id)
     assert row is not None
-    assert row.verified_sha == world.rebase_pairs[-1][1]
-    repins = _notes_of(world, "dispatch.repin")
-    assert len(repins) == 1
-    assert repins[0].data["source"] == "rebase"
+    # The merge verified at the ship's pushed head: the walk (no rebase,
+    # no fixup here) never moved the lane after the pin.
+    assert row.verified_sha == _pushed_head(world)
+    assert _notes_of(world, "dispatch.repin") == []
 
 
-def test_merge_late_behind_reenters_and_reconcile_repins(tmp_path: Path) -> None:
+def test_merge_late_behind_reenters_and_merges_at_the_pinned_head(tmp_path: Path) -> None:
     # D1t (chunk-14 D5): THE REGRESSION TEST for the latent bug — the
     # merge guard's BEHIND refusal re-enters watching, the reconcile
-    # rebases and re-pins, and the second merge runs at the pinned head:
-    # the stale-verified_sha bug cannot recur, and no HeadDrifted ever
-    # surfaces in the row's trail.
+    # re-reads the base (conflict-only since 2027-01-01), and the second
+    # merge runs at the pinned head: the stale-verified_sha bug cannot
+    # recur, and no HeadDrifted ever surfaces in the row's trail.
     world = make_world(tmp_path)
     _ship_children(world, trailing_pulls=0)
     world.script_reconcile_uptodate()
     world.script_watch_green()
     # The merge snapshot says BEHIND (main moved) — the guard refuses
-    # before any merge call; the re-entry reconcile then rebases (D5:
-    # _merge drops its own inline rebase).
+    # before any merge call; the re-entry reconcile then re-reads the
+    # base (D5: _merge never rebases inline).
     world.script_status(merge_state="BEHIND")
     _merge_draft_and_rulesets(world)
-    world.script_reconcile_rebases()
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
     _merge_children(world)
@@ -2139,25 +2170,28 @@ def test_merge_late_behind_reenters_and_reconcile_repins(tmp_path: Path) -> None
     assert len(_wait_children(world)) == 2
     row = get_run(world.ledger, outcome.run_id)
     assert row is not None
-    assert row.verified_sha == world.rebase_pairs[-1][1]
-    repins = _notes_of(world, "dispatch.repin")
-    assert [note.data["source"] for note in repins] == ["rebase"]
+    # The merge verified at the ship's pushed head: the walk (no rebase,
+    # no fixup here) never moved the lane after the pin.
+    assert row.verified_sha == _pushed_head(world)
+    assert _notes_of(world, "dispatch.repin") == []
 
 
 def test_resume_into_watching_reconciles_first(tmp_path: Path) -> None:
-    # D2t (chunk-14 D1/D3): the trial's exact shape — a row at watching
-    # with verified_sha == the lane head resumes, and the FIRST child of
-    # the resume is the reconcile's rebase (the operator's order: rebase
-    # first, then ONE watch), the merge runs at the re-pinned head, and
-    # the walk ends DONE.
+    # D2t (chunk-14 D1/D3, restated for the non-strict policy): the
+    # trial's exact shape — a row at watching with verified_sha == the
+    # lane head resumes, and the FIRST child of the resume is the
+    # reconcile's status child (the operator's order: reconcile first,
+    # then ONE watch), the merge runs at the pinned head, and the walk
+    # ends DONE.
     world = make_world(tmp_path)
     world.create_worktree()
     world.commit_plan()
     world.commit_change()
     world.push_branch()
-    run_id = _watching_row(world, verified_sha=world.head())
+    pinned = world.head()
+    run_id = _watching_row(world, verified_sha=pinned)
     before = len(world.runner.calls)
-    world.script_reconcile_rebases()
+    world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
     _merge_children(world)
@@ -2168,14 +2202,13 @@ def test_resume_into_watching_reconciles_first(tmp_path: Path) -> None:
     assert outcome.verdict is Verdict.COMPLETED
     resume_calls = world.runner.calls[before:]
     resume_bash = [argv for argv in resume_calls if argv[0] == "bash"]
-    assert "rebase" in resume_bash[0]
+    assert "status" in resume_bash[0]
+    assert _rebase_children(world) == []
     assert len(_wait_children(world)) == 1
     row = get_run(world.ledger, outcome.run_id)
     assert row is not None
-    assert row.verified_sha == world.rebase_pairs[-1][1]
-    repins = _notes_of(world, "dispatch.repin")
-    assert len(repins) == 1
-    assert repins[0].data["source"] == "rebase"
+    assert row.verified_sha == pinned
+    assert _notes_of(world, "dispatch.repin") == []
 
 
 def test_conflict_lag_parks_after_a_bound_and_resume_completes(tmp_path: Path) -> None:
@@ -2205,8 +2238,9 @@ def test_conflict_lag_parks_after_a_bound_and_resume_completes(tmp_path: Path) -
     assert parks[0].data["reason"] == "merge_state_lag"
     assert parks[0].data["touch"] == "watch"
     assert parks[0].data["attempts"] == 20
-    # One reconcile child and one watch child per cycle, then the park.
-    assert len(_rebase_children(world)) == 20
+    # One reconcile status child and one watch child per cycle, then
+    # the park — and no rebase child anywhere (the non-strict walk).
+    assert _rebase_children(world) == []
     assert len(_wait_children(world)) == 20
     world.script_reconcile_uptodate()
     world.script_watch_green()
@@ -2216,22 +2250,23 @@ def test_conflict_lag_parks_after_a_bound_and_resume_completes(tmp_path: Path) -
     assert resumed.verdict is Verdict.PARKED
 
 
-def test_conflict_lag_count_restarts_when_the_reconcile_rebases(tmp_path: Path) -> None:
+def test_conflict_lag_count_restarts_when_the_reconcile_finds_a_conflict(tmp_path: Path) -> None:
     # The bound counts the NO-progress cycle only: a cycle whose
-    # reconcile rebased is D4's progress cycle (new base landed) and
-    # restarts the count — so progress cycles interleaved with lag
-    # cycles never reach the park.
+    # reconcile DID find a conflict (DIRTY — the fixup round took over)
+    # is the progress cycle and restarts the count — so progress cycles
+    # interleaved with lag cycles never reach the park.
     world = make_world(tmp_path)
+    world.agent.playbooks[("fixer", 1)] = AgentPlaybook(final_text="fixed", session_id="ses_f1")
     _ship_children(world, trailing_pulls=0)
     for _ in range(_CONFLICT_LAG_PARK - 1):  # lag cycles, below the bound
         world.script_reconcile_uptodate()
         world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
         world.script_status(merge_state="BEHIND")
-    # One PROGRESS cycle: the reconcile rebases onto main (which the
-    # stale document still denies), then the watch conflicts again.
-    world.script_reconcile_rebases()
-    world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
-    world.script_status(merge_state="BEHIND")
+    # One PROGRESS cycle: the reconcile's status read reports DIRTY and
+    # the fixup round runs (no failed checks → the rebase task).
+    world.script_reconcile_dirty()
+    world.script_status()  # the fixup task's pr_status read
+    world.script_pull()  # the fixer prompt's pull read
     for _ in range(_CONFLICT_LAG_PARK - 1):  # the restart lets these pass
         world.script_reconcile_uptodate()
         world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
@@ -2243,10 +2278,115 @@ def test_conflict_lag_count_restarts_when_the_reconcile_rebases(tmp_path: Path) 
     assert outcome.state is RunState.READY_FOR_MERGE
     assert outcome.verdict is Verdict.PARKED
     assert _park_notes(world) == []
-    # The progress cycle re-pinned exactly once (D3's gate).
-    repins = _notes_of(world, "dispatch.repin")
-    assert len(repins) == 1
-    assert repins[0].data["source"] == "rebase"
+    assert world.agent.spawn_count("fixer") == 1
+    assert _rebase_children(world) == []
+    assert _notes_of(world, "dispatch.repin") == []
+
+
+# --- the red-main wait (2027-01-01 non-strict policy, plan §5.3) ---
+
+
+def test_main_red_waits_then_parks_after_the_limit(tmp_path: Path) -> None:
+    # The bound: each MainRed refusal is one poll — the NOTE naming the
+    # deciding run, one 300 s sleep through the injected sleeper, the
+    # re-enter into the watch — and the LIMIT-th consecutive poll ends
+    # in the existing pending park at MERGING (error_reason NULL) so
+    # `dispatch resume` continues the walk. NO _fail, NO merge argv, and
+    # the VALUE 24 is pinned literally on purpose: silently widening the
+    # constant would re-open an unbounded API spin.
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    for _ in range(MAIN_RED_POLL_LIMIT):
+        world.script_reconcile_uptodate()
+        world.script_watch_green()
+        world.script_status()  # the merge snapshot
+        world.script_gh(
+            FakeResult(returncode=0, stdout=json.dumps({"isDraft": False}).encode()),
+            api_ok(b'[{"id": 1, "enforcement": "active", "target": "branch"}]'),
+            api_ok(
+                b'{"rules": [{"type": "required_status_checks",'
+                b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
+            ),
+            FakeResult(returncode=0, stdout=json.dumps([world.red_main_run()]).encode()),
+        )
+    world.script_pull()  # the park's lenient URL read
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
+    assert outcome.verdict is Verdict.PENDING
+    assert outcome.state is RunState.MERGING
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.state is RunState.MERGING
+    assert row.error_reason is None
+    notes = _notes_of(world, "dispatch.main_red")
+    assert len(notes) == MAIN_RED_POLL_LIMIT
+    assert notes[0].data["run"] == 4999
+    assert notes[0].data["conclusion"] == "failure"
+    assert notes[0].data["poll"] == 1
+    assert notes[-1].data["poll"] == MAIN_RED_POLL_LIMIT
+    parks = _park_notes(world)
+    assert len(parks) == 1
+    assert parks[0].data["reason"] == "main_red"
+    assert parks[0].data["touch"] == "merge"
+    assert parks[0].data["attempts"] == MAIN_RED_POLL_LIMIT
+    assert world.sleeper.requested == [MAIN_RED_POLL_SECONDS] * MAIN_RED_POLL_LIMIT
+    assert _merge_argv_count(world) == 0
+
+
+def test_main_red_single_wait_then_a_green_run_merges(tmp_path: Path) -> None:
+    # The wait works: one red poll (note + sleep + re-enter), then the
+    # run listing turns green and the walk merges through the guards to
+    # DONE — no park, exactly one merge argv (the second attempt's).
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    world.script_status()  # the merge snapshot
+    world.script_gh(
+        FakeResult(returncode=0, stdout=json.dumps({"isDraft": False}).encode()),
+        api_ok(b'[{"id": 1, "enforcement": "active", "target": "branch"}]'),
+        api_ok(
+            b'{"rules": [{"type": "required_status_checks",'
+            b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
+        ),
+        FakeResult(returncode=0, stdout=json.dumps([world.red_main_run()]).encode()),
+    )
+    # The re-entered pass: reconcile, watch, and a green run listing.
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    world.script_merge_children(_MERGE_SHA)
+    _merge_children(world)
+    world.script_pull()  # the finish flow's URL read
+    _closure_children(world, body=f"Closes #{ISSUE}")
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    notes = _notes_of(world, "dispatch.main_red")
+    assert len(notes) == 1
+    assert notes[0].data["run"] == 4999
+    assert world.sleeper.requested == [MAIN_RED_POLL_SECONDS]
+    assert _merge_argv_count(world) == 1
+    assert _park_notes(world) == []
+
+
+def test_main_red_ci_fix_label_merges_through(tmp_path: Path) -> None:
+    # The fix-forward path: a ci-fix-labelled PR never waits — the red
+    # listing is on main and the PR IS the fix, so the guard bypasses
+    # and the merge lands on the first attempt (zero sleeps, zero
+    # main_red notes).
+    world = make_world(tmp_path)
+    _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    world.script_merge_children(_MERGE_SHA)
+    _merge_children(world, labels=("ci-fix",), main_run=world.red_main_run())
+    world.script_pull()  # the finish flow's URL read
+    _closure_children(world, body=f"Closes #{ISSUE}")
+    outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    assert world.sleeper.requested == []
+    assert _notes_of(world, "dispatch.main_red") == []
+    assert _merge_argv_count(world) == 1
 
 
 # --- the filing step (chunk 11, stage-1 plan D7) ---

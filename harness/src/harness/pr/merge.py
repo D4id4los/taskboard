@@ -2,11 +2,14 @@
 merges (operator ruling 2026-12-29; design §10, §16).
 
 Snapshot first (all reads before any guard): the script's
-``status --json`` document, the draft read and the ruleset contexts.
-Then the guard list, first match wins, each a typed ``HarnessError``
-(exit 3) evaluated against that one snapshot immediately before the
-call — every refusal produces zero merge argv and logs one ``refusal``
-event. The merge call's argv is exactly
+``status --json`` document, the draft/labels read, the ruleset
+contexts, and — since the 2027-01-01 non-strict merge policy (plan
+``.artifacts/plans/2027-01-01-ci-cycle-time-strategy-plan.md`` §5.3) —
+the CI run listing ``main`` merges on. Then the guard list, first
+match wins, each a typed ``HarnessError`` (exit 3) evaluated against
+that one snapshot immediately before the call — every refusal
+produces zero merge argv and logs one ``refusal`` event. The merge
+call's argv is exactly
 ``gh pr merge <n> --repo D4id4los/taskboard --rebase`` (F-P6): never
 ``--admin``, never ``--auto``, never another method, and the guard list
 is byte-unchanged when a re-evaluation precedes a re-issue (#2465 D2).
@@ -30,6 +33,7 @@ from harness.config import REPOSITORY_SLUG
 from harness.errors import ExitCode, HarnessError, Tooling, Usage
 from harness.gh.client import AttemptClassifier, GhClient, Transport, required_str
 from harness.gh.rulesets import required_contexts
+from harness.gh.runs import MainFailed, MainGreen, MainUnknown, ci_main_push_runs, main_ci_verdict
 from harness.logstore import EventKind, EventStore, append, make_event
 from harness.pr.merge_watch import (
     WATCH_INTERVAL_SECONDS,
@@ -55,6 +59,12 @@ from harness.sleep import Sleeper
 MERGE_CONFIRM_WINDOW_SECONDS = 30
 MERGE_CONFIRM_INTERVAL_SECONDS = 5
 MERGE_REEVALUATION_LIMIT = 1
+
+#: The fix-forward label (2027-01-01 non-strict policy, plan §5.3): a
+#: PR carrying it merges through a red ``main`` — the guard exists to
+#: stop routine merges while the integrated result is broken, not to
+#: block the fix for the red itself.
+CI_FIX_LABEL = "ci-fix"
 
 # --- the typed guard variants (D11; the payloads are D15 details) ---
 
@@ -142,6 +152,29 @@ class ChecksPending(HarnessError):
         return {"pending": list(self.pending), "missing_required": list(self.missing_required)}
 
 
+class MainRed(HarnessError):
+    """``main``'s latest completed CI push run is red — the post-merge
+    run is the authority for the integrated result under the non-strict
+    policy (2027-01-01, plan §5.3), so a merge into a red main refuses
+    (exit 3) unless the PR carries :data:`CI_FIX_LABEL` (the
+    fix-forward path; the guard stops routine merges while the
+    integrated result is broken, never the fix for the red itself).
+    The dispatch orchestrator does not fail on this guard: it sleeps
+    through its injected sleeper and re-enters the watch, bounded by
+    ``MAIN_RED_POLL_LIMIT`` — the detail names the deciding run so the
+    human trail says which run is red."""
+
+    exit_code = ExitCode.REFUSED
+
+    def __init__(self, run_id: int, conclusion: str | None) -> None:
+        super().__init__("main's latest completed CI push run is red")
+        self.run_id = run_id
+        self.conclusion = conclusion
+
+    def detail(self) -> dict[str, object]:
+        return {"run_id": self.run_id, "conclusion": self.conclusion}
+
+
 class MergeStateNotClean(HarnessError):
     """``mergeStateStatus`` is not CLEAN (BEHIND/DIRTY/BLOCKED/…, exit 3)."""
 
@@ -179,10 +212,12 @@ def merge_argv(number: int) -> list[str]:
 
 
 def pr_draft_argv(number: int) -> list[str]:
-    """The draft read (D7): ``isDraft`` is in neither the script's
-    document nor ``Pull``'s field set, so the merge reads it directly
-    rather than extending chunk-2's row (#2416 tracks the gap)."""
-    return ["gh", "pr", "view", str(number), "--repo", REPOSITORY_SLUG, "--json", "isDraft"]
+    """The draft/labels read (D7): ``isDraft`` is in neither the
+    script's document nor ``Pull``'s field set, so the merge reads it
+    directly rather than extending chunk-2's row (#2416 tracks the
+    gap); ``labels`` rides the same single read for the ``ci-fix``
+    bypass of the ``MainRed`` guard (2027-01-01, plan §5.3)."""
+    return ["gh", "pr", "view", str(number), "--repo", REPOSITORY_SLUG, "--json", "isDraft,labels"]
 
 
 def _classify_merge(result: RunResult) -> HarnessError | None:
@@ -202,14 +237,38 @@ def _classify_merge(result: RunResult) -> HarnessError | None:
 CLASSIFY_MERGE: AttemptClassifier = _classify_merge
 
 
-def _draft_of(client: GhClient, pr: int) -> bool:
+def _draft_and_labels_of(client: GhClient, pr: int) -> tuple[bool, tuple[str, ...]]:
+    """The draft flag and the PR's label names, one direct read (D7):
+    the draft is required (loud Transport on wire drift); the labels
+    are lenient — ``ci-fix`` absent reads as no bypass."""
     payload = client.call_json(pr_draft_argv(pr), write=False)
     if not isinstance(payload, dict):
         raise Transport("gh pr view stdout was not a JSON object")
     value = payload.get("isDraft")
     if not isinstance(value, bool):
         raise Transport("gh pr view isDraft is not a boolean")
-    return value
+    raw_labels = payload.get("labels")
+    labels: list[str] = []
+    if isinstance(raw_labels, list):
+        for label in raw_labels:
+            if isinstance(label, str):
+                labels.append(label)
+            elif isinstance(label, dict) and isinstance(label.get("name"), str):
+                labels.append(label["name"])
+    return value, tuple(labels)
+
+
+def _main_verdict_of(client: GhClient) -> MainGreen | MainFailed:
+    """The main-CI snapshot read (2027-01-01 non-strict policy, plan
+    §5.3): the listing rides the client's bounded retry, and an
+    unreadable listing or a no-completed-run listing raises the
+    parkable :class:`Transport` here — could-not-check is never
+    conflated with green and never typed as a refusal, so the guard
+    list only ever sees the decided verdicts."""
+    verdict = main_ci_verdict(ci_main_push_runs(client))
+    if isinstance(verdict, MainUnknown):
+        raise Transport(f"main's CI verdict is unknown: {verdict.cause}")
+    return verdict
 
 
 def _snapshot_document(
@@ -241,10 +300,18 @@ def _snapshot_document(
 
 
 def _first_guard(
-    document: PrStatus, is_draft: bool, contexts: tuple[str, ...], verified_sha: str
+    document: PrStatus,
+    is_draft: bool,
+    contexts: tuple[str, ...],
+    verified_sha: str,
+    labels: tuple[str, ...],
+    main_ci: MainGreen | MainFailed,
 ) -> HarnessError | None:
     """The guard list, first match wins, evaluated against the one
-    snapshot (D11's table; PrNotOpen is the recorded eighth guard)."""
+    snapshot (D11's table; PrNotOpen is the recorded eighth guard;
+    ``MainRed`` sits after the PR's own check guards and before
+    ``MergeStateNotClean`` — the 2027-01-01 non-strict policy, plan
+    §5.3 — and never fires for a :data:`CI_FIX_LABEL` PR)."""
     if document.state != "OPEN":
         return PrNotOpen(document.state)
     if is_draft:
@@ -263,6 +330,8 @@ def _first_guard(
     missing = tuple(context for context in contexts if context not in check_names)
     if pending or missing:
         return ChecksPending(pending=pending, missing_required=missing)
+    if isinstance(main_ci, MainFailed) and CI_FIX_LABEL not in labels:
+        return MainRed(run_id=main_ci.run.database_id, conclusion=main_ci.run.conclusion)
     if document.merge_state_status != "CLEAN":
         return MergeStateNotClean(document.merge_state_status)
     return None
@@ -290,13 +359,15 @@ def _evaluate_guards(
     clock: Clock,
     sleeper: Sleeper,
 ) -> None:
-    """One fresh bounded attempt's snapshot + draft + contexts read and
-    the UNCHANGED guard list (D2.2 — byte-identical guard order and
-    argv; a guard refusal propagates typed, with its refusal event)."""
+    """One fresh bounded attempt's snapshot + draft/labels + contexts
+    + main-CI read and the UNCHANGED guard list (D2.2 — byte-identical
+    guard order and argv; a guard refusal propagates typed, with its
+    refusal event)."""
     document = _snapshot_document(runner, script, pr, store=store, clock=clock, sleeper=sleeper)
-    is_draft = _draft_of(client, pr)
+    is_draft, labels = _draft_and_labels_of(client, pr)
     contexts = required_contexts(client)
-    guard = _first_guard(document, is_draft, contexts, verified_sha)
+    main_ci = _main_verdict_of(client)
+    guard = _first_guard(document, is_draft, contexts, verified_sha, labels, main_ci)
     if guard is not None:
         client.log_refusal("pr_merge", type(guard).__name__, guard.detail())
         raise guard
@@ -415,12 +486,18 @@ def pr_merge(
 ) -> MergeOutcome:
     """The guarded merge on green (D11): snapshot, guard, merge,
     confirm — with D2's read-back reconciliation when the merge child
-    itself fails."""
+    itself fails. Under the non-strict policy (2027-01-01, plan §5.3)
+    the snapshot carries ``main``'s latest completed CI push run too:
+    a red verdict refuses (``MainRed``) unless the PR carries
+    :data:`CI_FIX_LABEL`; an unknown verdict (no completed run, an
+    unreadable listing) is the parkable :class:`Transport` — never a
+    refusal, never green."""
     document = _snapshot_document(runner, script, pr, store=store, clock=clock, sleeper=sleeper)
-    is_draft = _draft_of(client, pr)
+    is_draft, labels = _draft_and_labels_of(client, pr)
     contexts = required_contexts(client)
+    main_ci = _main_verdict_of(client)
 
-    guard = _first_guard(document, is_draft, contexts, verified_sha)
+    guard = _first_guard(document, is_draft, contexts, verified_sha, labels, main_ci)
     if guard is not None:
         client.log_refusal("pr_merge", type(guard).__name__, guard.detail())
         raise guard

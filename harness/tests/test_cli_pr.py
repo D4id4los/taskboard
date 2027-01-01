@@ -11,6 +11,7 @@ import pytest
 from conftest import RecordingSleeper
 from fixtures.gh_json import (
     api_ok,
+    cli_json,
     pr_view_object,
     ruleset_detail_json,
     ruleset_list_json,
@@ -117,6 +118,13 @@ def test_pr_merge_refusal_exit_3_document(
         FakeResult(returncode=0, stdout=pr_view_object(isDraft=False)),
         api_ok(ruleset_list_json(ruleset_list_row(ruleset_id=1))),
         api_ok(ruleset_detail_json(ruleset_id=1, contexts=list(_MEASURED))),
+        FakeResult(
+            returncode=0,
+            # The main-CI listing (2027-01-01 plan §5.3) — green here:
+            # the snapshot read precedes the guards, so even a
+            # ChecksFailing refusal consumes it.
+            stdout=cli_json({"databaseId": 4100, "status": "completed", "conclusion": "success"}),
+        ),
     ]
     code = main(
         ["--json", "pr", "merge", "5", "--verified-sha", _HEAD],
