@@ -324,13 +324,27 @@ bare `cargo`, and `git push`:
   expanded. The decision table is pinned row by row in
   `tests/test_enforce_classify.py`.
 - **opencode**: the harness roster agents
-  (`.opencode/agents/harness-*.md`) carry the same policy as V2
-  permission rules — broad `shell`/`edit` allow rules first, then
-  `shell` deny rules for `gh *`, `cargo *` and `git push *` (last
-  match wins, so ordering is load-bearing). Recorded limitation
-  (backlog #2455): whether 1.18.32's scanner normalizes env-prefixed
-  (`FOO=1 gh …`) and path-qualified (`/usr/bin/gh …`) spellings is
-  unverified — the ZCode classifier covers those spellings.
+  (`.opencode/agents/harness-*.md`) carry the same policy as the
+  classic `permission.bash` map — the form opencode 1.18.32 reads:
+  `"*": allow` first, then `deny` for `gh *`, `cargo *` and
+  `git push *` (last match wins, so ordering is load-bearing). The V2
+  `permissions:` list in agent frontmatter is ignored by 1.18.32 —
+  carrying it resolves the agent to the built-in permission set with
+  no `bash` entries at all (#2477). Verify live: `opencode debug agent
+  harness-implementer` from the repository root lists the four `bash`
+  entries in order, and a one-shot
+  `opencode run --format json --agent harness-implementer --model
+  zai-coding-plan/glm-5.3-flash --variant high --dir <scratch> "…"`
+  refuses `gh --version` and `cargo --version` while `git --version`
+  runs. Measured limitation (#2455): the matcher is a literal prefix
+  match on the command string — `FOO=1 gh --version`,
+  `/usr/bin/gh --version`, `env gh --version`,
+  `bash -c "gh --version"`, `sh -c "cargo --version"` and
+  `git -C . push --dry-run` all run; only the plain spellings are
+  refused. Under opencode the rules are a guardrail against the
+  plainest accidents; the ZCode classifier covers env-prefixed and
+  path-qualified spellings, and the shell-wrapped spellings stay in
+  #2454's class.
 - **Fail-open posture**: a payload the verb cannot parse exits 5
   (could-not-check), and ZCode's default `onError: allow` lets the
   call through — enforcement is a guardrail against accidents, not an
