@@ -160,6 +160,14 @@ jobs:
         # ignored.
         run: scripts/ci-main-last-run-green.sh --self-test
 
+      - name: Main CI Triage Self-Test
+        # Pins scripts/main-ci-triage.sh's verdict table (#2500, lane
+        # L2): which run conclusions file or comment the standing
+        # `backlog: main CI red` issue, which close it, and which need
+        # no record; the bodies carry the run, the sha and every failed
+        # job; the label set is the uniform categorisation.
+        run: scripts/main-ci-triage.sh --self-test
+
       - name: Run Clippy
         if: env.CI_RUST == 'true'
         run: cargo clippy --workspace --all-targets -- -D warnings
