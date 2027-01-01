@@ -1,5 +1,15 @@
 name: CI
 
+# Lanes (the CI cycle-time strategy plan,
+# .artifacts/plans/2027-01-01-ci-cycle-time-strategy-plan.md §5): the
+# four required jobs are the PR lane — a pull request merges on their
+# green alone (non-strict since ruling Q1, 2027-01-01: no rebase and
+# re-run because another PR landed). The same workflow on a push to
+# main is the post-merge authority for the integrated result, joined
+# by the advisory coverage job and the three L2-only jobs. The
+# path-aware `changes` job skips the cargo steps of a run that changed
+# nothing they build (#2496).
+
 on:
   push:
     branches: ["main"]
@@ -18,8 +28,49 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The path-aware gate (#2496, phase 1 of the CI cycle-time strategy
+  # plan): one seconds-long job classifies the run's changed paths and
+  # the build jobs key their cargo steps on its outputs. On a push to
+  # main the gate also asks whether main's previous completed run was
+  # green — under the non-strict merge policy (ruling Q1, 2027-01-01)
+  # the post-merge run is the authority for the integrated result, so
+  # a red or cancelled predecessor forces every job.
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    outputs:
+      rust: ${{ steps.classify.outputs.rust }}
+      storage: ${{ steps.classify.outputs.storage }}
+      force: ${{ steps.classify.outputs.force }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Classify the changed paths
+        id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_EVENT: ${{ github.event_name }}
+          GH_RUN_ID: ${{ github.run_id }}
+          # A pull_request run's base is the PR's base commit; a push
+          # run's is the previous tip. Empty on workflow_dispatch, which
+          # the classifier treats as "force".
+          CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$GH_EVENT" == push ]] && ! scripts/ci-main-last-run-green.sh; then
+            echo "main's previous completed CI run is not green — this run is the authority's full pass"
+            scripts/ci-changed-paths.sh --force >> "$GITHUB_OUTPUT"
+          else
+            scripts/ci-changed-paths.sh --base "$CI_BASE" --fetch-base >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
   check:
     name: Code Quality & Linting
+    needs: changes
     runs-on: ubuntu-latest
     # Hang guard, not a gate (#2499): the warm-cache run time is at
     # most ~17 min; without a timeout the 360-minute default lets a
@@ -32,16 +83,23 @@ jobs:
       # that touched a query or migration without running
       # scripts/sqlx-prepare.sh fails the freshness step below.
       SQLX_OFFLINE: "true"
+      # The path-aware gate's verdicts (#2496). This REQUIRED job always
+      # runs so the check reports; only its cargo steps key on them.
+      CI_RUST: ${{ needs.changes.outputs.rust }}
+      CI_STORAGE: ${{ needs.changes.outputs.storage }}
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/install-build-deps
+        if: env.CI_RUST == 'true'
 
       - uses: ./.github/actions/setup-rust
+        if: env.CI_RUST == 'true'
         with:
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
+        if: env.CI_RUST == 'true'
         with:
           # Only main pushes write cache entries (ruling Q8 of the
           # 2027-01-01 CI cycle-time strategy plan, #2495). A cache a
@@ -56,6 +114,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check Formatting
+        if: env.CI_RUST == 'true'
         run: cargo fmt --all -- --check
 
       - name: Slint token lint
@@ -87,10 +146,26 @@ jobs:
           scripts/stage-digest-check.sh --self-test
           scripts/stage-digest-check.sh
 
+      - name: CI Changed-Paths Classifier Self-Test
+        # Pins scripts/ci-changed-paths.sh's three classes (#2496) —
+        # the path-aware gate every build job's cargo step keys on:
+        # Rust-relevant, sqlx-relevant, always-run, and the
+        # documentation/harness class that builds nothing.
+        run: scripts/ci-changed-paths.sh --self-test
+
+      - name: CI Main-Last-Run-Green Self-Test
+        # Pins scripts/ci-main-last-run-green.sh's verdict table (#2500,
+        # lane L2): green / not green / could-not-check over run
+        # listings, with the current run excluded and in-progress runs
+        # ignored.
+        run: scripts/ci-main-last-run-green.sh --self-test
+
       - name: Run Clippy
+        if: env.CI_RUST == 'true'
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: MCP feature off in the default resolution
+        if: env.CI_RUST == 'true'
         # The release-profile hygiene assertion (design §8.2/Q19, chunk
         # plan D9): the dev-gated `slint/mcp` feature must never unify
         # into the shipped feature set. Structural cargo output, not
@@ -100,6 +175,7 @@ jobs:
         run: '! cargo tree -e features -p taskboard-app | grep -q ''feature "mcp"'''
 
       - name: PDF export tree out of the default resolution
+        if: env.CI_RUST == 'true'
         # The #624 stage-B gate: krilla and its whole tree live behind
         # the app crate's opt-in `pdf-export` feature — the default
         # (kiosk) resolution must carry none of it. Structural cargo
@@ -107,6 +183,11 @@ jobs:
         run: '! cargo tree -p taskboard-app -e normal | grep -q krilla'
 
       - name: sqlx-cli 0.9 (sqlite)
+        # The freshness step below is the only consumer, so it shares
+        # the path-aware gate's storage verdict (#2496): a check-build
+        # of the storage crate re-runs only when that crate, the
+        # migrations, the offline cache or the manifests changed.
+        if: env.CI_STORAGE == 'true'
         # The CLI major/minor must match the sqlx crate (0.9) — the offline
         # data format changed across versions (ADR 0005).
         uses: taiki-e/install-action@v2
@@ -114,6 +195,7 @@ jobs:
           tool: sqlx-cli@0.9
 
       - name: sqlx Offline Cache Freshness
+        if: env.CI_STORAGE == 'true'
         run: scripts/sqlx-prepare.sh --check
 
       - name: Changelog Tooling Self-Test
@@ -416,8 +498,18 @@ jobs:
         # tests/scripts/*-test.sh must run here (#1675).
         run: bash tests/scripts/harness-commit-msg-shim-test.sh
 
+      - name: Nothing to build this run
+        # The path-aware gate (#2496) found no Rust-relevant change (a
+        # harness/, docs/ or .artifacts/ pull request, a documentation
+        # merge): fmt, clippy, both cargo tree checks and — unless the
+        # storage verdict says otherwise — the sqlx freshness step were
+        # skipped; every other step of this job ran.
+        if: env.CI_RUST != 'true'
+        run: echo "no Rust-relevant path changed — the cargo steps were skipped"
+
   msrv:
     name: MSRV Check
+    needs: changes
     runs-on: ubuntu-latest
     # Hang guard (#2499; terms under the check job): at most ~6 min observed.
     timeout-minutes: 20
@@ -426,12 +518,16 @@ jobs:
       # macros expand during cargo check and must not need a live
       # DATABASE_URL.
       SQLX_OFFLINE: "true"
+      # The path-aware gate's verdict (#2496); terms under the check job.
+      CI_RUST: ${{ needs.changes.outputs.rust }}
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/install-build-deps
+        if: env.CI_RUST == 'true'
 
       - name: Read MSRV from the workspace manifest
+        if: env.CI_RUST == 'true'
         # Single source of truth: [workspace.package] rust-version. Fail
         # loudly on an empty parse rather than checking the wrong
         # toolchain silently.
@@ -444,16 +540,23 @@ jobs:
       # README: with an explicit toolchain input the action ref is @master.
       # '1.96' resolves to the newest 1.96.x patch release.
       - uses: dtolnay/rust-toolchain@master
+        if: env.CI_RUST == 'true'
         with:
           toolchain: ${{ steps.msrv.outputs.version }}
 
       - uses: Swatinem/rust-cache@v2
+        if: env.CI_RUST == 'true'
         with:
           # Main-only cache writes (#2495; terms under the check job).
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check on MSRV
+        if: env.CI_RUST == 'true'
         run: cargo check --workspace --all-features --locked
+
+      - name: Nothing to build this run
+        if: env.CI_RUST != 'true'
+        run: echo "no Rust-relevant path changed — the MSRV check was skipped (#2496)"
 
   deny:
     name: Security & License Audit
@@ -489,6 +592,7 @@ jobs:
 
   test:
     name: Test Execution
+    needs: changes
     runs-on: ubuntu-latest
     # Hang guard (#2499; terms under the check job): at most ~22 min observed.
     timeout-minutes: 45
@@ -496,23 +600,36 @@ jobs:
       # Same offline-cache guarantee as the check job: builds must never
       # need a live DATABASE_URL.
       SQLX_OFFLINE: "true"
+      # The path-aware gate's verdict (#2496). This REQUIRED job always
+      # runs so the check reports; a non-Rust change skips the build
+      # and the two test steps below.
+      CI_RUST: ${{ needs.changes.outputs.rust }}
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/install-build-deps
+        if: env.CI_RUST == 'true'
 
       - uses: ./.github/actions/setup-rust
+        if: env.CI_RUST == 'true'
 
       - uses: Swatinem/rust-cache@v2
+        if: env.CI_RUST == 'true'
         with:
           # Main-only cache writes (#2495; terms under the check job).
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: taiki-e/install-action@v2
+        if: env.CI_RUST == 'true'
         with:
           tool: nextest
 
+      - name: Nothing to build this run
+        if: env.CI_RUST != 'true'
+        run: echo "no Rust-relevant path changed — the build, the suite and the doctests were skipped (#2496)"
+
       - name: Run Tests
+        if: env.CI_RUST == 'true'
         # Job-level env cannot use the runner context (workflow-file
         # validation rejects it), so the gap telemetry var lives on the
         # step that consumes it. Trailing separator = directory mode
@@ -546,6 +663,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Run Doc Tests
+        if: env.CI_RUST == 'true'
         run: cargo test --doc --workspace
 
       - name: Upload proptest regressions on failure
@@ -578,8 +696,21 @@ jobs:
             echo "\`proptest-regressions/*.txt\`, replay locally, fix or re-arm."
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Lane L2 (#2497, ruling Q5 of the 2027-01-01 CI cycle-time strategy
+  # plan): the three jobs below that no merge waits for — the MCP
+  # smoke, the foreign-target compile smoke and the SonarCloud scan —
+  # left the pull-request lane. They were 37.5 % of every PR's queued
+  # jobs against the Free plan's 20-concurrent-job cap, and each was
+  # already a non-required check. They run on main pushes, where the
+  # post-merge run is the authority for the integrated result (and on
+  # manual dispatch, which the gate always forces); the two smokes
+  # only when a Rust-relevant path changed. A foreign-cfg or MCP
+  # regression is therefore seen minutes after landing instead of
+  # before it.
   ui-mcp-smoke:
     name: MCP Harness Smoke
+    needs: changes
+    if: github.event_name != 'pull_request' && needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     # Hang guard (#2499; terms under the check job): under 7 min observed.
     timeout-minutes: 20
@@ -612,6 +743,12 @@ jobs:
 
   coverage:
     name: Code Coverage
+    needs: changes
+    # Not a required check since ruling Q2 (2027-01-01): on a Rust
+    # pull request the job is advisory (the Codecov patch comment
+    # stays available); on main it is the coverage oracle. A run with
+    # no Rust-relevant change has nothing to measure.
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     # Hang guard (#2499; terms under the check job): at most ~34 min observed.
     timeout-minutes: 75
@@ -667,6 +804,8 @@ jobs:
 
   foreign-target-smoke:
     name: Foreign-target compile smoke (platform-dirs seam)
+    needs: changes
+    if: github.event_name != 'pull_request' && needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     # Check-only smoke (#1593): prove the platform-dirs seam's foreign
     # cfg arms (and every other foreign-only cfg in the app closure)
@@ -741,7 +880,9 @@ jobs:
     # analysis remains the authoritative quality record; deliberately not a
     # required status check (rulesets cannot express "required except for
     # Dependabot" — a skipped required check would block Dependabot PRs).
-    if: github.actor != 'dependabot[bot]'
+    # Off the pull-request lane since ruling Q5 (#2497): main pushes and
+    # manual dispatch only.
+    if: github.event_name != 'pull_request' && github.actor != 'dependabot[bot]'
     steps:
       - uses: actions/checkout@v7
         with:
