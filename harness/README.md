@@ -345,6 +345,24 @@ bare `cargo`, and `git push`:
   plainest accidents; the ZCode classifier covers env-prefixed and
   path-qualified spellings, and the shell-wrapped spellings stay in
   #2454's class.
+- **Never `ask` under opencode**: a headless `opencode run` auto-rejects
+  every permission ask, and under 1.18.32 a rejected ask ends the whole
+  session — exit 0, no final text, the harness sees an empty hand-off
+  (#2488; measured: one outside `read` left 3 events and nothing after
+  it). Every roster rule is therefore an explicit `allow` or `deny`,
+  and the built-in default that is `ask` and reachable from a lane —
+  `external_directory` — is settled in the same classic map: `"*":
+  deny` first, then `"/var/tmp/*": allow` (the discipline's scratch
+  dir). Order is load-bearing here as in the bash map: opencode takes
+  the last matching rule and `"*"` matches everything. The permission
+  covers every path a tool call names outside the lane — file tools and
+  bash commands alike, a redirect into scratch included — so with the
+  deny first, any other outside path is an ordinary tool error the
+  agent can work around (measured: a nested `/var/tmp` read and a
+  two-deep redirect pass, `/etc/os-release` is refused and the session
+  continues). `opencode debug agent harness-planner` lists the two
+  `external_directory` rules after the built-in `ask`; the remaining
+  asks (`doom_loop`, `read *.env`) are opencode's and stay.
 - **Fail-open posture**: a payload the verb cannot parse exits 5
   (could-not-check), and ZCode's default `onError: allow` lets the
   call through — enforcement is a guardrail against accidents, not an

@@ -5,7 +5,9 @@
 The files are data: the tests pin presence, the frontmatter parse, the
 Q4 models, the non-gitignored status and the classic `permission:` map
 — the only form opencode reads (1.18.32 ignores the V2 `permissions:`
-list in agent frontmatter, #2477). Never the body prose beyond the
+list in agent frontmatter, #2477) — including its never-`ask` contract:
+a headless ask is auto-rejected and ends the session (#2488). Never the
+body prose beyond the
 digest pointer's presence; the frontmatter descriptions are prose too
 and stay unpinned — the #2481 corrections (no retired pre-Option-A
 duty claims) are reviewed content, and a substring pin would fail on
@@ -106,3 +108,31 @@ def test_roster_permission_is_the_classic_map_opencode_reads() -> None:
             "deny",
             "deny",
         ], f"{kind}: bash effects are not allow/deny/deny/deny"
+
+
+def test_roster_permission_map_never_asks() -> None:
+    # A headless `opencode run` auto-rejects every permission ask, and
+    # under opencode >= 1.18 a rejected ask ends the whole session
+    # (#2488). Every rule the roster writes is therefore an explicit
+    # allow or deny, and the one built-in default that is `ask` and
+    # reachable from a lane — external_directory, which covers every
+    # path a tool call names outside the lane, bash redirects included —
+    # is settled: the discipline's scratch dir stays writable, any other
+    # path outside the lane is an ordinary tool error the agent can work
+    # around. Key order is the contract, as in the bash map: opencode
+    # takes the LAST matching rule and `"*"` matches everything, so the
+    # broad deny comes first and the /var/tmp exception last.
+    for kind in ("planner", "implementer", "reviewer", "fixer"):
+        permission = _frontmatter_of(_ROSTER_DIR / f"harness-{kind}.md")["permission"]
+        assert isinstance(permission, dict)
+        for name, rule in permission.items():
+            effects = [rule] if isinstance(rule, str) else list(rule.values())
+            assert "ask" not in effects, f"{kind}: permission.{name} asks"
+        external = permission["external_directory"]
+        assert isinstance(external, dict), f"{kind}: permission.external_directory is not a map"
+        assert list(external) == ["*", "/var/tmp/*"], (
+            f"{kind}: external_directory key order is {list(external)}"
+        )
+        assert [external[key] for key in ("*", "/var/tmp/*")] == ["deny", "allow"], (
+            f"{kind}: external_directory effects are not deny/allow"
+        )
