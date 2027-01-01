@@ -21,6 +21,12 @@ jobs:
   check:
     name: Code Quality & Linting
     runs-on: ubuntu-latest
+    # Hang guard, not a gate (#2499): the warm-cache run time is at
+    # most ~17 min; without a timeout the 360-minute default lets a
+    # wedged job hold a runner slot (the Free plan allows 20 concurrent
+    # jobs, and queueing behind wedged slots is the CI tail) for six
+    # hours. Every job in this workflow carries one on the same terms.
+    timeout-minutes: 30
     env:
       # query!/query_as! resolve against the committed .sqlx/ cache; a PR
       # that touched a query or migration without running
@@ -36,6 +42,18 @@ jobs:
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Only main pushes write cache entries (ruling Q8 of the
+          # 2027-01-01 CI cycle-time strategy plan, #2495). A cache a
+          # PR run writes is scoped to that PR's merge ref — no other
+          # PR can read it — yet it counts against the repository's
+          # 10 GB cache budget and evicts main's entries (measured
+          # 2027-01-01: 783 entries at the ceiling, 3.5 GB of them
+          # PR-scoped; the evicted main entries cost every build job a
+          # 570-crate rebuild). PR runs keep restoring: a full-key
+          # restore of main's entry compiles zero third-party crates.
+          # Every rust-cache step in this workflow sets the same guard.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check Formatting
         run: cargo fmt --all -- --check
@@ -401,6 +419,8 @@ jobs:
   msrv:
     name: MSRV Check
     runs-on: ubuntu-latest
+    # Hang guard (#2499; terms under the check job): at most ~6 min observed.
+    timeout-minutes: 20
     env:
       # Same offline-cache guarantee as the check job: the sqlx query!
       # macros expand during cargo check and must not need a live
@@ -428,6 +448,9 @@ jobs:
           toolchain: ${{ steps.msrv.outputs.version }}
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Main-only cache writes (#2495; terms under the check job).
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check on MSRV
         run: cargo check --workspace --all-features --locked
@@ -435,6 +458,8 @@ jobs:
   deny:
     name: Security & License Audit
     runs-on: ubuntu-latest
+    # Hang guard (#2499; terms under the check job): under a minute observed.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
@@ -465,6 +490,8 @@ jobs:
   test:
     name: Test Execution
     runs-on: ubuntu-latest
+    # Hang guard (#2499; terms under the check job): at most ~22 min observed.
+    timeout-minutes: 45
     env:
       # Same offline-cache guarantee as the check job: builds must never
       # need a live DATABASE_URL.
@@ -477,6 +504,9 @@ jobs:
       - uses: ./.github/actions/setup-rust
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Main-only cache writes (#2495; terms under the check job).
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: taiki-e/install-action@v2
         with:
@@ -493,8 +523,9 @@ jobs:
           TASKBOARD_PTY_TEST_GAP_LOG: ${{ runner.temp }}/pty-gap/
         # --no-tests=warn: green while the workspace has no tests yet.
         # Default target set (lib+bins+tests): bench targets are the
-        # benchmark workflow's lane (main pushes + weekly; off PRs since
-        # 2026-10-21); clippy --all-targets keeps them compiling here.
+        # benchmark workflow's lane (Rust-changing main pushes + weekly;
+        # off PRs since 2026-10-21); clippy --all-targets keeps them
+        # compiling here.
         # tests/inventory/bench_fixture_contract.rs (and the consolidated
         # sqlite tests/suite/bench_fixtures.rs) stay — regular integration
         # tests, not bench targets.
@@ -550,12 +581,17 @@ jobs:
   ui-mcp-smoke:
     name: MCP Harness Smoke
     runs-on: ubuntu-latest
+    # Hang guard (#2499; terms under the check job): under 7 min observed.
+    timeout-minutes: 20
     env:
       SQLX_OFFLINE: "true"
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-rust
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Main-only cache writes (#2495; terms under the check job).
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The headless backend needs no display, but the build links
       # slint's default Linux stack (fontconfig via pkg-config), so
       # the same dev packages as the other jobs are required to
@@ -577,6 +613,8 @@ jobs:
   coverage:
     name: Code Coverage
     runs-on: ubuntu-latest
+    # Hang guard (#2499; terms under the check job): at most ~34 min observed.
+    timeout-minutes: 75
     env:
       # Same offline-cache guarantee as the check job.
       SQLX_OFFLINE: "true"
@@ -588,6 +626,9 @@ jobs:
       - uses: ./.github/actions/setup-rust
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Main-only cache writes (#2495; terms under the check job).
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: taiki-e/install-action@v2
         # Pinned (not @latest): a silent tool float would both invalidate
@@ -693,6 +734,8 @@ jobs:
   sonarcloud:
     name: SonarCloud Analysis
     runs-on: ubuntu-latest
+    # Hang guard (#2499; terms under the check job): under 3 min observed.
+    timeout-minutes: 15
     # Dependabot PR runs do not receive repository secrets, so SONAR_TOKEN is
     # empty there and the scan can only fail with "Not authorized". Main-push
     # analysis remains the authoritative quality record; deliberately not a

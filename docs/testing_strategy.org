@@ -1021,8 +1021,9 @@ RUSTFLAGS="-Zsanitizer=address" cargo +nightly test \
     ban is untouched).
 - *Benchmarks:* =criterion= tracks hot paths (currently the storage hot
   path, the sync mapping planner, and the UI refresh/draw — see the
-  crates' =benches/=) in the =benchmark.yml= lane — every =main= push plus a weekly
-  Thursday 04:00 UTC run and manual dispatch (off the PR lane since
+  crates' =benches/=) in the =benchmark.yml= lane — every Rust-changing
+  =main= push (a =paths:= filter on the push trigger, #2498) plus a
+  weekly Thursday 04:00 UTC run and manual dispatch (off the PR lane since
   2026-10-21: a 14–19 min job whose per-PR results were discarded; PRs
   keep =clippy --all-targets= compiling the bench targets). Uploads feed
   the Bencher =main= trend (=BENCHER_API_TOKEN= secret via the CLI's

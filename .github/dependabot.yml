@@ -1,15 +1,24 @@
 version: 2
 updates:
-  # Cargo dependency updates.
+  # Cargo dependency updates: ONE grouped pull request a week (#2494,
+  # ruling Q4 of the 2027-01-01 CI cycle-time strategy plan). Until
+  # 2027-01-01 the weekly run opened ~10 separate PRs; each triggered
+  # all 8 CI jobs against the Free plan's 20-concurrent-job cap, and
+  # each lock-specific PR rebuilt all 570 third-party crates in every
+  # build job. Security updates stay ungrouped (a group's `applies-to`
+  # defaults to version updates) so they remain prompt.
   - package-ecosystem: cargo
     directory: "/"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 5
+    # No automatic rebases: a rebase force-pushes a new head and
+    # re-triggers every CI job whenever main moves. A conflicting
+    # grouped PR is rebased by hand or by the dispatch fix-up loop.
+    rebase-strategy: "disabled"
     groups:
-      # Bundle routine dev/test dependency bumps into one PR to reduce noise.
-      dev-dependencies:
-        dependency-type: development
+      cargo-version-updates:
+        patterns: ["*"]
     labels:
       - "chore"
       - "dependencies"
