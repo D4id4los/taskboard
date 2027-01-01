@@ -4,13 +4,26 @@ name: Benchmark
 # build alone cost 8 minutes and the full lane 14–19 minutes per PR,
 # with every result discarded (uploads were main-push-only) — noise, not
 # signal. PRs keep `clippy --all-targets` compiling the bench targets.
-# This lane feeds the Bencher `main` trend on every main push plus a
-# weekly Thursday run (the free cron slot: miri Mon 03:00, mutation
-# Mon 04:00, nextcloud Wed 04:00) and on manual dispatch.
+# This lane feeds the Bencher `main` trend on every Rust-changing main
+# push plus a weekly Thursday run (the free cron slot: miri Mon 03:00,
+# mutation Mon 04:00, nextcloud Wed 04:00) and on manual dispatch.
 
 on:
   push:
     branches: ["main"]
+    # Ruling Q6 of the 2027-01-01 CI cycle-time strategy plan (#2498):
+    # a merge that changes none of these paths cannot change a
+    # benchmark. 19 of the 22 merges of 2026-12-29 → 2027-01-01 were
+    # non-Rust, each paying the 14–19 min bench-profile build and a
+    # slot in the 20-concurrent-job pool the PR checks wait in. The
+    # weekly run and the manual dispatch are unconditional.
+    paths:
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".cargo/**"
+      - "rust-toolchain.toml"
+      - ".github/workflows/benchmark.yml"
   schedule:
     - cron: "0 4 * * 4" # Thursdays 04:00 UTC
   # Manual dispatch: a branch ref runs the full suite with no upload
