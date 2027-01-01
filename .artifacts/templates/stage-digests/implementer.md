@@ -8,10 +8,10 @@ Rules:
   its branch. No push, no pull request: the orchestrator ships
   after your report verifies (#2461); the interactive protocol
   ships at stage 3. [src: AGENTS.md §8]
-- Every cargo invocation goes through `scripts/memory-gate.sh`; full
-  suites through `scripts/run-quality-gates.sh cargo nextest run
-  --workspace`. Never a bare cargo command, never `--no-verify`.
-  [src: AGENTS.md §10]
+- Every cargo invocation goes through `scripts/memory-gate.sh`; the
+  affected crates' tests through `scripts/run-quality-gates.sh cargo
+  nextest run $(scripts/affected-crates.sh)`. Never a bare cargo
+  command, never `--no-verify`. [src: AGENTS.md §10]
 - No coverage trio locally; CI's Code Coverage job is the oracle.
   [src: docs/agent_dispatch.org §2]
 - Never run `cargo mutants`: mutation testing belongs to dedicated

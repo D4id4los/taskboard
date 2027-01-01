@@ -168,6 +168,34 @@ jobs:
         # job; the label set is the uniform categorisation.
         run: scripts/main-ci-triage.sh --self-test
 
+      - name: Affected-Crates Selector Self-Test
+        # Pins scripts/affected-crates.sh (#2500, phase 3 — ruling Q3):
+        # touched crates plus their transitive dependents by every
+        # dependency kind, shared roots and the query cache, the
+        # nothing class, the selectors form, and the git listing
+        # (commits since the merge base plus uncommitted work, each
+        # path once).
+        run: scripts/affected-crates.sh --self-test
+
+      - name: Affected-Crates Selector on the Real Workspace
+        # Smoke of the table derivation against the real dependency
+        # graph (cargo metadata through the memory gate's preflight):
+        # a UI file reaches the UI crate and its dependent,
+        # documentation reaches nothing, a shared root reaches the
+        # whole workspace.
+        run: |
+          set -euo pipefail
+          got="$(printf 'crates/taskboard-ui-slint/ui/x.slint\n' | scripts/affected-crates.sh --paths - --names)"
+          [[ "$got" == $'taskboard-app\ntaskboard-ui-slint' ]]
+          [[ -z "$(printf 'docs/x.org\n' | scripts/affected-crates.sh --paths - --names)" ]]
+          [[ "$(printf 'Cargo.lock\n' | scripts/affected-crates.sh --paths -)" == --workspace ]]
+
+      - name: Coverage Diagnose Self-Test
+        # Pins scripts/coverage-diagnose.sh (#2500, phase 3): the trio
+        # in AGENTS.md §10's order under the quality-gates wrapper,
+        # its outputs under the target dir, nothing deleted.
+        run: scripts/coverage-diagnose.sh --self-test
+
       - name: Run Clippy
         if: env.CI_RUST == 'true'
         run: cargo clippy --workspace --all-targets -- -D warnings
@@ -819,6 +847,17 @@ jobs:
 
       - name: Generate Coverage Report
         run: cargo llvm-cov report --lcov --output-path lcov.info
+
+      - name: Coverage Totals
+        # The text report's TOTAL line, kept in the log for run-to-run
+        # comparison (#2493): with one profile pool per binary
+        # (LLVM_PROFILE_FILE_NAME %m) the profile pipeline's health is
+        # judged on what was measured — regions, lines and functions —
+        # never on the file count alone. The lcov above carries the same
+        # data; this step only prints the summary (~15 s).
+        run: |
+          cargo llvm-cov report > coverage-report.txt
+          grep -F TOTAL coverage-report.txt
 
       - name: Upload to Codecov
         uses: codecov/codecov-action@v7

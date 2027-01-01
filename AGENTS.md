@@ -525,7 +525,8 @@ steps). Agents run the script only in `--no-push` mode.
 
 ## 10. Code Quality Gates (non-negotiable)
 
-Before every handoff:
+The full gate — lane L1 runs it on every pull request as the required
+CI checks, and the dispatcher may run it between a chunk's stages:
 
 ```sh
 # In an agent worktree, scripts/memory-gate.sh and scripts/run-quality-gates.sh
@@ -538,19 +539,31 @@ cargo test --doc --workspace
 cargo deny check
 ```
 
-The coverage sequence below is **CI's, not a local gate** (operator
-ruling 2026-12-04): the Code Coverage job runs on `main` — the
-post-merge authority since 2027-01-01 (§8's non-strict `main` bullet;
-before that it was a required check on the PR) — and nobody repeats
-the trio locally. Run it by hand only when diagnosing a coverage-job
-failure:
+**The local lane (operator ruling Q3, 2027-01-01 — the CI cycle-time
+plan, #2500).** A hand-off's local gate is the pre-commit hooks (fmt,
+clippy, the lints — automatic on every commit) plus the tests of the
+affected crates:
 
 ```sh
-cargo llvm-cov nextest --workspace --all-features --no-tests=warn --no-report
-scripts/coverage-quarantine-profraw.sh "${CARGO_TARGET_DIR:-target}/llvm-cov-target"
-cargo llvm-cov report --lcov --output-path lcov.info
-rm -rf "${CARGO_TARGET_DIR:-target}/llvm-cov-target"   # local hygiene; the tree is spent
+scripts/run-quality-gates.sh cargo nextest run $(scripts/affected-crates.sh)
 ```
+
+`scripts/affected-crates.sh` names the crates the change touches and
+every workspace crate that depends on them, by any dependency kind
+(`--explain` says which and why). A shared-root change (`Cargo.toml`,
+`Cargo.lock`, `.cargo/`, `.config/`, the toolchain pin) is the whole
+workspace; a change no crate reads is the hooks alone. The full block
+and the doctests are L1's — nobody runs them locally before a hand-off
+— and a red there is fixed on the branch.
+
+The coverage trio is **CI's, not a local gate** (operator ruling
+2026-12-04): the Code Coverage job runs on `main` — the post-merge
+authority since 2027-01-01 (§8's non-strict `main` bullet; before that
+it was a required check on the PR) — and nobody repeats the trio
+locally. `scripts/coverage-diagnose.sh` runs it by hand, only when
+diagnosing a coverage-job failure: the trio under
+`scripts/run-quality-gates.sh`, its lcov report and TOTAL line written
+under the target dir.
 
 On a machine where several agents may work in parallel worktrees, run
 the quality-gate block above through `scripts/run-quality-gates.sh`
@@ -561,9 +574,10 @@ worktree via `--git-common-dir`), so only one full suite runs at a time
 and the others block, printing the current holder — three overlapping
 coverage suites OOM the box no matter how each agent caps its own `-j`.
 The wrapper's bare block is exactly the quality-gate block above — it
-does not run the coverage sequence; wrap a by-hand diagnostic
-coverage run in the arbitrary-command form
-(`scripts/run-quality-gates.sh bash -c '…'`) when the lock matters.
+does not run the coverage sequence (`scripts/coverage-diagnose.sh` is
+the wrapped diagnostic run); its arbitrary-command form
+(`scripts/run-quality-gates.sh cargo nextest run -p …`) is what the
+local lane's gate above uses.
 It also takes arbitrary commands (`scripts/run-quality-gates.sh cargo
 nextest run --workspace`) for one-off heavy runs, exports the scheme-D
 branch-keyed `CARGO_TARGET_DIR` via `scripts/target-dir-for-branch.sh

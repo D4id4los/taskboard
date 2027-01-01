@@ -38,7 +38,7 @@ Rules:
   Every cargo invocation goes through `scripts/memory-gate.sh` /
   `scripts/run-quality-gates.sh`. [src: AGENTS.md §10]
 - Gates before handoff: pre-commit hooks plus `scripts/run-quality-gates.sh
-  cargo nextest run --workspace`. No coverage trio.
+  cargo nextest run $(scripts/affected-crates.sh)`. No coverage trio.
   [src: docs/agent_dispatch.org §2]
 - Anything over ~3 minutes runs in the background; no sleep-loop pollers.
   [src: docs/agent_dispatch.org §2]
