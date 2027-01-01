@@ -237,7 +237,7 @@ dependencies = [
  "ndk-context",
  "ndk-sys",
  "num_enum",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
 ]
 
 [[package]]
@@ -2510,7 +2510,7 @@ dependencies = [
  "hashbrown 0.16.1",
  "log",
  "presser",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "windows",
 ]
 
@@ -3571,7 +3571,7 @@ dependencies = [
  "jni-sys 0.4.1",
  "log",
  "simd_cesu8",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "walkdir",
  "windows-link 0.2.1",
 ]
@@ -3976,7 +3976,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7755f08423275157ad1680aaecc9ccb7e0cc633da3240fea2d1522935cc15c72"
 dependencies = [
  "lyon_path",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
 ]
 
 [[package]]
@@ -4170,7 +4170,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "once_cell",
  "png",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "windows-sys 0.60.2",
 ]
 
@@ -4202,7 +4202,7 @@ dependencies = [
  "once_cell",
  "rustc-hash 1.1.0",
  "spirv",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "unicode-ident",
 ]
 
@@ -4215,7 +4215,7 @@ dependencies = [
  "hashbrown 0.17.1",
  "indexmap",
  "rustc-hash 1.1.0",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
 ]
 
 [[package]]
@@ -5479,7 +5479,7 @@ dependencies = [
  "prost-reflect",
  "prost-types",
  "protox-parse",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
 ]
 
 [[package]]
@@ -5491,7 +5491,7 @@ dependencies = [
  "logos 0.15.1",
  "miette",
  "prost-types",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
 ]
 
 [[package]]
@@ -5546,7 +5546,7 @@ dependencies = [
  "rustc-hash 2.1.3",
  "rustls",
  "socket2",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "tokio",
  "tracing",
  "web-time",
@@ -5568,7 +5568,7 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "slab",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "tinyvec",
  "tracing",
  "web-time",
@@ -5789,7 +5789,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "60dc65c0ff1a7ae1294b0c67b9f14baf70b644404010370171787bfac1038fc0"
 dependencies = [
  "libredox",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
 ]
 
 [[package]]
@@ -5917,7 +5917,7 @@ dependencies = [
  "cpal",
  "dasp_sample",
  "num-rational",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
 ]
 
 [[package]]
@@ -6745,7 +6745,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "smallvec",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "tokio",
  "tokio-stream",
  "tracing",
@@ -6787,7 +6787,7 @@ dependencies = [
  "sqlx-postgres",
  "sqlx-sqlite",
  "syn 2.0.119",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "tokio",
  "url",
 ]
@@ -6815,7 +6815,7 @@ dependencies = [
  "sha1 0.11.0",
  "sha2 0.11.1",
  "sqlx-core",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "tracing",
  "uuid",
 ]
@@ -6851,7 +6851,7 @@ dependencies = [
  "smallvec",
  "sqlx-core",
  "stringprep",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "tracing",
  "uuid",
  "whoami",
@@ -6877,7 +6877,7 @@ dependencies = [
  "percent-encoding",
  "serde",
  "sqlx-core",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "tracing",
  "url",
  "uuid",
@@ -7114,7 +7114,7 @@ dependencies = [
  "taskboard-sync-nextcloud",
  "taskboard-ui-slint",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "tokio",
  "toml_edit 0.25.17+spec-1.1.0",
  "tracing",
@@ -7131,7 +7131,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "tracing",
  "tracing-subscriber",
  "uuid",
@@ -7150,7 +7150,7 @@ dependencies = [
  "taskboard-domain",
  "taskboard-storage-sqlite",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -7169,7 +7169,7 @@ dependencies = [
  "sqlx",
  "taskboard-domain",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -7185,7 +7185,7 @@ dependencies = [
  "serde",
  "serde_json",
  "taskboard-domain",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "uuid",
 ]
 
@@ -7204,7 +7204,7 @@ dependencies = [
  "taskboard-domain",
  "taskboard-sync-files",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -7226,7 +7226,7 @@ dependencies = [
  "serde_json",
  "taskboard-domain",
  "taskboard-state",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -7251,7 +7251,7 @@ dependencies = [
  "slint",
  "slint-build",
  "taskboard-domain",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "tokio",
  "toml_edit 0.25.17+spec-1.1.0",
  "tracing",
@@ -7265,7 +7265,7 @@ version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f37a6c354fd28fc9e322ed9bd47e3959576dad28c9d58ea1cf888cce1c7ccb36"
 dependencies = [
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "windows",
  "windows-version",
 ]
@@ -7300,11 +7300,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.21"
+version = "2.0.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+checksum = "e72bd5725cd8a3a56d81a92de131c7ee547b4197a9936e3002faa58f2ab4fbf9"
 dependencies = [
- "thiserror-impl 2.0.21",
+ "thiserror-impl 2.0.30",
 ]
 
 [[package]]
@@ -7320,13 +7320,14 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.21"
+version = "2.0.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+checksum = "8ae202eebd806adbad2b4f062a93543f8994f95f6fb710b3a6a57b4b1a3f6b38"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -8404,7 +8405,7 @@ dependencies = [
  "raw-window-handle",
  "rustc-hash 1.1.0",
  "smallvec",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "wgpu-core-deps-apple",
  "wgpu-core-deps-windows-linux-android",
  "wgpu-hal",
@@ -8470,7 +8471,7 @@ dependencies = [
  "renderdoc-sys",
  "smallvec",
  "static_assertions",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "wgpu-naga-bridge",
  "wgpu-types",
  "windows",
@@ -9024,7 +9025,7 @@ dependencies = [
  "log",
  "os_pipe",
  "rustix 1.1.6",
- "thiserror 2.0.21",
+ "thiserror 2.0.30",
  "tree_magic_mini",
  "wayland-backend",
  "wayland-client",
