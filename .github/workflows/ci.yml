@@ -755,6 +755,23 @@ jobs:
     env:
       # Same offline-cache guarantee as the check job.
       SQLX_OFFLINE: "true"
+      # One profile file per binary signature instead of one per process
+      # (#2493). cargo-llvm-cov's default pattern is
+      # `<workspace>-%<N>m-%p-%m.profraw`; the %p makes every test
+      # process write its own file (7,838–7,926 on 2027-01-01), and
+      # each of the two merges that follow — the quarantine probe and
+      # `cargo llvm-cov report` — reads every one of them (2.7–10.5
+      # and 3 minutes per run). cargo-llvm-cov overrides a preset
+      # LLVM_PROFILE_FILE; its supported knob is this name, resolved
+      # against target/llvm-cov-target, the directory both merges
+      # glob. `%m` pools every process of one binary into a single
+      # file under a file lock (LLVM's online merge): one file per
+      # instrumented binary. The trade is blast radius — a process
+      # killed inside a pool's write window costs that binary's
+      # coverage for the run instead of one process's — which the
+      # quarantine step still handles and the report's TOTAL line
+      # makes visible.
+      LLVM_PROFILE_FILE_NAME: '%m.profraw'
     steps:
       - uses: actions/checkout@v7
 
