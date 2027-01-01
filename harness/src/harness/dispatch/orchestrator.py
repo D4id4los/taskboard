@@ -17,6 +17,15 @@ The law this module implements:
 - Children are stopped by their recorded pid only — never by command
   pattern — and ``abort`` removes nothing (design §13).
 - The fixup attempts are bounded (``FIXUP_MAX_ATTEMPTS``).
+- The base reconcile at every ``watching`` entry is CONFLICT-ONLY
+  (the 2027-01-01 non-strict ruleset, plan §5.2): the walk rebases
+  nothing — a merely-behind PR needs no rebase and no re-run — and
+  only a ``DIRTY`` merge state routes to the fixup round; stacked
+  branches stay ``harness git rebase-stack``'s manual business.
+- A red-``main`` merge refusal is a WAIT, not a failure (2027-01-01,
+  plan §5.3): note, injected sleep, re-enter the watch, bounded by
+  ``MAIN_RED_POLL_LIMIT`` into the pending park; a ``ci-fix`` PR
+  merges through.
 - The evidence block forwarded to stage 3 is the stage-2 hand-off
   block's ``gates``, ``tests_added``, ``goldens_touched`` and
   ``deviations`` verbatim (docs/agent_dispatch.org §3).
@@ -81,7 +90,7 @@ from harness.gh.pulls import pull_get
 from harness.issues.store import record_chunk_link
 from harness.logstore import EventKind, EventStore
 from harness.pr.bundle import pr_bundle
-from harness.pr.merge import MergeStateNotClean, pr_merge
+from harness.pr.merge import MainRed, MergeStateNotClean, pr_merge
 from harness.pr.merge_watch import WatchTimedOut, pr_watch_merge
 from harness.pr.open import OpenOutcome, pr_open, push_branch, push_mode_of, render_pr_body
 from harness.pr.watch import (
@@ -90,8 +99,6 @@ from harness.pr.watch import (
     Green,
     PendingTimeout,
     PrClosed,
-    RebaseConflict,
-    pr_rebase,
     pr_status,
     pr_wait,
 )
@@ -292,17 +299,30 @@ def _fail(seams: Seams, run_id: str, reason: str) -> DispatchOutcome:
 #: override), recorded in each park NOTE's attempts field (#2465 D4).
 _PARK_ATTEMPTS = GhPolicy().max_attempts
 
-#: The conflict-lag bound (chunk 14, review): GitHub's mergeStateStatus
-#: lags its own refs for a while after every push — the walk's own
-#: rebase push makes the stale read a certainty for the next watch, and
-#: a wedged mergeability computation can hold BEHIND/DIRTY for minutes.
-#: A cycle whose reconcile finds the lane up to date and whose watch
-#: still reports conflict makes NO progress (no rebase landed); after
-#: this many consecutive such cycles the walk parks at WATCHING
-#: (resumable — the count restarts per pass) instead of spinning on the
-#: API unbounded. A cycle whose reconcile DID rebase is D4's progress
-#: cycle (new base landed) and resets the count.
+#: The conflict-lag bound (chunk 14, review; the progress signal is
+#: the 2027-01-01 conflict-only reconcile's): GitHub's mergeStateStatus
+#: lags its own refs for a while after every push, and a wedged
+#: mergeability computation can hold BEHIND/DIRTY for minutes. A cycle
+#: whose reconcile finds no conflict and whose watch still reports
+#: conflict makes NO progress (nothing was rebased — the non-strict
+#: walk rebases nothing); after this many consecutive such cycles the
+#: walk parks at WATCHING (resumable — the count restarts per pass)
+#: instead of spinning on the API unbounded. A cycle whose reconcile
+#: DID find a conflict is the progress cycle (the fixup round took
+#: over) and resets the count.
 _CONFLICT_LAG_PARK = 20
+
+#: The red-main wait (2027-01-01 non-strict policy, plan §5.3): the
+#: post-merge CI run on ``main`` is the authority for the integrated
+#: result, so a ``MainRed`` refusal is a bounded wait, never a
+#: failure — the walk notes the deciding run, sleeps this long through
+#: the injected sleeper, re-enters the watch and polls again; after
+#: :data:`MAIN_RED_POLL_LIMIT` consecutive polls it parks as pending
+#: (exit 2) so ``dispatch resume`` continues it later. 24 polls of
+#: 300 s is the two-hour bound; a ``ci-fix`` PR merges through without
+#: waiting.
+MAIN_RED_POLL_SECONDS = 300
+MAIN_RED_POLL_LIMIT = 24
 
 
 def _park_transport(
@@ -830,12 +850,13 @@ def _lane_head(seams: Seams, run: Run) -> str:
 
 def _repin_verified_head(seams: Seams, run_id: str, *, source: str, new: str) -> None:
     """The walk-own re-pin (chunk 14, D3/D11): ``verified_sha`` is the
-    head the WALK itself last put on the PR — the ship's push, a fixup
-    round's push, a performed rebase — and each producer re-pins through
-    this one write-and-NOTE helper behind ITS OWN gate at its call site
-    (the reconcile's two-conjunct D3 gate; the fixup round's
-    push-success gate). One NOTE ``dispatch.repin`` records the act with
-    its ``source``; ``from`` is the row's last pin."""
+    head the WALK itself last put on the PR — the ship's push and a
+    fixup round's push — and each producer re-pins through this one
+    write-and-NOTE helper behind ITS OWN gate at its call site (the
+    fixup round's push-success gate; the 2027-01-01 conflict-only
+    reconcile performs no rebase, so it is no longer a producer). One
+    NOTE ``dispatch.repin`` records the act with its ``source``;
+    ``from`` is the row's last pin."""
     run = _require_row(seams, run_id)
     update_run(seams.ledger, run_id, verified_sha=new)
     log_run_event(
@@ -848,51 +869,47 @@ def _repin_verified_head(seams: Seams, run_id: str, *, source: str, new: str) ->
     )
 
 
-def _reconcile_base(
-    seams: Seams, run_id: str
-) -> DispatchOutcome | Literal["skip", "uptodate", "rebased"]:
-    """The base reconcile at the top of the WATCHING arm (chunk 14,
-    D1-D4): EVERY entry to ``watching`` reconciles with the base before
-    any watch child is spawned — one ``pr_rebase`` child whose own local
-    ancestry check is the detector (its "already up to date" exit 0 is
-    the no-rebase-need report), so a rebase that will be required is
-    performed immediately and the watch starts once, on a pushed head
-    with no rebase pending. ONE reconcile per entry, then the watch runs
-    regardless (D4 — ``main`` moving again mid-watch is what the two
-    late surfaces are for, and both re-enter here).
+def _reconcile_base(seams: Seams, run_id: str) -> DispatchOutcome | Literal["skip", "uptodate"]:
+    """The base reconcile at the top of the WATCHING arm (the
+    2027-01-01 non-strict policy, plan §5.2 — superseding chunk-14
+    D1-D4's rebase-at-every-entry): ONE checked, retried ``status
+    --json`` read through the existing wrapper, and the walk rebases
+    NOTHING. With "require branches to be up to date before merging"
+    OFF, a PR that is merely behind needs no rebase and no re-run, so
+    any ``mergeStateStatus`` other than ``DIRTY`` (CLEAN, BLOCKED,
+    BEHIND, UNKNOWN, ...) falls through to the watch in the same pass,
+    the ``dispatch.rebase`` NOTE recording the skipped rebase. Only a
+    CONFLICTING base routes to the fixup round through the table's
+    conflict row — exactly the route a ``RebaseConflict`` used to take.
+    Stacked branches (a lane still carrying an already-landed
+    upstream's commits) are OUT of scope here: they are not detected,
+    and ``harness git rebase-stack`` stays the manual tool.
 
-    The re-pin (D3): the lane's HEAD is read before and after the child;
-    a movement observed DURING the walk's own rebase re-pins
-    ``verified_sha`` only when the head equalled the row's last walk-own
-    pin at entry — a head that differed at entry moved OUTSIDE the walk
-    (foreign drift), and adopting it would launder it past the merge
-    guard, so nothing is re-pinned and ``HeadDrifted`` keeps refusing it.
-
-    A conflict routes to the fixup round through the table's
-    WATCHING+conflict row (no new row); a transport failure parks at
-    ``WATCHING`` with chunk-13's exact semantics; a usage/tooling exit
-    fails typed exactly as the old conflict path typed it. Returns the
-    typed outcome (the arm returns it), ``"skip"`` (the conflict event
-    moved the row to ``FIXUP_RUNNING``; the loop re-reads), or
-    ``"uptodate"``/``"rebased"`` (reconciled either way; the arm falls
-    through to the watch in the same pass — the distinction is the
-    conflict-lag bound's progress signal: a rebase landed new base)."""
+    A transport failure parks at ``WATCHING`` with chunk-13's exact
+    semantics (touch ``reconcile`` — the rebase child's park,
+    inherited); a usage/tooling exit fails typed, as the rebase
+    child's did. Returns the typed outcome (the arm returns it),
+    ``"skip"`` (the conflict event moved the row to ``FIXUP_RUNNING``;
+    the loop re-reads), or ``"uptodate"`` (the arm falls through to
+    the watch in the same pass — the conflict-lag bound's no-progress
+    signal)."""
     run = _require_row(seams, run_id)
-    head_before = _lane_head(seams, run)
     try:
-        pr_rebase(
+        result = pr_status(
             seams.runner,
             seams.script,
             _pr_of(run),
-            _worktree_of(run),
-            branch=run.branch,
             store=seams.store,
             clock=seams.clock,
             sleeper=seams.sleeper,
         )
-    except RebaseConflict:
-        # main moved and the rebase conflicts: the fixup round takes
-        # over through the table's conflict row (D1 — no new row).
+    except Transport:
+        return _park_transport(seams, run_id, touch="reconcile", attempts=_PARK_ATTEMPTS)
+    except HarnessError:
+        return _fail(seams, run_id, "reconcile_failed")
+    if result.status.merge_state_status == "DIRTY":
+        # The one conflict route: the fixup round takes over through
+        # the table's conflict row (D1 — no new row).
         apply_transition(
             seams.ledger,
             store=seams.store,
@@ -901,25 +918,15 @@ def _reconcile_base(
             event=DispatchEvent(DispatchEventKind.WATCH_OUTCOME, outcome="conflict"),
         )
         return "skip"
-    except Transport:
-        return _park_transport(seams, run_id, touch="reconcile", attempts=_PARK_ATTEMPTS)
-    except HarnessError:
-        return _fail(seams, run_id, "rebase_failed")
-    head_after = _lane_head(seams, run)
-    outcome: Literal["uptodate", "rebased"] = "uptodate" if head_after == head_before else "rebased"
     log_run_event(
         seams.ledger,
         seams.store,
         seams.clock,
         kind=EventKind.NOTE,
-        data={"verb": "dispatch.rebase", "outcome": outcome},
+        data={"verb": "dispatch.rebase", "outcome": "skipped_non_strict"},
         run_id=run_id,
     )
-    if head_before == run.verified_sha and head_after != head_before:
-        # D3's two-conjunct gate: the walk's own rebase moved the lane
-        # from the last walk-own pin — re-pin before the watch.
-        _repin_verified_head(seams, run_id, source="rebase", new=head_after)
-    return outcome
+    return "uptodate"
 
 
 def _watch_event(seams: Seams, run: Run) -> DispatchEvent:
@@ -928,7 +935,8 @@ def _watch_event(seams: Seams, run: Run) -> DispatchEvent:
     moved under the watch) applies NO transition (chunk 14, D6): only
     the trail NOTE ``dispatch.watch_event`` records the fact here, and
     the arm ``continue``s — the re-entered WATCHING arm's reconcile
-    rebases (one rebase site) and re-pins."""
+    re-reads the base and routes a ``DIRTY`` state to the fixup round
+    (the 2027-01-01 conflict-only reconcile; nothing is rebased)."""
     outcome = pr_wait(
         seams.runner,
         seams.script,
@@ -1049,8 +1057,7 @@ def _fixup_round(seams: Seams, run: Run) -> bool:
         # lane head differing from the row's last pin only (reaching
         # this point means the walk's own push just succeeded; a failed
         # push never reaches this read). The row then re-enters
-        # watching, where the reconcile's D3 two-conjunct gate holds
-        # again.
+        # watching, where the merge guard evaluates at the pinned head.
         head = _lane_head(seams, run)
         if head != run.verified_sha:
             _repin_verified_head(seams, run.run_id, source="fixup", new=head)
@@ -1085,14 +1092,17 @@ def _reenter_watching(seams: Seams, run_id: str, note: str) -> None:
 def _merge(seams: Seams, run: Run) -> None:
     """The ONLY merge call under ``dispatch/`` (the grep-law): chunk 5's
     guarded ``pr_merge`` — never past a failing or pending check, never
-    a second argv after a guard refusal. A strict-policy refusal (main
-    moved) re-enters watching ONLY (chunk 14, D5): the reconcile at the
-    arm's top performs the rebase — one rebase site for the whole walk —
-    and re-pins the verified head; a conflicting rebase surfaces one
-    arm-pass later, at the reconcile, and routes to the fixup round
-    through the table's conflict row. An unconfirmed merge re-enters
-    watching (the merge was accepted). The loop re-reads the row, so
-    the walk continues from wherever the row now sits."""
+    a second argv after a guard refusal. A stale-base refusal
+    (``MergeStateNotClean``) re-enters watching ONLY (chunk 14, D5):
+    the reconcile at the arm's top re-reads the base — conflict-only
+    under the 2027-01-01 non-strict policy — and routes a ``DIRTY``
+    state to the fixup round through the table's conflict row. A
+    red-``main`` refusal (``MainRed``) is NEVER a ``_fail``: it passes
+    through to the MERGING arm, which owns the bounded wait (note,
+    injected sleep, re-enter the watch — plan §5.3). An unconfirmed
+    merge re-enters watching (the merge was accepted). The loop
+    re-reads the row, so the walk continues from wherever the row now
+    sits."""
     pr = _pr_of(run)
     try:
         outcome = pr_merge(
@@ -1107,11 +1117,16 @@ def _merge(seams: Seams, run: Run) -> None:
         )
     except MergeStateNotClean:
         # D5 (chunk 14): main moved under the merge — re-enter watching
-        # only; the reconcile does the rebase. No inline rebase here:
+        # only; the reconcile re-reads the base. No inline rebase here:
         # the old duplicated mechanism (two rebase sites, NEITHER
         # re-pinning) was the bug's root.
         _reenter_watching(seams, run.run_id, "merge_rebase_reenter")
         return
+    except MainRed:
+        # The non-strict policy's red-main guard (plan §5.3): the wait
+        # is the MERGING arm's, so the typed refusal must not land in
+        # the generic refusal arm below — pass it through unfailed.
+        raise
     except WatchTimedOut:
         _reenter_watching(seams, run.run_id, "merge_unconfirmed_reenter")
         return
@@ -1249,6 +1264,7 @@ def _drive(
     per state, transitions before the effect, and returns only on a
     walk end (terminal or the --no-merge park)."""
     conflict_lag = 0
+    main_red_polls = 0
     while True:
         run = _require_row(seams, run_id)
         state = run.state
@@ -1312,16 +1328,20 @@ def _drive(
             # outside — only the resume reconciliation does (§6).
             raise Tooling(f"run {run_id} sits in {state.value} without a resume")
         if state is RunState.WATCHING:
-            # Chunk 14 (D1): EVERY entry reconciles with the base before
-            # any watch child — the arm-top step is the only door to the
-            # watch, so it cannot be skipped.
+            # Every entry reconciles with the base before any watch
+            # child — the arm-top step is the only door to the watch,
+            # so it cannot be skipped. Conflict-only under the
+            # 2027-01-01 non-strict policy: the reconcile is one status
+            # read; only DIRTY routes to the fixup round.
             reconciliation = _reconcile_base(seams, run_id)
             if isinstance(reconciliation, DispatchOutcome):
                 return reconciliation
             if reconciliation == "skip":
                 # The conflict event moved the row to FIXUP_RUNNING: the
-                # fixup round is walk progress — the lag count restarts.
+                # fixup round is walk progress — the lag count and the
+                # red-main poll count restart.
                 conflict_lag = 0
+                main_red_polls = 0
                 continue
             try:
                 event = _watch_event(seams, run)
@@ -1332,15 +1352,15 @@ def _drive(
                 # logged by _watch_event records the fact (today's
                 # inline shape recorded nothing on the happy conflict
                 # path). The row stays WATCHING: the loop re-enters the
-                # arm, whose reconcile rebases (one rebase site) and
-                # re-pins; a conflicting rebase surfaces there and
-                # routes to the fixup round through the table's
+                # arm, whose reconcile re-reads the base and routes a
+                # DIRTY state to the fixup round through the table's
                 # conflict row. The lag bound counts the NO-progress
                 # cycle only — the watch still reporting conflict while
-                # the reconcile found the lane up to date (GitHub's
+                # the reconcile found no conflict (GitHub's
                 # mergeStateStatus lagging its own refs); a cycle whose
-                # reconcile rebased is D4's progress cycle and restarts
-                # the count (review, #2472 — unbounded otherwise).
+                # reconcile DID find a conflict is the progress cycle
+                # and restarts the count (review, #2472 — unbounded
+                # otherwise).
                 conflict_lag = conflict_lag + 1 if reconciliation == "uptodate" else 0
                 if conflict_lag >= _CONFLICT_LAG_PARK:
                     return _park_transport(
@@ -1351,6 +1371,11 @@ def _drive(
                         reason="merge_state_lag",
                     )
                 continue
+            if event.outcome != "green":
+                # A non-green watch left the red-main poll cycle (a
+                # fixup detour, or a terminal outcome): the
+                # consecutive-poll bound restarts.
+                main_red_polls = 0
             conflict_lag = 0
             run = apply_transition(
                 seams.ledger, store=seams.store, clock=seams.clock, run_id=run_id, event=event
@@ -1401,6 +1426,39 @@ def _drive(
         if state is RunState.MERGING:
             try:
                 _merge(seams, run)
+            except MainRed as red:
+                # The red-main wait (2027-01-01 non-strict policy, plan
+                # §5.3): NO state transition and no _fail — the refusal
+                # is weather on main, not a broken run. Note the
+                # deciding run, sleep through the injected sleeper, then
+                # re-enter the watch so the next pass polls again (the
+                # rebase-first pattern's successor). A ci-fix PR never
+                # raises here — the guard bypasses for it. Bounded:
+                # MAIN_RED_POLL_LIMIT consecutive polls (each one sleep)
+                # end in the existing pending park (exit 2, the row
+                # unchanged at MERGING) so `dispatch resume` continues
+                # the walk later; any non-green watch detour restarts
+                # the count.
+                main_red_polls += 1
+                log_run_event(
+                    seams.ledger,
+                    seams.store,
+                    seams.clock,
+                    kind=EventKind.NOTE,
+                    data={
+                        "verb": "dispatch.main_red",
+                        "run": red.run_id,
+                        "conclusion": red.conclusion,
+                        "poll": main_red_polls,
+                    },
+                    run_id=run_id,
+                )
+                seams.sleeper.sleep(MAIN_RED_POLL_SECONDS)
+                if main_red_polls >= MAIN_RED_POLL_LIMIT:
+                    return _park_transport(
+                        seams, run_id, touch="merge", attempts=main_red_polls, reason="main_red"
+                    )
+                _reenter_watching(seams, run_id, "main_red_reenter")
             except Transport:
                 return _park_transport(seams, run_id, touch="merge", attempts=_PARK_ATTEMPTS)
             continue

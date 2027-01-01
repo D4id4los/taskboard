@@ -130,12 +130,17 @@ beside it, numbering monotonic per run directory).
 
 `pr merge <pr> --verified-sha <sha>` is the only code in the package
 that merges (operator ruling 2026-12-29). Snapshot first (status
-document, draft read, required contexts read live from the repository
-rulesets — never hard-coded), then the guard list, first match wins,
-each a typed refusal with zero merge argv and one `refusal` event:
-`PrNotOpen`, `Draft`, `BaseNotMain`, `RequiredChecksUnknown`,
-`HeadDrifted`, `ChecksFailing`, `ChecksPending` (pending rows *or* a
-required context with no check row), `MergeStateNotClean`. The argv is
+document, draft/labels read, required contexts read live from the
+repository rulesets — never hard-coded, and since 2027-01-01 the
+`gh run list` snapshot of main's latest completed CI push run), then
+the guard list, first match wins, each a typed refusal with zero merge
+argv and one `refusal` event: `PrNotOpen`, `Draft`, `BaseNotMain`,
+`RequiredChecksUnknown`, `HeadDrifted`, `ChecksFailing`, `ChecksPending`
+(pending rows *or* a required context with no check row), `MainRed`
+(main's latest completed push run is not `success` — the post-merge run
+is the authority for the integrated result under the non-strict policy;
+a PR carrying the `ci-fix` label bypasses it, the fix-forward path),
+`MergeStateNotClean`. The argv is
 exactly `gh pr merge <n> --repo D4id4los/taskboard --rebase` — never
 `--admin`, never `--auto`, never another method; a GitHub refusal is
 the typed `MergeRefused` and is never retried; the merge is confirmed
@@ -150,6 +155,24 @@ behind-or-dirty; `rebase` 0, 4 (usage), 5 (`RebaseConflict`, the
 script's conflict contract); `open` 0 (3 refusing main); `bundle` 0;
 `watch-merge` 0 terminal / 2 timed out; `merge` 0 confirmed / 3
 refused / 2 confirmation timed out / 5 transport.
+
+The dispatch walk's base reconcile is CONFLICT-ONLY under the
+non-strict ruleset (2027-01-01: "require branches to be up to date
+before merging" OFF, `Code Coverage` no longer required;
+`.artifacts/plans/2027-01-01-ci-cycle-time-strategy-plan.md` §5.2–§5.3):
+every entry to the walk's watching state is one checked, retried
+`status --json` read and the walk rebases NOTHING — a PR that is
+merely behind needs no rebase and no re-run — and only a `DIRTY` merge
+state routes to the fixup round, exactly as a `RebaseConflict` used to.
+`pr rebase` and `git rebase-stack` stay available as the manual tools
+(stacked branches are not detected by the walk). A red `MainRed`
+refusal is a wait, not a failure: the orchestrator notes the deciding
+run, sleeps 300 s through the injected sleeper and re-enters the
+watch, bounded at 24 consecutive polls (two hours) into the pending
+park that `dispatch resume` continues; a `ci-fix` PR merges through.
+An unknown main-CI verdict (no completed run, an unreadable listing)
+is the parkable transport class — could-not-check is never conflated
+with green and never typed as a refusal.
 
 ## The commit verbs (chunk 6)
 
