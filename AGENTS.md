@@ -198,7 +198,9 @@ implementation specs into the root directory or source folders.
   and at-merge issue closures (a stage-3 agent's scope ends at
   PR-open). Nobody runs the coverage trio locally before a merge
   (operator ruling 2026-12-04): CI's Code Coverage job is the
-  coverage oracle, and a local run only repeated the suite;
+  coverage oracle — on `main`, the post-merge authority, since
+  2027-01-01 (§8's non-strict `main` bullet) — and a local run only
+  repeated the suite;
   (2) *the dispatcher verifies each stage's landed state in the
   worktree before dispatching the next* — a stalled or quota-cut
   stage is completed from its landed commits or resumed with context,
@@ -350,6 +352,25 @@ implementation specs into the root directory or source folders.
   diagnosed and fixed on the branch. Design:
   `.artifacts/plans/2026-12-29-pipeline-harness-design-plan.md` §10,
   §13.
+- **Non-strict `main` with a post-merge authority (operator ruling Q1,
+  2027-01-01 — the CI cycle-time plan,
+  `.artifacts/plans/2027-01-01-ci-cycle-time-strategy-plan.md` §5;
+  tracking #2500)**: the ruleset no longer requires the branch to be
+  up to date, and its required checks are the PR-lane jobs (Code
+  Quality & Linting, Security & License Audit, Test Execution, MSRV
+  Check). A PR merges on its own green — it is not rebuilt against a
+  `main` that moved — and `main`'s own post-merge `CI` run is the
+  authority for the integrated result: every job runs there (coverage,
+  the smokes, SonarCloud). The `Main CI Triage` workflow
+  (`.github/workflows/main-ci-triage.yml`) files the standing
+  `backlog: main CI red` issue on a red run — `p1`, so the harness
+  ranking orders its fix first — and closes it on the next green one.
+  A red `main` pauses landings, not development: `harness pr merge`
+  refuses with `MainRed` while main's latest completed `CI` run is
+  red, unless the PR carries the `ci-fix` label. Reverting a merge is
+  an operator decision; no automation reverts (ruling Q9). This is a
+  transient state: phase 5 of the plan replaces it with the harness
+  merge queue, which restores tested == landed.
 - **Never push to a remote** without an explicit instruction from the user.
 - **No actions on other repositories (2026-11-30, #778)**: agents of this
   project never take GitHub actions on repositories other than
@@ -518,9 +539,11 @@ cargo deny check
 ```
 
 The coverage sequence below is **CI's, not a local gate** (operator
-ruling 2026-12-04): a merge needs a green Code Coverage job on the PR,
-and nobody repeats the trio locally. Run it by hand only when
-diagnosing a coverage-job failure:
+ruling 2026-12-04): the Code Coverage job runs on `main` — the
+post-merge authority since 2027-01-01 (§8's non-strict `main` bullet;
+before that it was a required check on the PR) — and nobody repeats
+the trio locally. Run it by hand only when diagnosing a coverage-job
+failure:
 
 ```sh
 cargo llvm-cov nextest --workspace --all-features --no-tests=warn --no-report
