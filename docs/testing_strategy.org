@@ -900,8 +900,10 @@ RUSTFLAGS="-Zsanitizer=address" cargo +nightly test \
 
 * 13. Coverage & Mutation Testing
 
-- *Coverage:* =cargo-llvm-cov --all-features --workspace --nextest= in CI;
-  review diff coverage before merging.
+- *Coverage:* =cargo-llvm-cov --all-features --workspace --nextest= in CI —
+  on =main=, the post-merge authority since 2027-01-01 (the non-strict
+  merge policy, ruling Q1 of the CI cycle-time plan, #2500; before that
+  a required check on every PR). Coverage is reviewed on what landed.
 - *Mutation Testing:* =cargo-mutants= runs weekly (Monday 04:00 UTC) as an
   =--in-diff= delta against the =refs/mutation-baseline/main= ref, and as a
   complete sweep on the 1st of the month and on demand (=workflow_dispatch=,

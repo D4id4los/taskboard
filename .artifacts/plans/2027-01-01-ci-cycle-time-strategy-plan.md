@@ -24,10 +24,11 @@
   PR. The measurement scripts were scratch (`/tmp/tb-ci-analysis/`,
   not committed); §1 states the method so every number is reproducible
   with `gh` alone.
-- **Status**: RULINGS 2027-01-01 (§9) — Q2, Q3, Q4, Q5, Q6, Q8 and
-  Q10 accepted as recommended; Q7 and Q9 amended; **Q1 open** — the
-  operator asked for the fuller rationale, which §5.2 now carries
-  together with how the harness merge queue (Q7) completes the design.
+- **Status**: RULED 2027-01-01 (§9) — Q2, Q3, Q4, Q5, Q6, Q8 and
+  Q10 accepted as recommended; Q7 and Q9 amended; **Q1 accepted after
+  the fuller rationale** (§5.2): option (a) now — non-strict required
+  checks with `main`'s post-merge run as the authority — and the
+  harness merge queue as phase 5. Phases 0–2 are implemented in #2501.
 - **Does a user see it**: no. **Does any option change what CI or a
   hook rejects**: yes — Q1 (the merge policy), Q2 (which checks are
   required), Q3 (what a stage agent must run locally) each change a
@@ -592,25 +593,31 @@ except where marked and can start first.
 
 ### Phase 2 — Merge policy and the `main` authority (effort: high)
 
-*Sequencing under the rulings (2027-01-01):* every item except 1b
-and the first clause of 2 can proceed now; those two wait for Q1.
+*Sequencing under the rulings (2027-01-01):* Q1 was ruled after the
+rationale round, so every item proceeds; 1a and 1b were applied the
+same day, by the agent, on the operator's explicit instruction.
 
 1. **Operator action** (repository settings):
    - 1a. Remove `Code Coverage` from the required contexts. *(Q2,
-     ruled 2027-01-01.)*
-   - 1b. Set "Require branches to be up to date" off. *(Q1, open.)*
+     ruled 2027-01-01 — applied.)*
+   - 1b. Set "Require branches to be up to date" off. *(Q1, ruled
+     2027-01-01 — applied: the ruleset's strict policy is off and the
+     required contexts are the four PR-lane jobs.)*
 
    Each is recorded as a dated ruling in `AGENTS.md` §8 as it happens.
 2. Harness: the WATCHING entry reconcile rebases on conflict only
-   *(waits for Q1)*; the `MainRed` merge guard; the triage filing
+   *(Q1)*; the `MainRed` merge guard; the triage filing
    (`harness issue` verbs through the GitHub layer, search-first),
    the red-`main` issue filed as `p1` so the ranking puts it first
    *(ruling Q9)*.
 3. A `Main CI Triage` job (`workflow_run` after `CI` on `main`) or
    the `lane-watch` extension — one of the two, chosen in the chunk
-   plan.
-4. `release.yml` `validate`: `main`'s latest completed `CI` run is
-   green.
+   plan. *(Chosen: the workflow —
+   `.github/workflows/main-ci-triage.yml` over
+   `scripts/main-ci-triage.sh`.)*
+4. `release.yml` `validate`: the tagged commit's own `CI` run on
+   `main` completed green (`scripts/ci-main-last-run-green.sh
+   --commit`).
 5. Law edits: `AGENTS.md` §7 (merge-on-green paragraph), §8, §10;
    `docs/agent_dispatch.org` §2, §10; `docs/testing_strategy.org` §13,
    §16; the stage digests (`scripts/stage-digest-check.sh` gate).
@@ -746,7 +753,7 @@ words carry a rule. None is visible to a user of the app.
 
 | # | Question | The operator's answer | What it changes |
 |---|---|---|---|
-| Q1 | How does a finished change land? | **Open.** "This seems to be a key decision, and I would like to see more of a rational for your recommendation. I will also note that part of the harness script plan include automating the merges, as part of fully implementing the harness. I don't know if that has an influence on the decision, but it partially contradicts your assertion." | §5.2 now carries the fuller rationale: what merge automation changes, why the milestone branch is option (a) plus a branch level, and how the harness merge queue (Q7) completes option (a). Phase 2's strictness toggle and conflict-only reconcile wait for the answer. |
+| Q1 | How does a finished change land? | Round 1: "This seems to be a key decision, and I would like to see more of a rational for your recommendation. I will also note that part of the harness script plan include automating the merges, as part of fully implementing the harness. I don't know if that has an influence on the decision, but it partially contradicts your assertion." Round 2: "OK, I accept your rational for pursuing path of allowing a red main, temporarily. 1.) Q1: implement now with queue as phase 5" | Option (a) adopted (§5.2): non-strict required checks, `main`'s post-merge run as the authority (§5.3). The ruleset edits were applied by the agent on the operator's explicit instruction (2027-01-01). The harness merge queue is phase 5 and restores tested == landed. |
 | Q2 | Must the coverage job pass before a merge? | "accept recommendation" | `Code Coverage` leaves the required contexts (phase 2, item 1a); it runs on Rust PRs for information and on `main` as the oracle. |
 | Q3 | What must an agent run locally before handing off? | "affected crates" | Phase 3 as designed: clippy per commit plus the affected crates' tests; the full suite is L1's job. |
 | Q4 | Dependabot as one grouped cargo PR per week, no automatic rebases? | "accept recommendation" | Phase 0, item 1; #2494. |
@@ -755,10 +762,11 @@ words carry a rule. None is visible to a user of the app.
 | Q7 | Move the repository into an organization to unlock GitHub's merge queue? | "No, for this project size, it should be eminently implementable in a harness script" | No organization transfer. The merge queue becomes **phase 5**, a harness capability with its own design round (§6). |
 | Q8 | Let only `main` pushes write CI caches? | "accept recommendation" | Phase 0, item 2; #2495. |
 | Q9 | How long may `main` stay red before a revert instead of a fix-forward? | "I would leave reverting as a strictly human operator initiated action, but have the harness's prioritisation give a high priority to fixing red main." | No automatic revert anywhere in the harness (§5.3). The red-`main` issue is filed as `p1`, which the ranking orders first; the fix is dispatched before other work; a revert is prepared only on the operator's word. |
-| Q10 | Which phases to dispatch, and in which order? | "I accept your phases." | The suggested order stands: phase 0 immediately, phase 1 next, phase 2 minus Q1's two items, phase 3; phase 5 after its design round. |
+| Q10 | Which phases to dispatch, and in which order? | "I accept your phases." | The suggested order stands: phase 0 immediately, phase 1 next, phase 2 in full (Q1 ruled), phase 3; phase 5 after its design round. |
 
-**One point remains open.** Q1 — §5.2 is the fuller rationale the
-operator asked for.
+**No point remains open.** Every question is ruled. Phase 5 (the
+harness merge queue) needs its own design round before a dispatch plan
+chunks it (ruling Q7).
 
 ## 10. What stays operator-only, and follow-ups
 

@@ -33,11 +33,19 @@ incident — the incident narratives live in
   automatic on every commit) plus
   =scripts/run-quality-gates.sh cargo nextest run --workspace= (the
   wrapper's flock-safe arbitrary-command mode, ~4–6 min warm).
-- *CI's Code Coverage check is the coverage oracle*: the dispatcher
-  merges on green required checks (Code Coverage included) and does
-  not repeat the trio locally — a local run cost 12–15 minutes and
-  15–47G of disk per merge. Run it by hand only to diagnose a coverage
-  failure on the branch.
+- *CI's Code Coverage check is the coverage oracle*: it runs on =main=
+  (the post-merge authority since 2027-01-01 — the non-strict merge
+  policy, ruling Q1 of the CI cycle-time plan, #2500); the dispatcher
+  merges on the PR's green required checks and does not repeat the
+  trio locally — a local run cost 12–15 minutes and 15–47G of disk per
+  merge. Run it by hand only to diagnose a coverage failure.
+- *A red =main= pauses landings, not work* (rulings Q1 and Q9,
+  2027-01-01): the =Main CI Triage= workflow files the standing issue
+  =backlog: main CI red= (=p1= — the harness ranking orders its fix
+  first) and closes it on the next green run; while main's latest
+  completed CI run is red the merge verb refuses (=MainRed=) unless
+  the PR carries the =ci-fix= label. Reverting a merge is the
+  operator's decision alone.
 - *The dispatcher owns the CI watch and teardown*: a stage-3 agent's
   scope ENDS at PR-open. =gh pr checks --watch= is 7–16 minutes of
   silence — even backgrounded, an agent that runs out of other duties
