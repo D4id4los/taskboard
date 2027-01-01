@@ -83,7 +83,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 # Configuration
-figment = { version = "0.10", features = ["toml", "env"] }
+figment = { version = "0.11", features = ["toml", "env"] }
 
 # Time & identifiers
 chrono = { version = "0.4", features = ["serde", "clock"] }
@@ -92,7 +92,7 @@ uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
 # CLI surface (taskboard-app)
 clap = { version = "4", features = ["derive"] }
 # Interactive password prompt (`taskboard login`, taskboard-app)
-rpassword = "7"
+rpassword = "8"
 # REPL line editing/history (no-arg interactive shell, taskboard-app)
 rustyline = "19"
 # POSIX-ish word splitting for REPL lines (taskboard-app)
@@ -139,7 +139,7 @@ krilla = { version = "0.8", default-features = false, features = ["simple-text"]
 # skrifa 0.44 while `krilla`/`subsetter` still pull 0.42 (harmless
 # dual version in the `pdf-export` graph; see the 2026-12-01
 # dependabot major-bumps evaluation report).
-skrifa = "=0.44.0"
+skrifa = "=0.50.0"
 # Dev-only (taskboard-app pdf tests): inflates krilla's compressed
 # content streams for structural assertions — already in krilla's tree.
 flate2 = "1"
