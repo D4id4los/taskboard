@@ -1,9 +1,15 @@
 """The committed roster files and the config table (stage-1 plan §10,
-§13 phase I; design fact 23, ruling Q4).
+§13 phase I; design fact 23, ruling Q4; the classic permission map:
+#2477).
 
 The files are data: the tests pin presence, the frontmatter parse, the
-Q4 models and the non-gitignored status — never the body prose beyond
-the digest pointer's presence.
+Q4 models, the non-gitignored status and the classic `permission:` map
+— the only form opencode reads (1.18.32 ignores the V2 `permissions:`
+list in agent frontmatter, #2477). Never the body prose beyond the
+digest pointer's presence; the frontmatter descriptions are prose too
+and stay unpinned — the #2481 corrections (no retired pre-Option-A
+duty claims) are reviewed content, and a substring pin would fail on
+any correct future rewording.
 """
 
 import subprocess
@@ -37,7 +43,7 @@ def test_roster_files_present_and_parse() -> None:
         path = _ROSTER_DIR / f"harness-{kind}.md"
         assert path.is_file(), f"{path} is missing"
         frontmatter = _frontmatter_of(path)
-        for key in ("name", "description", "mode", "model", "permissions"):
+        for key in ("name", "description", "mode", "model"):
             assert key in frontmatter, f"{path.name} misses {key}"
         assert frontmatter["mode"] == "primary"
         assert frontmatter["name"] == f"harness-{kind}"
@@ -74,43 +80,29 @@ def test_roster_table_maps_kinds() -> None:
         assert entry.variant == "high"
 
 
-def _permissions_of(kind: str) -> list[object]:
-    frontmatter = _frontmatter_of(_ROSTER_DIR / f"harness-{kind}.md")
-    permissions = frontmatter["permissions"]
-    assert isinstance(permissions, list)
-    return permissions
-
-
-def _rule_of(rule: object) -> tuple[str, str, str]:
-    assert isinstance(rule, dict)
-    action = rule["action"]
-    resource = rule["resource"]
-    effect = rule["effect"]
-    assert isinstance(action, str) and isinstance(resource, str) and isinstance(effect, str)
-    return action, resource, effect
-
-
-def test_no_legacy_permission_map_remains() -> None:
-    # The chunk-11 cutover (stage-1 plan D5): the legacy map form
-    # (`edit: allow` / `bash: allow`) is replaced by the V2 list form —
-    # the deny rules need the ordered list.
+def test_roster_permission_is_the_classic_map_opencode_reads() -> None:
+    # opencode 1.18.32 ignores the V2 `permissions:` list in agent
+    # frontmatter (#2477): a roster carrying it resolves to the
+    # built-in permission set with no `bash` entries at all. The files
+    # therefore carry the classic `permission:` map — the form the
+    # runner reads. Key order is the contract, not prose: the broad
+    # allow must come first so the three denies shadow it (last match
+    # wins).
     for kind in ("planner", "implementer", "reviewer", "fixer"):
         frontmatter = _frontmatter_of(_ROSTER_DIR / f"harness-{kind}.md")
-        assert isinstance(frontmatter["permissions"], list), f"{kind}: legacy map form"
-
-
-def test_roster_permissions_carry_the_deny_rules() -> None:
-    # Ruling Q5 (stage-1 plan D5): the roster agents deny `gh *`,
-    # `cargo *` and `git push *` on the shell action. Last match wins,
-    # so the broad allow-`*` rules must precede every deny rule —
-    # asserted as index facts, not prose.
-    for kind in ("planner", "implementer", "reviewer", "fixer"):
-        rules = [_rule_of(rule) for rule in _permissions_of(kind)]
-        assert ("edit", "*", "allow") in rules, f"{kind}: no edit allow"
-        assert ("shell", "*", "allow") in rules, f"{kind}: no shell allow"
-        for pattern in ("gh *", "cargo *", "git push *"):
-            assert ("shell", pattern, "deny") in rules, f"{kind}: no deny for {pattern}"
-        allow_star_index = rules.index(("shell", "*", "allow"))
-        for pattern in ("gh *", "cargo *", "git push *"):
-            deny_index = rules.index(("shell", pattern, "deny"))
-            assert allow_star_index < deny_index, f"{kind}: {pattern} deny precedes the allow"
+        assert "permission" in frontmatter, f"{kind}: no classic permission map"
+        assert "permissions" not in frontmatter, f"{kind}: the ignored V2 list remains"
+        permission = frontmatter["permission"]
+        assert isinstance(permission, dict), f"{kind}: permission is not a map"
+        assert permission["edit"] == "allow", f"{kind}: edit is not allowed"
+        bash = permission["bash"]
+        assert isinstance(bash, dict), f"{kind}: permission.bash is not a map"
+        assert list(bash) == ["*", "gh *", "cargo *", "git push *"], (
+            f"{kind}: bash key order is {list(bash)}"
+        )
+        assert [bash[key] for key in ("*", "gh *", "cargo *", "git push *")] == [
+            "allow",
+            "deny",
+            "deny",
+            "deny",
+        ], f"{kind}: bash effects are not allow/deny/deny/deny"

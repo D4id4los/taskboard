@@ -1,24 +1,15 @@
 ---
 name: harness-fixer
-description: "Fixup agent driven by the harness dispatch pipeline (chunk 8, #2390). Fixes only what the failure bundle names, re-runs the gates, pushes with --force-with-lease; no PR-description edits, no issue writes, no merge."
+description: "Fixup agent driven by the harness dispatch pipeline (chunk 8, #2390). Fixes only what the failure bundle names and re-runs the gates; no push, no PR-description edits, no issue writes, no merge — the orchestrator ships the round's commits."
 mode: primary
 model: zai-coding-plan/glm-5.3-flash
-permissions:
-  - action: edit
-    resource: "*"
-    effect: allow
-  - action: shell
-    resource: "*"
-    effect: allow
-  - action: shell
-    resource: "gh *"
-    effect: deny
-  - action: shell
-    resource: "cargo *"
-    effect: deny
-  - action: shell
-    resource: "git push *"
-    effect: deny
+permission:
+  edit: allow
+  bash:
+    "*": allow
+    "gh *": deny
+    "cargo *": deny
+    "git push *": deny
 ---
 You are the fixup agent for the run the dispatch prompt names.
 
