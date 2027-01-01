@@ -18,17 +18,22 @@
 # and the caller's `! script` forces the full run exactly as for a red
 # verdict.
 #
+# The Release workflow's validate job asks the same question for one
+# exact commit (--commit <sha>, the tagged commit's own run): the
+# release gate — a binary never ships from a commit main's authority
+# has not passed, and a run still in progress has not passed it.
+#
 # Usage:
-#   scripts/ci-main-last-run-green.sh               (in CI: GH_TOKEN, GITHUB_RUN_ID)
+#   scripts/ci-main-last-run-green.sh [--commit <sha>]   (in CI: GH_TOKEN, GITHUB_RUN_ID)
 #   scripts/ci-main-last-run-green.sh --self-test
 # Exit: 0 green; 1 not green (failure, timed_out, cancelled, or no
-#       completed run other than this one); 4 usage error; 5 could not
-#       check.
+#       completed run other than this one — the deciding run is named
+#       on stderr); 4 usage error; 5 could not check.
 set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
-usage: scripts/ci-main-last-run-green.sh
+usage: scripts/ci-main-last-run-green.sh [--commit <sha>]
        scripts/ci-main-last-run-green.sh --self-test
 EOF
 }
@@ -36,11 +41,23 @@ EOF
 # latest_completed_conclusion <runs-json> <exclude-id> — the conclusion
 # of the highest-numbered completed run other than <exclude-id>, or
 # "none" when there is none. The document is `gh run list --json
-# databaseId,status,conclusion` output: an array of run objects.
+# databaseId,status,conclusion[,url]` output: an array of run objects.
 latest_completed_conclusion() {
   jq -r --argjson exclude "$2" '
     [ .[] | select(.status == "completed" and .databaseId != $exclude) ]
     | sort_by(.databaseId) | last | .conclusion // "none"
+  ' <<<"$1"
+}
+
+# explain <runs-json> <exclude-id> — the not-green diagnosis for stderr:
+# the deciding run's id, conclusion and url, or that there is none.
+explain() {
+  jq -r --argjson exclude "$2" '
+    [ .[] | select(.status == "completed" and .databaseId != $exclude) ]
+    | sort_by(.databaseId) | last
+    | if . == null then "ci-main-last-run-green: no completed CI run other than this one"
+      else "ci-main-last-run-green: the latest completed CI run \(.databaseId) concluded \(.conclusion // "unknown") — \(.url // "(no url)")"
+      end
   ' <<<"$1"
 }
 
@@ -85,6 +102,24 @@ self_test() {
     '[{"databaseId":9,"status":"completed","conclusion":"success"}]'
   expect "an unreadable document is could-not-check" 5 0 '{'
   expect "a run without the fields is not green" 1 0 '[{"databaseId":1}]'
+  # expect_explain <label> <want-substring> <exclude-id> <runs-json> —
+  # the diagnosis names the deciding run, or the absence of one.
+  expect_explain() {
+    local got
+    got="$(explain "$4" "$3")"
+    if [[ "$got" == *"$2"* ]]; then
+      echo "ok - $1"
+    else
+      echo "FAIL: $1: got [$got], want a line containing [$2]" >&2
+      failures=$((failures + 1))
+    fi
+  }
+  expect_explain "the diagnosis names the deciding run" 'run 12 concluded failure' 0 \
+    '[{"databaseId":12,"status":"completed","conclusion":"failure","url":"https://example.invalid/12"}]'
+  expect_explain "the diagnosis carries the run url" 'https://example.invalid/12' 0 \
+    '[{"databaseId":12,"status":"completed","conclusion":"failure","url":"https://example.invalid/12"}]'
+  expect_explain "the diagnosis says when no run completed" 'no completed CI run' 0 \
+    '[{"databaseId":12,"status":"in_progress","conclusion":""}]'
   if (( failures > 0 )); then
     echo "ci-main-last-run-green self-test: ${failures} FAILURE(S)" >&2
     return 1
@@ -92,12 +127,18 @@ self_test() {
   echo "ci-main-last-run-green self-test: ALL PASS"
 }
 
-case "${1:-}" in
-  --self-test) self_test; exit $? ;;
-  -h | --help) usage; exit 0 ;;
-  '') ;;
-  *) usage; exit 4 ;;
-esac
+commit_args=()
+while (($#)); do
+  case "$1" in
+    --self-test) self_test; exit $? ;;
+    --commit)
+      commit_args=(--commit "${2:?--commit needs a value}")
+      shift 2
+      ;;
+    -h | --help) usage; exit 0 ;;
+    *) usage; exit 4 ;;
+  esac
+done
 
 command -v jq >/dev/null 2>&1 || {
   echo "ci-main-last-run-green: jq not found — could not check" >&2
@@ -112,7 +153,7 @@ if [[ -z "${GITHUB_REPOSITORY:-}" ]]; then
   exit 5
 fi
 if ! runs="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
-    --event push --limit 10 --json databaseId,status,conclusion)"; then
+    --event push "${commit_args[@]}" --limit 10 --json databaseId,status,conclusion,url)"; then
   echo "ci-main-last-run-green: the run listing failed — could not check" >&2
   exit 5
 fi
@@ -120,5 +161,9 @@ if [[ -z "$runs" ]]; then
   echo "ci-main-last-run-green: the run listing is empty — could not check" >&2
   exit 5
 fi
-verdict "$runs" "${GITHUB_RUN_ID:-0}"
-exit $?
+verdict "$runs" "${GITHUB_RUN_ID:-0}" && exit 0
+rc=$?
+if (( rc == 1 )); then
+  explain "$runs" "${GITHUB_RUN_ID:-0}" >&2 || true
+fi
+exit "$rc"

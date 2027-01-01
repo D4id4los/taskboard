@@ -25,8 +25,26 @@ jobs:
   validate:
     name: Validate Release Metadata
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
+
+      - name: Main CI Green for the Tagged Commit
+        # The release gate (lane L3, #2500): a binary never ships from
+        # a commit main's authority has not passed. Under the
+        # non-strict merge policy the post-merge CI run is that
+        # authority, so the tagged commit's own run on main must have
+        # completed green — a red run fails here (fix main, move the
+        # tag), and a run still in progress fails here too (re-run the
+        # Release workflow once CI completes); could-not-check never
+        # passes. Dry-runs skip the gate: packaging is what they test.
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: scripts/ci-main-last-run-green.sh --commit "$RELEASE_SHA"
 
       - name: Check Tag Format
         if: github.event_name == 'push'

@@ -1,0 +1,72 @@
+name: Main CI Triage
+
+# Lane L2's regular process (#2500 — the CI cycle-time strategy plan,
+# §5.3): read the verdict of every completed `CI` run on main and turn
+# it into the issue tracker's state.
+#
+# Under the non-strict merge policy (ruling Q1, 2027-01-01) a pull
+# request merges on its own green required checks and nothing waits for
+# main's post-merge run — that run is the authority for the integrated
+# result (every job, coverage and the smokes included). This workflow
+# is what reads it, so a red main is never a fact somebody has to
+# notice:
+#
+#   a red run      files the standing issue `backlog: main CI red` (p1:
+#                  a red main pauses landings through the harness's
+#                  MainRed merge guard), or comments the new failure on
+#                  it;
+#   a green run    closes an open standing issue with the evidence.
+#
+# Reverting stays an operator decision (ruling Q9): the issue is the
+# whole of the automation — nothing here touches a branch. The verdict
+# table and the bodies live in scripts/main-ci-triage.sh.
+#
+# workflow_dispatch re-triages by hand when the automatic trigger
+# missed (a failed run of this workflow, a token hiccup): the run id to
+# triage, or the latest completed CI run on main by default.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "The CI run on main to triage (default: the latest completed one)"
+        type: string
+        required: false
+
+permissions:
+  actions: read
+  issues: write
+
+# Verdicts queue, never supersede: a red run's record must land before
+# the next green run's closure is read.
+concurrency:
+  group: main-ci-triage
+  cancel-in-progress: false
+
+jobs:
+  triage:
+    name: Record main's CI verdict
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Record the verdict as the standing issue
+        # A non-zero exit (5: a GitHub call failed, a run that has not
+        # completed) fails the job — a verdict is never dropped
+        # silently; re-run or dispatch by hand.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAGE_RUN: ${{ github.event.workflow_run.id || inputs.run_id }}
+          TRIAGE_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          set -euo pipefail
+          scripts/main-ci-triage.sh --self-test
+          if [[ -n "$TRIAGE_CONCLUSION" ]]; then
+            scripts/main-ci-triage.sh --run "$TRIAGE_RUN" --conclusion "$TRIAGE_CONCLUSION"
+          else
+            scripts/main-ci-triage.sh --run "$TRIAGE_RUN"
+          fi
