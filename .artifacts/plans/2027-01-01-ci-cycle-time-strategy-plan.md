@@ -28,7 +28,12 @@
   Q10 accepted as recommended; Q7 and Q9 amended; **Q1 accepted after
   the fuller rationale** (§5.2): option (a) now — non-strict required
   checks with `main`'s post-merge run as the authority — and the
-  harness merge queue as phase 5. Phases 0–2 are implemented in #2501.
+  harness merge queue as phase 5. Phases 0–3 are implemented in #2501
+  (phase 3's `harness gates affected` verb is the one item left for a
+  follow-up: the harness command classifier already allows the
+  script form `scripts/run-quality-gates.sh cargo nextest run
+  $(scripts/affected-crates.sh)`, so the verb is a convenience, not a
+  gate).
 - **Does a user see it**: no. **Does any option change what CI or a
   hook rejects**: yes — Q1 (the merge policy), Q2 (which checks are
   required), Q3 (what a stage agent must run locally) each change a

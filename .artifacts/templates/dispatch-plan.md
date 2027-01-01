@@ -96,12 +96,15 @@ observable activity, so long silent commands kill working agents.
 
 1. *The coverage trio never runs inside a subagent*: a stage-2/stage-3
    agent's gate is the pre-commit hooks (automatic) plus
-   `scripts/run-quality-gates.sh cargo nextest run --workspace`
-   (flock-safe, ~4–6 min; background + poll with useful work between
-   polls if needed). The dispatcher runs the full AGENTS §10 suite in
-   its own session between stage 2's landing and stage 3's ship; CI's
-   Code Coverage check runs it authoritatively on `main` after the
-   merge (the non-strict merge policy, 2027-01-01; #2500).
+   `scripts/run-quality-gates.sh cargo nextest run $(scripts/affected-crates.sh)`
+   (the affected crates, ruling Q3 2027-01-01 — the touched crates and
+   every dependent, `--workspace` for a shared-root change;
+   flock-safe; background + poll with useful work between polls if
+   needed). The full suite is the PR's required checks; the dispatcher
+   may run the full AGENTS §10 suite in its own session between stage
+   2's landing and stage 3's ship; CI's Code Coverage check runs it
+   authoritatively on `main` after the merge (the non-strict merge
+   policy, 2027-01-01; #2500).
 2. *Stage 3's scope ends at PR-open*: the stage-3 agent rebases,
    reviews, fixes, and reports. Shipping splits by world (ruling
    Q5, 2026-12-29; #2461): in a harness-dispatched run NO stage

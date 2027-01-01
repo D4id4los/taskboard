@@ -30,9 +30,14 @@ incident — the incident narratives live in
   cutoff, and a local run (the same three commands, no threshold)
   never disagreed with a green CI Code Coverage check. A stage-2/stage-3
   agent's gate is: the pre-commit hooks (fmt + clippy + slint lint,
-  automatic on every commit) plus
-  =scripts/run-quality-gates.sh cargo nextest run --workspace= (the
-  wrapper's flock-safe arbitrary-command mode, ~4–6 min warm).
+  automatic on every commit) plus the *affected* crates' tests —
+  =scripts/run-quality-gates.sh cargo nextest run
+  $(scripts/affected-crates.sh)= (operator ruling Q3, 2027-01-01: the
+  crates the change touches and every workspace crate that depends on
+  them, by any dependency kind; a shared-root change is the whole
+  workspace, a change no crate reads is the hooks alone; the wrapper's
+  flock-safe arbitrary-command mode). The full =--workspace= suite and
+  the doctests are lane L1's — the PR's required checks.
 - *CI's Code Coverage check is the coverage oracle*: it runs on =main=
   (the post-merge authority since 2027-01-01 — the non-strict merge
   policy, ruling Q1 of the CI cycle-time plan, #2500); the dispatcher
