@@ -17,6 +17,8 @@ from harness.config import PROMPT_MAX_BYTES
 from harness.dispatch.agents import (
     OPENCODE_CONFIG_CONTENT_ENV,
     OPENCODE_OUTPUT_TOKEN_MAX_ENV,
+    AgentDeath,
+    AgentDeathKind,
     AgentExit,
     AgentRunner,
     FakeSpawner,
@@ -24,6 +26,7 @@ from harness.dispatch.agents import (
     ProcessResult,
     RunnerUnconfigured,
     ZcodeRunner,
+    classify_opencode_death,
     load_zcode_config,
     opencode_env_overrides,
     opencode_spawn_argv,
@@ -402,3 +405,145 @@ def test_opencode_runner_without_settings_spawns_with_an_empty_overlay(tmp_path:
     spawner = FakeSpawner([ProcessResult(returncode=0, stdout=b"")])
     _spawn(_opencode_runner(tmp_path, spawner))
     assert spawner.calls[0].env_overrides == {}
+
+
+# --- opencode death classification (stage-retry plan D1, #2514/#2518) ---
+
+
+def _jsonl(*events: dict[str, object]) -> bytes:
+    return ("\n".join(json.dumps(event) for event in events) + "\n").encode("utf-8")
+
+
+def test_classify_output_cap_death() -> None:
+    stream = _jsonl(
+        {"type": "step_start", "sessionID": "ses_cap", "part": {"type": "step-start"}},
+        {"type": "text", "sessionID": "ses_cap", "part": {"type": "text", "text": ""}},
+        {
+            "type": "step_finish",
+            "sessionID": "ses_cap",
+            "part": {
+                "type": "step-finish",
+                "reason": "length",
+                "tokens": {
+                    "total": 212892,
+                    "input": 1052,
+                    "output": 0,
+                    "reasoning": 32000,
+                },
+            },
+        },
+    )
+    death = classify_opencode_death(stream)
+    assert isinstance(death, AgentDeath)
+    assert death.kind is AgentDeathKind.OUTPUT_CAP
+    assert isinstance(death.detail, str)
+    assert death.detail != ""
+
+
+def test_classify_provider_death() -> None:
+    stream = _jsonl(
+        {"type": "step_start", "sessionID": "ses_prov", "part": {"type": "step-start"}},
+        {
+            "type": "error",
+            "sessionID": "ses_prov",
+            "error": {
+                "name": "APIError",
+                "data": {
+                    "message": "SSE read timed out",
+                    "isRetryable": True,
+                    "metadata": {"code": "ProviderResponseStreamError"},
+                },
+            },
+        },
+    )
+    death = classify_opencode_death(stream)
+    assert isinstance(death, AgentDeath)
+    assert death.kind is AgentDeathKind.PROVIDER
+    assert isinstance(death.detail, str)
+    assert death.detail != ""
+
+
+def test_classify_provider_death_by_code_prefix() -> None:
+    stream = _jsonl(
+        {"type": "step_start", "sessionID": "ses_hdr", "part": {"type": "step-start"}},
+        {
+            "type": "error",
+            "sessionID": "ses_hdr",
+            "error": {
+                "name": "APIError",
+                "data": {
+                    "message": "header timed out",
+                    "metadata": {"code": "ProviderHeaderTimeoutError"},
+                },
+            },
+        },
+    )
+    death = classify_opencode_death(stream)
+    assert isinstance(death, AgentDeath)
+    assert death.kind is AgentDeathKind.PROVIDER
+
+
+def test_classify_none_for_a_finished_turn() -> None:
+    stream = _jsonl(
+        {"type": "text", "sessionID": "ses_ok", "part": {"type": "text", "text": "done"}},
+        {
+            "type": "step_finish",
+            "sessionID": "ses_ok",
+            "part": {
+                "type": "step-finish",
+                "reason": "stop",
+                "tokens": {"input": 100, "output": 20, "reasoning": 0},
+            },
+        },
+    )
+    assert classify_opencode_death(stream) is None
+
+
+def test_classify_none_for_a_non_provider_error() -> None:
+    stream = _jsonl(
+        {"type": "step_start", "sessionID": "ses_err", "part": {"type": "step-start"}},
+        {
+            "type": "error",
+            "sessionID": "ses_err",
+            "error": {
+                "name": "LocalError",
+                "data": {
+                    "message": "bad request",
+                    "isRetryable": False,
+                    "metadata": {"code": "ContextLengthExceeded"},
+                },
+            },
+        },
+    )
+    assert classify_opencode_death(stream) is None
+
+
+def test_classify_uses_the_streams_end() -> None:
+    stream = _jsonl(
+        {"type": "step_start", "sessionID": "ses_rec", "part": {"type": "step-start"}},
+        {
+            "type": "step_finish",
+            "sessionID": "ses_rec",
+            "part": {
+                "type": "step-finish",
+                "reason": "length",
+                "tokens": {"input": 100, "output": 0, "reasoning": 32000},
+            },
+        },
+        {"type": "step_start", "sessionID": "ses_rec", "part": {"type": "step-start"}},
+        {
+            "type": "step_finish",
+            "sessionID": "ses_rec",
+            "part": {
+                "type": "step-finish",
+                "reason": "stop",
+                "tokens": {"input": 100, "output": 40, "reasoning": 0},
+            },
+        },
+    )
+    assert classify_opencode_death(stream) is None
+
+
+def test_classify_empty_stream() -> None:
+    assert classify_opencode_death(b"") is None
+    assert classify_opencode_death(b"not json\n{broken\n[1, 2, 3]\n") is None

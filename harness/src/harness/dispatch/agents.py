@@ -32,6 +32,7 @@ overlay is empty and opencode runs its own defaults.
 
 from __future__ import annotations
 
+import enum
 import json
 import os
 import subprocess
@@ -185,6 +186,26 @@ class FakeSpawner:
 # --- the agent seam (plan §10) ---
 
 
+class AgentDeathKind(enum.StrEnum):
+    """The classified stage-agent deaths of stage-retry plan D1 (#2514)."""
+
+    OUTPUT_CAP = "output_cap"
+    PROVIDER = "provider"
+
+
+@dataclass(frozen=True)
+class AgentDeath:
+    """One classified death from the opencode stream: its typed kind and
+    operator-facing evidence detail (never asserted by tests)."""
+
+    kind: AgentDeathKind
+    detail: str
+
+
+#: Provider error detail truncation cap (stage-retry plan D1, §7.4).
+_DEATH_DETAIL_MAX_CHARS = 200
+
+
 @dataclass(frozen=True)
 class AgentExit:
     """The typed exit of one stage-agent child (plan §10): a field the
@@ -195,6 +216,7 @@ class AgentExit:
     session_id: str | None
     usage: TokenUsage | None
     transcript_path: str | None
+    death: AgentDeath | None = None
 
 
 @dataclass(frozen=True)
@@ -348,6 +370,79 @@ def parse_opencode_events(stdout: bytes) -> tuple[str | None, str | None, TokenU
         if part_type == "step-finish" and isinstance(tokens, dict):
             usage = _token_usage_of_aliases(tokens)
     return session_id, final_text, usage
+
+
+def _provider_error_death(obj: Mapping[str, object]) -> AgentDeath | None:
+    """Classify a trailing ``type == "error"`` event as ``PROVIDER`` when
+    ``error.data.isRetryable`` is True or ``error.data.metadata.code``
+    starts with ``"Provider"`` (stage-retry plan D1)."""
+    if obj.get("type") != "error":
+        return None
+    err = obj.get("error")
+    if not isinstance(err, dict):
+        return None
+    data = err.get("data")
+    if not isinstance(data, dict):
+        return None
+    retryable = data.get("isRetryable") is True
+    metadata = data.get("metadata")
+    raw_code = metadata.get("code") if isinstance(metadata, dict) else None
+    code = raw_code if isinstance(raw_code, str) else None
+    if not (retryable or (code is not None and code.startswith("Provider"))):
+        return None
+    raw_message = data.get("message")
+    message = raw_message[:_DEATH_DETAIL_MAX_CHARS] if isinstance(raw_message, str) else ""
+    parts = [part for part in (code, message) if part]
+    detail = ": ".join(parts) if parts else "provider_error"
+    return AgentDeath(kind=AgentDeathKind.PROVIDER, detail=detail)
+
+
+def _output_cap_death(part: Mapping[str, object]) -> AgentDeath | None:
+    """Classify the stream's last ``step-finish`` part as ``OUTPUT_CAP``
+    when ``reason == "length"`` (stage-retry plan D1)."""
+    if part.get("reason") != "length":
+        return None
+    tokens = part.get("tokens")
+    output = tokens.get("output") if isinstance(tokens, dict) else None
+    reasoning = tokens.get("reasoning") if isinstance(tokens, dict) else None
+    detail = f"finish=length output={output} reasoning={reasoning}"
+    return AgentDeath(kind=AgentDeathKind.OUTPUT_CAP, detail=detail)
+
+
+def classify_opencode_death(stdout: bytes) -> AgentDeath | None:
+    """Classify a dead opencode session from its JSON-line stream alone
+    (stage-retry plan D1, #2514/#2518).
+
+    Walks lines with the same tolerant skip as :func:`parse_opencode_events`,
+    keeping only the stream's end — the last parseable event and the last
+    ``step-finish`` part. Returns ``PROVIDER`` when the last event is a
+    retryable or ``Provider*`` error, otherwise ``OUTPUT_CAP`` when the
+    last ``step-finish`` ended with ``reason == "length"`` (a ``length``
+    finish survived by a later step classifies ``None``), otherwise ``None``.
+    """
+    last_event: dict[str, object] | None = None
+    last_step_finish: dict[str, object] | None = None
+    for raw_line in stdout.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            obj: object = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        last_event = obj
+        part = obj.get("part")
+        if isinstance(part, dict) and part.get("type") == "step-finish":
+            last_step_finish = part
+    if last_event is not None:
+        provider = _provider_error_death(last_event)
+        if provider is not None:
+            return provider
+    if last_step_finish is not None:
+        return _output_cap_death(last_step_finish)
+    return None
 
 
 def opencode_spawn_argv(
