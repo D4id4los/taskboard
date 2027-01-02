@@ -1,0 +1,360 @@
+"""The landing step (stage-1 chunk-3 plan §5, §7): the admission of the
+turn holder, the landing effect through the unchanged ``pr_merge``, and
+the post-landing step. ``pr_merge`` is called exactly as the walk calls
+it — same six arguments, ``pr`` the member's, ``verified_sha`` the head
+recorded at enqueue (D7); the batch PR's number never reaches a merge
+argv (P1). §7's outcome table classifies every typed exit of the
+call and its returned verdict; the pure decisions take values, never
+seams (design §3).
+"""
+
+import json
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Literal
+
+from harness.clock import Clock
+from harness.config import TURN_SECONDS
+from harness.errors import HarnessError
+from harness.gh.client import Transport
+from harness.pr.merge import (
+    BaseNotMain,
+    ChecksFailing,
+    ChecksPending,
+    Draft,
+    HeadDrifted,
+    MainRed,
+    MergeRefused,
+    MergeStateNotClean,
+    PrNotOpen,
+    RequiredChecksUnknown,
+    pr_merge,
+)
+from harness.pr.merge_watch import WatchTimedOut
+from harness.queue.decisions import QueueSnapshot, Wait, WaitReason, admit
+from harness.queue.errors import QueueRowDrift
+from harness.queue.retire import retire_batch_pr
+from harness.queue.rows import BatchState, EntryState, QueueBatch, QueueEntry
+from harness.queue.seams import QueueSeams, queue_note
+from harness.queue.store import (
+    BatchPatch,
+    abort_batch,
+    advance_turn,
+    eject_entry,
+    get_batch,
+    mark_landed,
+    members_of,
+    transition_batch,
+)
+from harness.queue.trees import read_main_position
+
+#: The ledger note a mismatch abort carries (D11): the sequence stopped
+#: because the landed tree differs from the tree the batch tested.
+_MISMATCH_NOTE = "landing_tree_mismatch"
+
+
+# --- the typed outcomes (plan §5, §7) ---
+
+
+@dataclass(frozen=True)
+class Landed:
+    """The member's landing completed and the tree check held."""
+
+
+@dataclass(frozen=True)
+class Mismatch:
+    """The tree check failed after a confirmed landing (D11): the
+    member counts as landed, the sequence stopped, the members behind it
+    returned to waiting to re-batch on the new ``main``."""
+
+
+@dataclass(frozen=True)
+class Ejected:
+    """The member's landing was refused; it ejected with the guard's
+    name as evidence and the sequence stopped after it (design D6)."""
+
+    reason: str
+
+
+@dataclass(frozen=True)
+class Lag:
+    """GitHub's ``mergeStateStatus`` lags behind the previous landing
+    (D14): no write; the caller re-polls."""
+
+
+@dataclass(frozen=True)
+class RedWait:
+    """``main``'s latest completed CI run is red (D14): no write."""
+
+
+@dataclass(frozen=True)
+class Unconfirmed:
+    """The merge was accepted but unconfirmed inside the watch window:
+    the parkable wait (§7)."""
+
+
+@dataclass(frozen=True)
+class Parked:
+    """Could-not-check (``Transport``): no write, resumable (P3)."""
+
+
+LandingOutcome = Landed | Mismatch | Ejected | Lag | RedWait | Unconfirmed | Parked
+
+
+@dataclass(frozen=True)
+class Admission:
+    """``admit_for_landing``'s verdict (plan §5): ``land`` carries the
+    turn holder and its proxy flag; ``wait`` carries the typed reason;
+    ``stale``/``requeued`` are D13's two ``main_moved`` shapes;
+    ``already_landed``/``finalize_due`` are D12's crash-recovery
+    shapes."""
+
+    kind: Literal["land", "wait", "stale", "requeued", "already_landed", "finalize_due"]
+    entry: QueueEntry | None = None
+    proxy: bool = False
+    wait: Wait | None = None
+    batch: QueueBatch | None = None
+
+
+def proxy_rule(entry: QueueEntry, turn_age: timedelta | None) -> bool:
+    """Who lands this turn (D5): a walk-less entry has no walk to land
+    it — at once; a turn older than ``TURN_SECONDS`` may be proxy-landed
+    by any actor. A ``None`` age (a batch that just turned green) reads
+    as age zero."""
+    if entry.run_id is None:
+        return True
+    return turn_age is not None and turn_age >= timedelta(seconds=TURN_SECONDS)
+
+
+def _turn_age(clock: Clock, batch: QueueBatch) -> timedelta | None:
+    """The turn's age, or ``None`` when the batch has none yet (D5)."""
+    if batch.next_since is None:
+        return None
+    return clock.now() - batch.next_since
+
+
+def _stale_or_requeue(seams: QueueSeams, batch: QueueBatch) -> Admission:
+    """D13's two ``main_moved`` shapes: at position 1 nothing landed —
+    the batch is stale and rebuilds on the new ``main``; after a landed
+    prefix the tested combination is broken — the batch aborts and the
+    members behind the prefix return to waiting."""
+    if batch.next_position == 1:
+        changed = transition_batch(
+            seams.ledger,
+            batch.batch_id,
+            sources=frozenset({BatchState.GREEN, BatchState.LANDING}),
+            target=BatchState.BUILDING,
+            clock=seams.clock,
+            patch=BatchPatch(clear_claim=True, note="stale_main"),
+        )
+        if not changed:
+            return Admission(kind="wait", batch=batch, wait=Wait(WaitReason.BATCH_NOT_GREEN))
+        queue_note(seams, {"action": "stale", "batch_id": batch.batch_id})
+        return Admission(kind="stale", batch=batch)
+    returned = abort_batch(
+        seams.ledger,
+        batch.batch_id,
+        note="main_moved",
+        clock=seams.clock,
+        after_position=batch.next_position - 1,
+    )
+    if not returned:
+        return Admission(kind="wait", batch=batch, wait=Wait(WaitReason.BATCH_NOT_GREEN))
+    queue_note(
+        seams,
+        {"action": "requeue", "batch_id": batch.batch_id, "returned": list(returned)},
+    )
+    return Admission(kind="requeued", batch=batch)
+
+
+def admit_for_landing(seams: QueueSeams, batch_id: int) -> Admission:
+    """The reads and the pure ``admit`` for the turn holder (plan §5):
+    the batch fresh from the ledger, the entry at ``next_position`` in
+    D12's three shapes, ``main`` read through the tree check's children,
+    then the pure decision. ``MAIN_MOVED`` is D13's stale/requeue pair;
+    every other refusal is the typed wait the caller re-polls."""
+    batch = get_batch(seams.ledger, batch_id)
+    if batch is None or batch.state not in (BatchState.GREEN, BatchState.LANDING):
+        return Admission(kind="wait", batch=batch, wait=Wait(WaitReason.BATCH_NOT_GREEN))
+    members = members_of(seams.ledger, batch_id)
+    entry = next((member for member in members if member.position == batch.next_position), None)
+    if entry is None:
+        # The last member landed and the turn advanced past it: finalize
+        # is due (D12's third shape).
+        return Admission(kind="finalize_due", batch=batch)
+    if entry.state is EntryState.LANDED:
+        # An actor died between mark_landed and advance_turn; the next
+        # actor completes the step (D12's second shape).
+        return Admission(kind="already_landed", entry=entry, batch=batch)
+    if entry.state is not EntryState.BATCHED:
+        raise QueueRowDrift(f"entry {entry.pr} sits at the turn in state {entry.state.value}")
+    main = read_main_position(seams.runner, seams.store, seams.clock, seams.main_checkout)
+    verdict = admit(entry, batch, QueueSnapshot(batch=batch, waiting=(), merges=(), main=main))
+    if verdict == "LAND":
+        return Admission(
+            kind="land",
+            entry=entry,
+            proxy=proxy_rule(entry, _turn_age(seams.clock, batch)),
+            batch=batch,
+        )
+    # A non-LAND verdict is the typed Wait itself.
+    if verdict.reason is WaitReason.MAIN_MOVED:
+        return _stale_or_requeue(seams, batch)
+    return Admission(kind="wait", entry=entry, batch=batch, wait=verdict)
+
+
+# --- the landing effect and §7's outcome table ---
+
+
+def _eject_detail(error: HarnessError) -> str:
+    """The refusal's structured payload as the ejection's evidence."""
+    return json.dumps(error.detail(), sort_keys=True)
+
+
+def _stop_ejected(
+    seams: QueueSeams, batch: QueueBatch, entry: QueueEntry, *, reason: str, detail: str
+) -> Ejected:
+    """§7's stop rows: the member ejects with the refusal as evidence
+    and the sequence stops after it (design D6 — the members behind it
+    were tested with it). A landed prefix stays landed; the batch PR is
+    retired. A second actor running the same stop is a no-op: every
+    write is conditional and the retire is idempotent by state."""
+    if entry.position is None:
+        raise QueueRowDrift(f"entry {entry.pr} carries no position")
+    eject_entry(seams.ledger, entry.pr, reason=reason, detail=detail, clock=seams.clock)
+    returned = abort_batch(
+        seams.ledger,
+        batch.batch_id,
+        note=f"ejected:{entry.pr}",
+        clock=seams.clock,
+        after_position=entry.position - 1,
+    )
+    queue_note(
+        seams,
+        {
+            "action": "eject",
+            "batch_id": batch.batch_id,
+            "pr": entry.pr,
+            "reason": reason,
+            "detail": detail,
+            "returned": list(returned),
+        },
+    )
+    retire_batch_pr(seams, batch)
+    return Ejected(reason=reason)
+
+
+def land_member(
+    seams: QueueSeams, batch: QueueBatch, entry: QueueEntry, *, proxy: bool
+) -> LandingOutcome:
+    """The landing effect (plan §5): ``pr_merge`` called exactly as the
+    walk calls it — the member's PR, the head recorded at enqueue (D7) —
+    then §7's outcome table. ``Usage``/``Tooling`` are a harness bug and
+    propagate."""
+    if entry.position is None:
+        raise QueueRowDrift(f"entry {entry.pr} carries no position")
+    queue_note(
+        seams,
+        {
+            "action": "land",
+            "batch_id": batch.batch_id,
+            "pr": entry.pr,
+            "position": entry.position,
+            "proxy": proxy,
+        },
+    )
+    try:
+        landed = pr_merge(
+            seams.client,
+            seams.runner,
+            seams.watch_script,
+            entry.pr,
+            verified_sha=entry.head_sha,
+            sleeper=seams.sleeper,
+            clock=seams.clock,
+            store=seams.store,
+        )
+    except PrNotOpen as closed:
+        if closed.state == "MERGED":
+            # A racing actor landed it: verify and record (§7 row 2) —
+            # one merge argv, never a second.
+            return after_landing(seams, batch, entry)
+        return _stop_ejected(seams, batch, entry, reason="pr_closed", detail=closed.state)
+    except HeadDrifted as drifted:
+        return _stop_ejected(
+            seams, batch, entry, reason="head_moved", detail=_eject_detail(drifted)
+        )
+    except (Draft, BaseNotMain, RequiredChecksUnknown, ChecksPending, ChecksFailing) as guard:
+        return _stop_ejected(
+            seams, batch, entry, reason=type(guard).__name__, detail=_eject_detail(guard)
+        )
+    except MergeRefused as refused:
+        return _stop_ejected(
+            seams, batch, entry, reason="merge_refused", detail=_eject_detail(refused)
+        )
+    except MergeStateNotClean as lag:
+        queue_note(
+            seams,
+            {"action": "lag", "batch_id": batch.batch_id, "pr": entry.pr, "state": lag.state},
+        )
+        return Lag()
+    except MainRed as red:
+        queue_note(
+            seams,
+            {
+                "action": "main_red",
+                "batch_id": batch.batch_id,
+                "pr": entry.pr,
+                "run_id": red.run_id,
+            },
+        )
+        return RedWait()
+    except WatchTimedOut:
+        queue_note(
+            seams,
+            {
+                "action": "park",
+                "batch_id": batch.batch_id,
+                "pr": entry.pr,
+                "reason": "merge_unconfirmed",
+            },
+        )
+        return Unconfirmed()
+    except Transport:
+        queue_note(
+            seams,
+            {
+                "action": "park",
+                "batch_id": batch.batch_id,
+                "pr": entry.pr,
+                "reason": "could_not_check",
+            },
+        )
+        return Parked()
+    if not landed.merged:
+        # The confirmation watch read the member PR CLOSED: the merge
+        # child ran, nothing landed. ``pr_merge`` returns rather than
+        # raises here (the walk fails the run as ``merge_unconfirmed``)
+        # — the ``pr_closed`` row read late, never a landing.
+        return _stop_ejected(seams, batch, entry, reason="pr_closed", detail="CLOSED")
+    return after_landing(seams, batch, entry)
+
+
+def after_landing(seams: QueueSeams, batch: QueueBatch, entry: QueueEntry) -> LandingOutcome:
+    """The post-landing step (plan §5): the member is recorded landed
+    and the turn advances — the tree check of §4/§6 completes the step
+    (chunk-3 plan §11 step 3)."""
+    if entry.position is None:
+        raise QueueRowDrift(f"entry {entry.pr} carries no position")
+    mark_landed(seams.ledger, entry.pr, batch_id=batch.batch_id, clock=seams.clock)
+    queue_note(
+        seams,
+        {
+            "action": "landed",
+            "batch_id": batch.batch_id,
+            "pr": entry.pr,
+            "position": entry.position,
+        },
+    )
+    advance_turn(seams.ledger, batch.batch_id, expected_position=entry.position, clock=seams.clock)
+    return Landed()
