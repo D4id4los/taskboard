@@ -174,6 +174,7 @@ from harness.prompts.assemble import build_prompt
 from harness.prompts.dispatch_plan import ParsedDispatchPlan, parse_dispatch_plan
 from harness.queue.abort import abort_queue_batch
 from harness.queue.report import QUEUE_STATUS_HEADERS, queue_status_rows, status_document
+from harness.queue.runner import RUN_HEADERS, run_queue, run_rows
 from harness.queue.seams import QueueSeams
 from harness.runner import RealRunner, RunResult, SubprocessRunner
 from harness.sleep import Sleeper, SystemSleeper
@@ -2580,6 +2581,24 @@ def _run_queue_abort(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
     )
 
 
+def _run_queue_run(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    """``queue run`` (stage-1 chunk-3 plan D16): the loop drives
+    walk-less entries and due steps; the outcome document carries the
+    exit code."""
+    once = bool(flags.get("once"))
+    home = harness_home(seams.env)
+    ledger = dispatch_ledger.connect(home / dispatch_ledger.LEDGER_DB_NAME)
+    with closing(ledger):
+        dispatch_ledger.migrate(ledger)
+        result = run_queue(_queue_seams(seams, ledger), once=once)
+    return VerbOutput(
+        json_payload=result.document,
+        headers=RUN_HEADERS,
+        rows=run_rows(result.document),
+        exit_code=result.exit_code,
+    )
+
+
 VERBS_QUEUE: dict[tuple[str, str], VerbSpec] = {
     ("queue", "status"): VerbSpec(
         noun="queue",
@@ -2595,6 +2614,13 @@ VERBS_QUEUE: dict[tuple[str, str], VerbSpec] = {
         flags=(),
         run=_run_queue_abort,
         positionals=(PositionalSpec(name="batch", type=int),),
+    ),
+    ("queue", "run"): VerbSpec(
+        noun="queue",
+        verb="run",
+        schema="harness/queue/run",
+        flags=(FlagSpec(name="--once", dest="once", default=False, action="store_true"),),
+        run=_run_queue_run,
     ),
 }
 

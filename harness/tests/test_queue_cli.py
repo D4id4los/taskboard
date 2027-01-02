@@ -288,3 +288,30 @@ def test_queue_abort_refuses_a_branch_without_the_queue_prefix(
     document = json.loads(capsys.readouterr().out)
     assert document["error"]["kind"] == "Usage"
     assert _runner.calls == [["git", "rev-parse", "--show-toplevel"]]
+
+
+# --- queue run (stage-1 chunk-3 plan D16) ---
+
+
+def test_queue_run_envelope_and_golden(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runner, seams = _seams(tmp_path)
+    # The empty queue: one poll finds nothing due — drained, exit 0.
+    assert main(["--json", "queue", "run"], seams=seams) == 0
+    document = json.loads(capsys.readouterr().out)
+    assert document["schema"] == "harness/queue/run"
+    assert document["v"] == 1
+    assert document["once"] is False
+    assert document["outcome"] == "drained"
+    assert document["batch_id"] is None
+    assert document["pr"] is None
+    assert document["polls"] == 1
+    assert document["reason"] is None
+    # The empty queue's poll is ledger-only; the children that ran are
+    # the CLI wiring's own lookups (this fixture injects no main
+    # checkout, so both the checkout resolution and the script lookup
+    # probe — the abort tests inject one and see a single probe).
+    assert runner.calls == [["git", "rev-parse", "--show-toplevel"]] * 2
+    # The human table is the golden, byte-for-byte.
+    assert main(["queue", "run"], seams=seams) == 0
+    out = capsys.readouterr().out
+    assert out == (_GOLDENS / "queue_run_table.txt").read_text(encoding="utf-8")

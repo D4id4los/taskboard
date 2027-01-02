@@ -40,6 +40,7 @@ from harness.queue.retire import retire_batch_pr
 from harness.queue.rows import BatchState, QueueBatch
 from harness.queue.seams import QueueSeams, queue_note
 from harness.queue.store import (
+    BatchPatch,
     abort_batch,
     eject_red_singleton,
     get_batch,
@@ -51,13 +52,17 @@ from harness.queue.store import (
 
 
 def _mark_green(seams: QueueSeams, batch: QueueBatch) -> EvidenceOutcome:
-    """``testing -> green``, conditional; a lost condition is NotMine."""
+    """``testing -> green``, conditional; a lost condition is NotMine.
+    The first turn's clock starts here (``next_since``, design D6): only
+    ``advance_turn`` stamps it otherwise, so the first member's turn
+    would never age into a proxy landing."""
     changed = transition_batch(
         seams.ledger,
         batch.batch_id,
         sources=frozenset({BatchState.TESTING}),
         target=BatchState.GREEN,
         clock=seams.clock,
+        patch=BatchPatch(next_since=seams.clock.now()),
     )
     if not changed:
         queue_note(seams, {"action": "not_mine", "batch_id": batch.batch_id, "step": "evidence"})

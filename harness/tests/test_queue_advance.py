@@ -99,6 +99,10 @@ def test_advance_routes_each_state(tmp_path: Path) -> None:
     row = get_batch(seams.ledger, batch.batch_id)
     assert row is not None
     assert row.state is BatchState.GREEN
+    # The first turn's clock starts here: a walk-driven first member
+    # must age out of its turn like every other (design D6 — a NULL
+    # next_since reads as age zero and would never time out).
+    assert row.next_since == _NOW.now()
     # A terminal state is not due; nor is green (chunk 3 lands it).
     for state in ("split", "landed", "aborted", "green", "landing"):
         seams.ledger.execute(
