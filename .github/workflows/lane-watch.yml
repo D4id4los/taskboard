@@ -30,6 +30,13 @@ name: Lane Watch
 #
 # Manual workflow_dispatch runs use --dry-run (report, never comment)
 # as the first-dispatch guard.
+#
+# The ci-timing job (the CI cycle-time plan's phase 4 item 1, #2500)
+# rides the same cadence: scripts/ci-timing-report.py measures the PR
+# lane's and main's wall-clock p50 over the last two complete ISO weeks
+# and writes typed verdict rows; a `slow` row (the PR lane above 15 min
+# two weeks running) gets ONE search-first comment on the standing
+# timing issue. Could-not-check fails the job (exit 2) — never green.
 
 on:
   schedule:
@@ -155,3 +162,60 @@ jobs:
                 --label backlog --label ci --label testing --label p3 --label effort:medium --label scope:existing
             fi
           done < red.txt
+
+  ci-timing:
+    name: CI timing report (hold the line)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Measure the CI lanes over the last two complete weeks
+        id: timing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # --verdict-out: the verdict rows are recorded and the step
+          # stays green on `slow` (the comment step decides); a tooling
+          # failure (exit 2) fails the step — could not check is never
+          # "under threshold".
+          python3 scripts/ci-timing-report.py --weeks 2 \
+            --verdict-out verdict.txt --out report.md
+          {
+            echo "### CI timing — last two complete weeks"
+            echo ""
+            cat report.md
+          } >> "$GITHUB_STEP_SUMMARY"
+          if grep -q '^pr slow ' verdict.txt; then
+            echo "has_slow=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_slow=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Report a slow PR lane (search-first comment)
+        # Fires only on a scheduled run (never on workflow_dispatch) and
+        # only when the PR lane's verdict row says slow.
+        if: steps.timing.outputs.has_slow == 'true' && github.event_name != 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          title="backlog: CI timing — the PR lane's wall p50 exceeds 15 min"
+          body="The PR lane's wall-clock p50 exceeded 15 minutes in each of the last two complete ISO weeks (run ${{ github.run_id }}).
+
+          <details><summary>Report</summary>
+
+          \`\`\`markdown
+          $(cat report.md)
+          \`\`\`
+          </details>
+
+          One standing tracker (the CI cycle-time plan's phase 4 item 1, #2500): commented weekly while the lane is slow, closed by hand once a week comes in under the line."
+          number="$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body" \
+              --label backlog --label ci --label performance --label p2 --label effort:medium --label scope:existing
+          fi
