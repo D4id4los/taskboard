@@ -23,6 +23,28 @@
   harness's own (`uv run ruff check .`, `uv run ruff format --check .`,
   `uv run mypy .`, `uv run pytest .` from `harness/`).
 
+## 0. Execution protocol (binding for stage 2; added 2027-01-02)
+
+Two implementer sessions on this chunk ended their turn with no output
+and no tool call right after the reading phase (#2518: a request whose
+reasoning ran to the provider's output cap). The protocol below keeps
+every request small — it is how the plan is meant to be executed anyway:
+
+1. **Read, then write at once.** After reading §4–§10 once, start
+   commit 1 of §10 immediately. The plan *is* the deliberation: do not
+   re-derive it, do not plan the whole chunk before the first write, do
+   not re-read a section you have already read.
+2. **Small steps, one file per request.** One tool call per turn. Write
+   a file in pieces of at most ~150 lines (create with the first piece,
+   extend with edits); never compose a whole module inside one request.
+3. **Commit 1 is tiny on purpose** — the migration's two `CREATE TABLE`
+   statements and three indices plus the version bump and the two
+   moved pins — finish and commit it before anything else is written.
+4. **Commit after every green step**, before any longer command. Gates
+   run in the foreground; `uv run pytest .` takes about two minutes.
+5. If a turn ends without a tool call (the session's last message is
+   reasoning only), the next turn starts with the next concrete write.
+
 ## 1. Scope
 
 **Lands**: ledger schema version 3 (one migration adding `queue_entry`
