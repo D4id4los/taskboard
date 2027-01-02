@@ -345,7 +345,15 @@ implementation specs into the root directory or source folders.
   `mergeStateStatus` is `CLEAN`, the dispatcher — and, once the
   pipeline harness exists, its merge verb — merges the PR itself
   (`gh pr merge --rebase`, the repository's only allowed method),
-  then performs the teardown and the at-merge issue closures; the
+  then performs the teardown and the at-merge issue closures; since the
+  harness merge queue (phase 5 of the CI cycle-time plan, #2500) the
+  merge goes through its step: a PR lands directly when nothing has
+  merged into `main` since its evidence run, otherwise as a member of a
+  tested batch branch `queue/<n>` (design:
+  `.artifacts/plans/2027-01-02-harness-merge-queue-design-plan.md`);
+  `QUEUE_MODE` in `harness/src/harness/config.py` is the operator's
+  switch — `shadow` logs every decision and merges as before, `enforce`
+  acts on it, and the flip is the operator's after a shadow week; the
   operator's oversight sits in the acceptance gates before dispatch
   (design, UX journey, rulings), not in the merge click. A failing or
   pending required check is never bypassed or force-past — it is
@@ -368,9 +376,10 @@ implementation specs into the root directory or source folders.
   A red `main` pauses landings, not development: `harness pr merge`
   refuses with `MainRed` while main's latest completed `CI` run is
   red, unless the PR carries the `ci-fix` label. Reverting a merge is
-  an operator decision; no automation reverts (ruling Q9). This is a
-  transient state: phase 5 of the plan replaces it with the harness
-  merge queue, which restores tested == landed.
+  an operator decision; no automation reverts (ruling Q9). Phase 5's
+  harness merge queue restores tested == landed under this ruleset — a
+  batch's green run is the evidence for every member (the merge-on-green
+  bullet).
 - **Never push to a remote** without an explicit instruction from the user.
 - **No actions on other repositories (2026-11-30, #778)**: agents of this
   project never take GitHub actions on repositories other than
