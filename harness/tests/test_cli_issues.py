@@ -54,13 +54,6 @@ def _sub(document: dict[str, object], key: str) -> dict[str, object]:
     return value
 
 
-def _script(runner: FakeRunner, results: list[FakeResult]) -> None:
-    """Re-script a reused runner from its first result (assigning
-    ``_scripted`` alone would leave the consumed cursor in place)."""
-    runner._scripted = list(results)
-    runner._cursor = 0
-
-
 # --- the FakeRunner re-script seam (#2413) ---
 
 
@@ -124,7 +117,7 @@ def _cached(number: int, *, title: str, labels: tuple[str, ...] = (), state: str
 def test_issue_sync_json_envelope_and_mode(
     fake_runner: FakeRunner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    fake_runner._scripted = [full_dump(sync_row(number=1, title="one"))]
+    fake_runner.replay([full_dump(sync_row(number=1, title="one"))])
     code, document = _run(["--json", "issue", "sync"], fake_runner, tmp_path, capsys)
     assert code == 0
     assert document["schema"] == "harness/issue/sync"
@@ -138,10 +131,12 @@ def test_issue_sync_json_envelope_and_mode(
 def test_issue_sync_cli_full_then_incremental(
     fake_runner: FakeRunner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    fake_runner._scripted = [
-        full_dump(sync_row(number=1, title="one")),
-        full_dump(sync_row(number=1, title="one")),
-    ]
+    fake_runner.replay(
+        [
+            full_dump(sync_row(number=1, title="one")),
+            full_dump(sync_row(number=1, title="one")),
+        ]
+    )
     code, first = _run(["--json", "issue", "sync"], fake_runner, tmp_path, capsys)
     assert code == 0
     assert first["mode"] == "full"
@@ -169,7 +164,7 @@ def test_issue_show_reads_store_without_gh(
 def test_issue_show_refresh_runs_sync_first(
     fake_runner: FakeRunner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    fake_runner._scripted = [full_dump(sync_row(number=42, title="fresh from gh", body="b42"))]
+    fake_runner.replay([full_dump(sync_row(number=42, title="fresh from gh", body="b42"))])
     code, document = _run(
         ["--json", "issue", "show", "42", "--refresh"], fake_runner, tmp_path, capsys
     )
@@ -341,8 +336,7 @@ def _queue_one_via_failure(
     capsys: pytest.CaptureFixture[str],
     body: str = "a note",
 ) -> None:
-    _script(
-        runner,
+    runner.replay(
         [
             api_ok(json.dumps(issue_rest_json(number=7)).encode()),
             api_ok(comments_json()),
@@ -365,8 +359,7 @@ def test_issue_outbox_retry_exit_codes(
 ) -> None:
     sleeper = RecordingSleeper()
     _queue_one_via_failure(fake_runner, tmp_path, sleeper, capsys)
-    _script(
-        fake_runner,
+    fake_runner.replay(
         [
             api_ok(comments_json()),
             api_ok(json.dumps({"id": 9, "html_url": "u9"}).encode()),
@@ -380,7 +373,7 @@ def test_issue_outbox_retry_exit_codes(
     # A failing replay is exit 5 (could-not-complete), still typed. A
     # distinct body: the sent row's key would only return the landed row.
     _queue_one_via_failure(fake_runner, tmp_path, sleeper, capsys, body="another note")
-    _script(fake_runner, [transport_failure()] * 5)
+    fake_runner.replay([transport_failure()] * 5)
     code, document = _run(
         ["--json", "issue", "outbox-retry"], fake_runner, tmp_path, capsys, sleeper
     )
@@ -393,8 +386,7 @@ def test_acting_close_queues_on_transport_exit_three(
 ) -> None:
     evidence = tmp_path / "ev.md"
     evidence.write_text("the evidence", encoding="utf-8")
-    _script(
-        fake_runner,
+    fake_runner.replay(
         [
             api_ok(json.dumps(issue_rest_json(number=7)).encode()),
             api_ok(comments_json()),
