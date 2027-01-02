@@ -124,10 +124,12 @@ from harness.prompts.dispatch_plan import (
     parse_dispatch_plan,
 )
 from harness.prompts.templates import load
+from harness.queue.errors import TreeUnreadable
 from harness.queue.walk import (
     AlreadyMerged,
     Fail,
     Wait,
+    complete_landing,
     queue_step,
 )
 from harness.runner import SubprocessRunner
@@ -1489,6 +1491,8 @@ def _drive(
         if state is RunState.MERGING:
             try:
                 step = queue_step(seams, run)
+            except TreeUnreadable:
+                return _park_transport(seams, run_id, touch="queue", attempts=_PARK_ATTEMPTS)
             except Transport:
                 return _park_transport(seams, run_id, touch="queue", attempts=_PARK_ATTEMPTS)
             if isinstance(step, Fail):
@@ -1560,6 +1564,10 @@ def _drive(
                 return _park_transport(seams, run_id, touch="merge", attempts=_PARK_ATTEMPTS)
             continue
         if state is RunState.MERGED:
+            try:
+                complete_landing(seams, run)
+            except (Transport, TreeUnreadable):
+                return _park_transport(seams, run_id, touch="queue", attempts=_PARK_ATTEMPTS)
             try:
                 return _finish_flow(seams, run)
             except Transport:
@@ -1809,16 +1817,23 @@ def resume_run(seams: Seams, run_id: str) -> DispatchOutcome:
         else:
             raise RunNotResumable(run.error_reason or "failed")
     elif state is RunState.MERGING:
-        # Never re-issue the merge argv: watch-merge confirms (§6).
-        outcome = pr_watch_merge(
-            seams.client,
-            run.pr if run.pr is not None else 0,
-            interval_seconds=60,
-            timeout_seconds=600,
-            sleeper=seams.sleeper,
-            clock=seams.clock,
-        )
-        if outcome.merged:
+        # Never re-issue the merge argv for a merged PR (design D11,
+        # chunk-4 plan D12): if already merged, transition to MERGED;
+        # otherwise (still OPEN/timed out or watch transport error) stay
+        # at MERGING so _drive_guarded re-enters the arm and its queue
+        # step re-evaluates instead of re-entering WATCHING.
+        try:
+            outcome = pr_watch_merge(
+                seams.client,
+                run.pr if run.pr is not None else 0,
+                interval_seconds=60,
+                timeout_seconds=600,
+                sleeper=seams.sleeper,
+                clock=seams.clock,
+            )
+        except (WatchTimedOut, Transport):
+            outcome = None
+        if outcome is not None and outcome.merged:
             apply_transition(
                 seams.ledger,
                 store=seams.store,
@@ -1826,8 +1841,6 @@ def resume_run(seams: Seams, run_id: str) -> DispatchOutcome:
                 run_id=run_id,
                 event=DispatchEvent(DispatchEventKind.MERGE_CONFIRMED),
             )
-        else:
-            _reenter_watching(seams, run_id, "resume_merge_unconfirmed")
     elif state in (RunState.STAGE1_RUNNING, RunState.STAGE2_RUNNING, RunState.STAGE3_RUNNING):
         stage = {
             RunState.STAGE1_RUNNING: 1,

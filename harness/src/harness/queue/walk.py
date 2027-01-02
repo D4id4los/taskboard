@@ -14,15 +14,38 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
 from harness.dispatch.ledger import Run, log_run_event
+from harness.errors import Tooling
 from harness.gh.client import Transport
 from harness.gh.runs import CiRun, ci_pull_runs
 from harness.logstore import EventKind
+from harness.queue.advance import advance
 from harness.queue.decisions import Decision, MergeEvent, decide_entry, formation_plan
 from harness.queue.errors import BatchInFlight, MemberNotWaiting, NoEvidenceRun
 from harness.queue.facts import evidence_run_of, read_snapshot
-from harness.queue.rows import EntryState, QueueEntry
+from harness.queue.finalize import Done, finalize
+from harness.queue.finalize import FinalizePending as _FinalizePending
+from harness.queue.landing import (
+    Admission,
+    Lag,
+    RedWait,
+    Unconfirmed,
+    admit_for_landing,
+    after_landing,
+    land_member,
+)
+from harness.queue.landing import (
+    Parked as _LandingParked,
+)
+from harness.queue.outcomes import AdvanceOutcome
+from harness.queue.rows import BatchState, EntryState, QueueBatch, QueueEntry
 from harness.queue.seams import QueueSeams
-from harness.queue.store import enqueue, form_batch, get_entry, waiting_entries
+from harness.queue.store import (
+    enqueue,
+    form_batch,
+    get_batch,
+    get_entry,
+    waiting_entries,
+)
 from harness.queue.trees import read_main_position
 
 if TYPE_CHECKING:
@@ -216,8 +239,88 @@ def _shadow_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
     return Proceed()
 
 
+def _finalize_wait(seams: QueueSeams, batch: QueueBatch) -> Wait:
+    """Run chunk 3's ``finalize`` for a due/pending batch PR and return a
+    typed Wait; a Transport error propagates so the walk parks."""
+    result = finalize(seams, batch)
+    if isinstance(result, Done):
+        return Wait("finalized")
+    if isinstance(result, _FinalizePending):
+        return Wait("finalize_pending")
+    raise Tooling("finalize returned no outcome")
+
+
+def _batched_step(seams: OrchestratorSeams, run: Run, entry: QueueEntry) -> StepOutcome:
+    """Enforce-mode routing for a ``batched`` entry (D6, §14):
+    ``building``/``testing`` advance and wait; ``green``/``landing`` go
+    through ``admit_for_landing`` (narrowing on ``admission.kind`` per
+    §14's table)."""
+    if entry.batch_id is None:
+        return Wait("queue_wait")
+    batch = get_batch(seams.ledger, entry.batch_id)
+    if batch is None:
+        return Wait("queue_wait")
+    qseams = queue_seams_of(seams)
+    if batch.state in (BatchState.BUILDING, BatchState.TESTING):
+        outcome: AdvanceOutcome = advance(qseams, batch.batch_id)
+        return Wait(f"advance:{type(outcome).__name__.lower()}")
+    if batch.state not in (BatchState.GREEN, BatchState.LANDING):
+        return Wait("queue_wait")
+    admission: Admission = admit_for_landing(qseams, batch.batch_id)
+    if admission.kind == "land":
+        assert admission.entry is not None
+        assert admission.batch is not None
+        if admission.entry.pr == run.pr:
+            return Proceed()
+        if admission.proxy:
+            proxy_outcome = land_member(qseams, admission.batch, admission.entry, proxy=True)
+            if isinstance(proxy_outcome, (Lag, RedWait)):
+                return Wait(type(proxy_outcome).__name__.lower())
+            if isinstance(proxy_outcome, Unconfirmed):
+                return Wait("merge_unconfirmed")
+            if isinstance(proxy_outcome, _LandingParked):
+                return Wait("could_not_check")
+            return Wait("proxy_landed")
+        return Wait("not_my_turn")
+    if admission.kind == "wait":
+        reason = admission.wait.reason.value if admission.wait is not None else "queue_wait"
+        return Wait(reason)
+    if admission.kind in ("stale", "requeued"):
+        return Wait("requeued")
+    if admission.kind == "already_landed":
+        assert admission.entry is not None
+        assert admission.batch is not None
+        if admission.entry.pr == run.pr:
+            complete_landing(seams, run)
+            return AlreadyMerged()
+        after_landing(qseams, admission.batch, admission.entry)
+        return Wait("stop_due")
+    if admission.kind == "finalize_due":
+        assert admission.batch is not None
+        return _finalize_wait(qseams, admission.batch)
+    return Wait("stop_due")
+
+
+def complete_landing(seams: OrchestratorSeams, run: Run) -> None:
+    """Post-merge completion step at the top of the ``MERGED`` arm (D11):
+    when the run's entry is still ``batched``, run chunk 3's
+    ``after_landing`` (tree check, ``landed``, advance turn, finalize if
+    last). ``TreeUnreadable`` / ``Transport`` propagates so the
+    ``MERGED`` arm parks cleanly; ``Mismatch`` logs a NOTE and returns so
+    the finish flow proceeds."""
+    if run.pr is None:
+        return
+    entry = get_entry(seams.ledger, run.pr)
+    if entry is None or entry.state is not EntryState.BATCHED or entry.batch_id is None:
+        return
+    batch = get_batch(seams.ledger, entry.batch_id)
+    if batch is None:
+        return
+    after_landing(queue_seams_of(seams), batch, entry)
+
+
 def _enforce_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
-    """Enforce mode (D5, D6): idempotent enqueue, then route by entry state."""
+    """Enforce mode (D5, D6, D11): idempotent enqueue, then route by entry state."""
     try:
         entry = ensure_entry(seams, run)
     except NoEvidenceRun:
@@ -228,6 +331,8 @@ def _enforce_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
     assert entry is not None
     if kind == "merged":
         return AlreadyMerged()
+    if kind == "batch":
+        return _batched_step(seams, run, entry)
     if kind == "decide":
         qseams = queue_seams_of(seams)
         snapshot = read_snapshot(qseams, evidence_started_at=entry.evidence_started_at)

@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 from fixtures.dispatch_world import ISSUE, World, make_world
 from fixtures.gh_json import cli_json
-from fixtures.git_repo import git
+from fixtures.git_repo import git, git_out
 
 from harness.config import QUEUE_MODE, QUEUE_POLL_LIMIT, QUEUE_POLL_SECONDS
 from harness.dispatch.ledger import (
@@ -31,6 +31,7 @@ from harness.dispatch.ledger import (
 )
 from harness.dispatch.orchestrator import RunSpec, Seams, Verdict, run_dispatch
 from harness.errors import ExitCode
+from harness.gh.client import GhClient
 from harness.gh.pulls import merged_pulls_argv, pull_get_argv
 from harness.gh.runs import ci_pull_runs_argv
 from harness.logstore import EventKind, show_events
@@ -447,7 +448,7 @@ def test_enforce_wait_never_reaches_merge_and_parks_queue_wait(tmp_path: Path) -
 
 def test_enforce_forms_the_batch_and_waits(tmp_path: Path) -> None:
     """D6, D10: when main moved after the evidence run started, enforce
-    mode forms a batch atomically and returns Wait('batch_formed')."""
+    mode forms a batch atomically and waits (never reaches ``_merge``)."""
     world = make_world(tmp_path)
     _script_evidence_run(world, database_id=7202, created_at="2026-12-30T11:00:00Z")
     _script_pr_labels(world, ())
@@ -462,6 +463,12 @@ def test_enforce_forms_the_batch_and_waits(tmp_path: Path) -> None:
         ),
     )
 
+    # Also verify the full run_dispatch drive loop: poll 1 forms batch 1
+    # and returns Wait("batch_formed"), never reaching _merge!
+    # Pre-seed an entry in the ledger only? No: test queue_step directly
+    # (for the batch_formed transition) AND run_dispatch (with an
+    # in-flight batch or a formed batch whose build succeeds/waits).
+    # First test queue_step directly on a fresh world:
     from harness.queue.walk import Wait, queue_step
 
     run = _run_at_merging(world)
@@ -477,3 +484,623 @@ def test_enforce_forms_the_batch_and_waits(tmp_path: Path) -> None:
     assert batch is not None
     assert batch.batch_id == 1
     assert batch.state is BatchState.BUILDING
+
+
+def _tree_of(repo: Path, ref: str = "HEAD") -> str:
+    return git_out("rev-parse", f"{ref}^{{tree}}", cwd=repo)
+
+
+def _seed_green_batch(
+    world: World,
+    *,
+    base_sha: str,
+    tips: tuple[str, ...],
+    members: tuple[tuple[int, str, str, str | None], ...],
+    next_since: datetime | None = None,
+    next_position: int = 1,
+) -> int:
+    """Seed a batch and its members directly in the ledger at ``GREEN``
+    (with ``base_sha``, ``tips``, and ``next_since``)."""
+    from harness.queue.store import BatchPatch, advance_turn, form_batch, transition_batch
+
+    entries = []
+    for pr, branch, head_sha, run_id in members:
+        e, _ = enqueue(
+            world.ledger,
+            pr=pr,
+            branch=branch,
+            head_sha=head_sha,
+            evidence_run_id=7300 + pr,
+            evidence_started_at=datetime(2026, 12, 30, 11, 0, 0, tzinfo=UTC),
+            run_id=run_id,
+            singleton=False,
+            clock=world.clock,
+        )
+        entries.append(e)
+    batch = form_batch(world.ledger, members=entries, base_sha=base_sha, clock=world.clock)
+    assert transition_batch(
+        world.ledger,
+        batch.batch_id,
+        sources=frozenset({BatchState.BUILDING}),
+        target=BatchState.TESTING,
+        clock=world.clock,
+        patch=BatchPatch(pr=9000 + batch.batch_id, head_sha=base_sha, tips=tips),
+    )
+    assert transition_batch(
+        world.ledger,
+        batch.batch_id,
+        sources=frozenset({BatchState.TESTING}),
+        target=BatchState.GREEN,
+        clock=world.clock,
+        patch=BatchPatch(next_since=next_since or world.clock.now()),
+    )
+    pos = 1
+    while pos < next_position:
+        assert advance_turn(world.ledger, batch.batch_id, expected_position=pos, clock=world.clock)
+        pos += 1
+    return batch.batch_id
+
+
+def _batch_pr_row(batch_pr: int, head_oid: str) -> FakeResult:
+    return FakeResult(
+        returncode=0,
+        stdout=json.dumps(
+            {
+                "number": batch_pr,
+                "title": f"queue: #{ISSUE} → main",
+                "state": "OPEN",
+                "headRefName": "queue/1",
+                "baseRefName": "main",
+                "headRefOid": head_oid,
+                "mergeStateStatus": "CLEAN",
+                "mergeable": "MERGEABLE",
+                "url": f"https://github.com/D4id4los/taskboard/pull/{batch_pr}",
+            }
+        ).encode(),
+    )
+
+
+def _status_for_pr(world: World, pr: int, head_oid: str) -> None:
+    """Queue one ``pr-watch.sh status`` result naming ``pr`` and ``head_oid``."""
+    doc = (
+        '{"pr": "'
+        + str(pr)
+        + '", "state": "OPEN", "mergeStateStatus": "CLEAN",'
+        + ' "behind": false, "headRefName": "dx/other",'
+        + ' "baseRefName": "main", "headRefOid": "'
+        + head_oid
+        + '",'
+        + ' "counts": {"pass": 1, "fail": 0, "pending": 0, "skip": 0},'
+        + ' "advisory": {"pass": 0, "fail": 0, "pending": 0, "skip": 0},'
+        + ' "checks": [{"class": "PASS", "name": "CI", "durationSeconds": 10, "url": null}],'
+        + ' "failedExcerpts": []}'
+    )
+    world.script_bash(FakeResult(returncode=0, stdout=doc.encode()))
+
+
+def _status_for_pr_standing(world: World, pr: int, head_oid: str) -> None:
+    from harness.pr.watch import status_child_argv
+
+    doc = (
+        '{"pr": "'
+        + str(pr)
+        + '", "state": "OPEN", "mergeStateStatus": "CLEAN",'
+        + ' "behind": false, "headRefName": "dx/other",'
+        + ' "baseRefName": "main", "headRefOid": "'
+        + head_oid
+        + '",'
+        + ' "counts": {"pass": 1, "fail": 0, "pending": 0, "skip": 0},'
+        + ' "advisory": {"pass": 0, "fail": 0, "pending": 0, "skip": 0},'
+        + ' "checks": [{"class": "PASS", "name": "CI", "durationSeconds": 10, "url": null}],'
+        + ' "failedExcerpts": []}'
+    )
+    world.runner.standing(
+        status_child_argv(world.seams.script, pr),
+        FakeResult(returncode=0, stdout=doc.encode()),
+    )
+    # Also serve a standing pull_get for other_pr if needed by a park URL read.
+    from harness.gh.pulls import pull_get_argv
+
+    world.runner.standing(
+        pull_get_argv(pr),
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps(
+                {
+                    "number": pr,
+                    "title": "other PR",
+                    "state": "OPEN",
+                    "headRefName": "dx/other",
+                    "baseRefName": "main",
+                    "headRefOid": head_oid,
+                    "mergeStateStatus": "CLEAN",
+                    "mergeable": "MERGEABLE",
+                    "url": f"https://github.com/D4id4los/taskboard/pull/{pr}",
+                }
+            ).encode(),
+        ),
+    )
+
+
+def _finish_flow_only_children(world: World) -> None:
+    """Children consumed by ``_finish_flow`` after ``MERGED`` (confirm,
+    pull_get, closures body)."""
+    merge_sha = "m" * 40
+    world.script_gh(
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": merge_sha}}).encode(),
+        ),  # _finish_flow confirmation
+    )
+    world.script_pull()  # _finish_flow pull_get
+    world.script_gh(
+        FakeResult(returncode=0, stdout=json.dumps({"body": ""}).encode()),  # run_closures body
+    )
+
+
+def test_enforce_lands_when_it_is_my_turn(tmp_path: Path) -> None:
+    """D6, D11: batch green at position 1 matching this run's PR ->
+    queue_step returns Proceed, ``_merge`` merges the member PR (never
+    the batch PR), and ``complete_landing`` verifies the tree, marks
+    landed, advances the turn, and finalizes the batch."""
+    from harness.gh.pulls import pr_close_argv
+
+    world = make_world(tmp_path)
+    world.create_worktree()
+    world.commit_plan()
+    world.commit_change()
+    world.push_branch()
+    head = world.head()
+    base_sha = git_out("rev-parse", "origin/main", cwd=world.main)
+    tip_tree = _tree_of(world.worktree, "HEAD")
+    run = get_or_create_run(
+        world.ledger,
+        plan_path=str(world.plan_path),
+        plan_sha256="p" * 64,
+        chunk_id=9,
+        clock=world.clock,
+    )
+    run = update_run(
+        world.ledger,
+        run.run_id,
+        branch=world.branch,
+        worktree=str(world.worktree),
+        pr=ISSUE,
+        verified_sha=head,
+    )
+    force_state(
+        world.ledger,
+        store=world.store,
+        clock=world.clock,
+        run_id=run.run_id,
+        target=RunState.MERGING,
+        event_note="fixture_merging",
+    )
+    batch_id = _seed_green_batch(
+        world,
+        base_sha=base_sha,
+        tips=(tip_tree,),
+        members=((ISSUE, world.branch, head, run.run_id),),
+    )
+    assert batch_id == 1
+    batch_pr = 9000 + batch_id
+
+    # Simulate GitHub advancing origin/main ONLY when gh pr merge runs
+    # (so admit at position 1 sees origin/main == base_sha, and
+    # complete_landing's fetch sees origin/main^{tree} == tip_tree!).
+    git("push", "-q", str(world.upstream), f"{head}:refs/heads/tmp-landed", cwd=world.main)
+    git("branch", "-f", "queue/1", base_sha, cwd=world.main)
+    orig_run = world.runner.run
+
+    def _advance_on_merge(argv, *, cwd=None):  # type: ignore[no-untyped-def]
+        res = orig_run(argv, cwd=cwd)
+        if list(argv) == merge_argv(ISSUE):
+            git("update-ref", "refs/heads/main", "refs/heads/tmp-landed", cwd=world.upstream)
+        return res
+
+    world.runner.run = _advance_on_merge  # type: ignore[method-assign]
+
+    # Start MERGING directly through _drive? No: seed run at MERGING and
+    # enter via resume_run with a direct entry? No: in production a walk
+    # reaches MERGING via READY_FOR_MERGE -> MERGING inside _drive (which
+    # never runs pr_watch_merge first!). To test the full enforce turn flow
+    # from READY_FOR_MERGE -> MERGING -> MERGED -> DONE, set run to
+    # READY_FOR_MERGE (or let _drive run from READY_FOR_MERGE) — zero
+    # AdvancingClock needed!
+    # Wait: resume_run IS how a parked MERGING walk re-enters; if we start
+    # from READY_FOR_MERGE for turn/proxy tests, we test the exact MERGING
+    # arm without pr_watch_merge! Even better: test the exact MERGING arm
+    # via READY_FOR_MERGE -> MERGING here, while the two resume tests test
+    # resume_run at MERGING!
+    force_state(
+        world.ledger,
+        store=world.store,
+        clock=world.clock,
+        run_id=run.run_id,
+        target=RunState.READY_FOR_MERGE,
+        event_note="fixture_ready",
+    )
+    world.script_merge_children("m" * 40)
+    world.script_gh(
+        FakeResult(
+            returncode=0, stdout=json.dumps({"isDraft": False, "labels": []}).encode()
+        ),  # _merge draft/labels
+        FakeResult(returncode=0, stdout=json.dumps([world.green_main_run()]).encode()),  # main CI
+        FakeResult(returncode=0),  # gh pr merge (member ISSUE)
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": "m" * 40}}).encode(),
+        ),  # _merge confirmation
+        _batch_pr_row(batch_pr, head),  # finalize idempotency check
+        FakeResult(returncode=0),  # finalize comment batch PR
+        FakeResult(returncode=0),  # finalize close batch PR
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": "m" * 40}}).encode(),
+        ),  # _finish_flow confirmation
+    )
+    world.runner.append_lazy(
+        "gh",
+        lambda: FakeResult(returncode=0, stdout=world.pull_row(ISSUE, head)),
+    )  # _finish_flow pull_get
+    world.script_gh(
+        FakeResult(returncode=0, stdout=json.dumps({"body": ""}).encode()),  # run_closures body
+    )
+
+    from harness.dispatch.orchestrator import resume_run
+
+    outcome = resume_run(_enforce(world), run.run_id)
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+
+    # Only the member PR was merged — NEVER the batch PR.
+    merges = [argv for argv in world.runner.calls if argv[:3] == ["gh", "pr", "merge"]]
+    assert merges == [merge_argv(ISSUE)]
+    assert all(str(batch_pr) not in argv for argv in merges)
+    # Finalize commented on and closed the batch PR.
+    assert any(argv[:4] == ["gh", "pr", "comment", str(batch_pr)] for argv in world.runner.calls)
+    assert any(argv == pr_close_argv(batch_pr) for argv in world.runner.calls)
+    # Entry marked LANDED, turn advanced, batch LANDED.
+    entry = get_entry(world.ledger, ISSUE)
+    assert entry is not None
+    assert entry.state is EntryState.LANDED
+    batch_after = batch_in_flight(world.ledger)
+    assert batch_after is None
+    row_b = world.ledger.execute(
+        "SELECT state, next_position FROM queue_batch WHERE batch_id = ?", (batch_id,)
+    ).fetchone()
+    assert row_b == ("landed", 2)
+
+
+def test_enforce_proxy_lands_a_stale_turn_holder(tmp_path: Path) -> None:
+    """D6, §14: when another member holds the turn and its turn age >=
+    TURN_SECONDS (``admission.proxy == True``), this walk proxy-lands it
+    through ``land_member(..., proxy=True)``, waits, and on the next poll
+    lands its own PR."""
+    from datetime import timedelta
+
+    from harness.config import TURN_SECONDS
+    from harness.pr.merge import merge_argv as _merge_argv
+
+    world = make_world(tmp_path)
+    base_sha = git_out("rev-parse", "origin/main", cwd=world.main)
+    other_pr = 3001
+    other_branch = "dx/other-stale"
+
+    # Create run worktree FIRST so no branch-exists refusal occurs, then
+    # build the two member trees on top of base_sha.
+    run = _run_at_merging(world)
+    world.push_branch()
+    wt_a = tmp_path / "wt-a"
+    wt_b = tmp_path / "wt-b"
+    git("worktree", "add", "-b", other_branch, str(wt_a), base_sha, cwd=world.main)
+    (wt_a / "file_a.txt").write_text("a\n", encoding="utf-8")
+    git("add", "file_a.txt", cwd=wt_a)
+    git("commit", "-q", "-m", "feat(harness): a (#3001)", cwd=wt_a)
+    head_a = git_out("rev-parse", "HEAD", cwd=wt_a)
+    tree_a = _tree_of(wt_a, "HEAD")
+    git("worktree", "remove", "--force", str(wt_a), cwd=world.main)
+
+    git("worktree", "add", "-b", "tmp-b", str(wt_b), base_sha, cwd=world.main)
+    (wt_b / "file_b.txt").write_text("b\n", encoding="utf-8")
+    git("add", "file_b.txt", cwd=wt_b)
+    git("commit", "-q", "-m", "feat(harness): b (#2399)", cwd=wt_b)
+    head_b = git_out("rev-parse", "HEAD", cwd=wt_b)
+    git("checkout", "-q", head_a, cwd=wt_b)
+    git("cherry-pick", head_b, cwd=wt_b)
+    tree_ab = _tree_of(wt_b, "HEAD")
+    rebased_a = git_out("commit-tree", tree_a, "-p", base_sha, "-m", "a", cwd=world.main)
+    rebased_ab = git_out("commit-tree", tree_ab, "-p", rebased_a, "-m", "ab", cwd=world.main)
+    git("worktree", "remove", "--force", str(wt_b), cwd=world.main)
+
+    # Fetch rebased commits into upstream so update-ref sees them later.
+    git("push", "-q", str(world.upstream), f"{rebased_a}:refs/heads/tmp-a", cwd=world.main)
+    git("push", "-q", str(world.upstream), f"{rebased_ab}:refs/heads/tmp-ab", cwd=world.main)
+
+    git("reset", "--hard", head_b, cwd=world.worktree)
+    update_run(world.ledger, run.run_id, verified_sha=head_b)
+    refreshed = get_run(world.ledger, run.run_id)
+    assert refreshed is not None
+    run = refreshed
+
+    stale_since = world.clock.now() - timedelta(seconds=TURN_SECONDS + 10)
+    _seed_green_batch(
+        world,
+        base_sha=base_sha,
+        tips=(tree_a, tree_ab),
+        members=(
+            (other_pr, other_branch, head_a, "dead-walk"),
+            (ISSUE, world.branch, head_b, run.run_id),
+        ),
+        next_since=stale_since,
+    )
+    git("branch", "-f", "queue/1", base_sha, cwd=world.main)
+    _park_url_standing(world)
+
+    orig_run = world.runner.run
+    merged_prs: list[int] = []
+
+    def _advance_on_any_merge(argv, *, cwd=None):  # type: ignore[no-untyped-def]
+        res = orig_run(argv, cwd=cwd)
+        if list(argv) == _merge_argv(other_pr):
+            merged_prs.append(other_pr)
+            git("update-ref", "refs/heads/main", "refs/heads/tmp-a", cwd=world.upstream)
+        elif list(argv) == _merge_argv(ISSUE):
+            merged_prs.append(ISSUE)
+            git("update-ref", "refs/heads/main", "refs/heads/tmp-ab", cwd=world.upstream)
+        return res
+
+    world.runner.run = _advance_on_any_merge  # type: ignore[method-assign]
+
+    _status_for_pr_standing(world, other_pr, head_a)
+    # Enter via READY_FOR_MERGE -> MERGING (tests the MERGING arm's proxy
+    # landing directly without pr_watch_merge preamble).
+    force_state(
+        world.ledger,
+        store=world.store,
+        clock=world.clock,
+        run_id=run.run_id,
+        target=RunState.READY_FOR_MERGE,
+        event_note="fixture_ready",
+    )
+    batch_pr = 9001
+    world.script_merge_children("m" * 40)
+    world.script_gh(
+        # 1. Proxy merge for other_pr (#3001):
+        FakeResult(returncode=0, stdout=json.dumps({"isDraft": False, "labels": []}).encode()),
+        FakeResult(returncode=0, stdout=json.dumps([world.green_main_run()]).encode()),
+        FakeResult(returncode=0),
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": "a" * 40}}).encode(),
+        ),
+        # 2. Own merge for ISSUE (#2399) on poll 2:
+        FakeResult(returncode=0, stdout=json.dumps({"isDraft": False, "labels": []}).encode()),
+        FakeResult(returncode=0, stdout=json.dumps([world.green_main_run()]).encode()),
+        FakeResult(returncode=0),
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": "m" * 40}}).encode(),
+        ),
+        # 3. Finalize batch PR after member 2 lands:
+        _batch_pr_row(batch_pr, head_b),
+        FakeResult(returncode=0),  # comment
+        FakeResult(returncode=0),  # close
+        # 4. _finish_flow confirmation:
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": "m" * 40}}).encode(),
+        ),
+    )
+    world.runner.append_lazy(
+        "gh",
+        lambda: FakeResult(returncode=0, stdout=world.pull_row(ISSUE, head_b)),
+    )
+    world.script_gh(
+        FakeResult(returncode=0, stdout=json.dumps({"body": ""}).encode()),
+    )
+
+    from harness.dispatch.orchestrator import resume_run
+
+    outcome = resume_run(_enforce(world), run.run_id)
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    # Member 1 was proxy-landed first, then member 2 (this walk's own PR).
+    assert merged_prs == [other_pr, ISSUE]
+    e1 = get_entry(world.ledger, other_pr)
+    e2 = get_entry(world.ledger, ISSUE)
+    assert e1 is not None and e1.state is EntryState.LANDED
+    assert e2 is not None and e2.state is EntryState.LANDED
+    proxy_notes = [
+        event.data
+        for event in show_events(world.home)
+        if event.kind is EventKind.NOTE
+        and event.data.get("verb") == "dispatch.queue"
+        and event.data.get("action") == "land"
+        and event.data.get("proxy") is True
+    ]
+    assert len(proxy_notes) == 1
+    assert proxy_notes[0]["pr"] == other_pr
+
+
+def test_already_merged_by_a_proxy_transitions_without_a_merge_argv(tmp_path: Path) -> None:
+    """D6, D10: when a proxy already landed this run's PR and completed
+    ``after_landing`` (entry is ``landed``), the walk transitions to
+    ``MERGED`` without issuing a merge argv and completes finish."""
+    world = make_world(tmp_path)
+    run = _run_at_merging(world)
+    world.push_branch()
+    head = run.verified_sha or ""
+    # Seed entry already LANDED.
+    from harness.queue.store import mark_landed
+
+    enqueue(
+        world.ledger,
+        pr=ISSUE,
+        branch=world.branch,
+        head_sha=head,
+        evidence_run_id=7400,
+        evidence_started_at=datetime(2026, 12, 30, 11, 0, 0, tzinfo=UTC),
+        run_id=run.run_id,
+        singleton=False,
+        clock=world.clock,
+    )
+    batch_id = _seed_green_batch(
+        world,
+        base_sha=head,
+        tips=(_tree_of(world.worktree, "HEAD"),),
+        members=((ISSUE, world.branch, head, run.run_id),),
+    )
+    mark_landed(world.ledger, ISSUE, batch_id=batch_id, clock=world.clock)
+
+    # resume_run checks pr_watch_merge first (1st MERGED), then _finish_flow
+    # checks pr_watch_merge (2nd MERGED), pull_get, closures body.
+    merge_sha = "m" * 40
+    world.script_gh(
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": merge_sha}}).encode(),
+        ),
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": merge_sha}}).encode(),
+        ),
+    )
+    world.script_pull()
+    world.script_gh(
+        FakeResult(returncode=0, stdout=json.dumps({"body": ""}).encode()),
+    )
+
+    from harness.dispatch.orchestrator import resume_run
+
+    outcome = resume_run(_enforce(world), run.run_id)
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    # Zero merge argvs anywhere.
+    assert [argv for argv in world.runner.calls if argv[:3] == ["gh", "pr", "merge"]] == []
+
+
+def test_resume_at_merging_merged_goes_to_merged_without_a_merge(tmp_path: Path) -> None:
+    """D12: ``dispatch resume`` at ``MERGING`` checks ``pr_watch_merge``
+    first — a merged PR moves to ``MERGED`` (and finishes) with zero
+    merge argvs."""
+    world = make_world(tmp_path)
+    run = _run_at_merging(world)
+    world.push_branch()
+    merge_sha = "m" * 40
+    # pr_watch_merge reads MERGED on first poll, then _finish_flow reads
+    # MERGED, pull_get, closures body.
+    world.script_gh(
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": merge_sha}}).encode(),
+        ),
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": merge_sha}}).encode(),
+        ),
+    )
+    world.script_pull()
+    world.script_gh(
+        FakeResult(returncode=0, stdout=json.dumps({"body": ""}).encode()),
+    )
+
+    from harness.dispatch.orchestrator import resume_run
+
+    outcome = resume_run(_enforce(world), run.run_id)
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    assert [argv for argv in world.runner.calls if argv[:3] == ["gh", "pr", "merge"]] == []
+
+
+def test_resume_at_merging_unmerged_reenters_the_arm(tmp_path: Path) -> None:
+    """D12: ``dispatch resume`` at ``MERGING`` when the PR is still OPEN
+    keeps the row at ``MERGING`` and re-enters the ``MERGING`` arm's
+    queue step instead of forcing back to ``WATCHING``."""
+    world = make_world(tmp_path)
+    run = _run_at_merging(world)
+    world.push_branch()
+    head = run.verified_sha or ""
+    base_sha = git_out("rev-parse", "origin/main", cwd=world.main)
+    git("push", "-q", str(world.upstream), f"{head}:refs/heads/tmp-landed", cwd=world.main)
+    git("branch", "-f", "queue/1", base_sha, cwd=world.main)
+    orig_run = world.runner.run
+
+    def _advance_on_merge_resume(argv, *, cwd=None):  # type: ignore[no-untyped-def]
+        res = orig_run(argv, cwd=cwd)
+        if list(argv) == merge_argv(ISSUE):
+            git("update-ref", "refs/heads/main", "refs/heads/tmp-landed", cwd=world.upstream)
+        return res
+
+    world.runner.run = _advance_on_merge_resume  # type: ignore[method-assign]
+    batch_id = _seed_green_batch(
+        world,
+        base_sha=base_sha,
+        tips=(_tree_of(world.worktree, "HEAD"),),
+        members=((ISSUE, world.branch, head, run.run_id),),
+    )
+    assert batch_id == 1
+
+    from datetime import timedelta
+
+    from fixtures.clocks import AdvancingClock
+
+    from harness.dispatch.orchestrator import resume_run
+
+    advancing = AdvancingClock(world.clock.now(), step=timedelta(seconds=601))
+    seams = replace(
+        _enforce(world),
+        clock=advancing,
+        client=GhClient(
+            runner=world.runner, clock=advancing, sleeper=world.sleeper, store=world.store
+        ),
+    )
+    # Exact gh sequence:
+    # 1. resume_run -> pr_watch_merge poll 1: OPEN -> WatchTimedOut
+    # 2. Re-entered MERGING arm -> Proceed -> _merge -> finalize -> finish
+    batch_pr = 9001
+    world.script_gh(
+        FakeResult(returncode=0, stdout=json.dumps({"state": "OPEN"}).encode()),
+        FakeResult(returncode=0, stdout=json.dumps({"isDraft": False, "labels": []}).encode()),
+        FakeResult(returncode=0, stdout=json.dumps([world.green_main_run()]).encode()),
+        FakeResult(returncode=0),  # gh pr merge ISSUE
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": "m" * 40}}).encode(),
+        ),  # _merge confirmation
+        _batch_pr_row(batch_pr, head),  # finalize idempotency check
+        FakeResult(returncode=0),  # finalize comment
+        FakeResult(returncode=0),  # finalize close
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": "m" * 40}}).encode(),
+        ),  # _finish_flow confirmation
+    )
+    world.script_merge_children("m" * 40)
+    world.runner.append_lazy(
+        "gh",
+        lambda: FakeResult(returncode=0, stdout=world.pull_row(ISSUE, head)),
+    )
+    world.script_gh(
+        FakeResult(returncode=0, stdout=json.dumps({"body": ""}).encode()),
+    )
+
+    outcome = resume_run(seams, run.run_id)
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    # It merged ONCE via the re-entered MERGING arm (never went back to WATCHING).
+    assert [argv for argv in world.runner.calls if argv == merge_argv(ISSUE)] != []
+    assert len([argv for argv in world.runner.calls if argv == merge_argv(ISSUE)]) == 1
+    assert [
+        argv for argv in world.runner.calls if argv[:2] == ["bash", str(world.seams.script)]
+    ] == [
+        argv
+        for argv in world.runner.calls
+        if argv[:2] == ["bash", str(world.seams.script)] and argv[2] == "status"
+    ]
+    # Zero `wait` calls — proves it re-entered MERGING directly, NOT WATCHING!
+    assert [
+        argv
+        for argv in world.runner.calls
+        if argv[:2] == ["bash", str(world.seams.script)] and argv[2] == "wait"
+    ] == []
