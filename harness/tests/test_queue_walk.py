@@ -13,15 +13,23 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from fixtures.agent_runner import AgentPlaybook
+from fixtures.clocks import AdvancingClock
 from fixtures.dispatch_world import ISSUE, World, make_world
 from fixtures.gh_json import cli_json
 from fixtures.git_repo import git, git_out
 
-from harness.config import QUEUE_MODE, QUEUE_POLL_LIMIT, QUEUE_POLL_SECONDS
+from harness.config import (
+    FIXUP_MAX_ATTEMPTS,
+    QUEUE_MODE,
+    QUEUE_POLL_LIMIT,
+    QUEUE_POLL_SECONDS,
+    TURN_SECONDS,
+)
 from harness.dispatch.ledger import (
     Run,
     RunState,
@@ -30,26 +38,33 @@ from harness.dispatch.ledger import (
     get_run,
     update_run,
 )
-from harness.dispatch.orchestrator import RunSpec, Seams, Verdict, run_dispatch
-from harness.errors import ExitCode
+from harness.dispatch.orchestrator import RunSpec, Seams, Verdict, resume_run, run_dispatch
+from harness.errors import ExitCode, Tooling
 from harness.gh.client import GhClient
-from harness.gh.pulls import merged_pulls_argv, pull_get_argv
+from harness.gh.pulls import merged_pulls_argv, pr_close_argv, pull_get_argv
 from harness.gh.runs import ci_pull_runs_argv
 from harness.logstore import EventKind, show_events
 from harness.pr.merge import merge_argv, pr_draft_argv
+from harness.pr.watch import status_child_argv
 from harness.queue.decisions import Decision, decide_entry
 from harness.queue.errors import NoEvidenceRun
 from harness.queue.facts import read_snapshot
 from harness.queue.rows import BatchState, EntryState
 from harness.queue.store import (
+    BatchPatch,
+    advance_turn,
     batch_in_flight,
     eject_entry,
     enqueue,
+    form_batch,
     get_entry,
+    mark_landed,
+    split_batch,
+    transition_batch,
     transition_entry,
     waiting_entries,
 )
-from harness.queue.walk import ensure_entry, queue_seams_of, queue_step
+from harness.queue.walk import Wait, ensure_entry, queue_seams_of, queue_step
 from harness.runner import FakeResult
 from harness.sleep import Sleeper
 
@@ -66,8 +81,6 @@ class _SleepAdvancingClock:
         return self._now
 
     def advance(self, seconds: float) -> None:
-        from datetime import timedelta
-
         self._now += timedelta(seconds=seconds)
 
 
@@ -376,8 +389,6 @@ def test_shadow_logs_the_decision_and_merges_whatever_it_is(
         FakeResult(returncode=0, stdout=json.dumps(merged_rows).encode()),
     )
     if in_flight:
-        from harness.queue.store import form_batch
-
         other, _ = enqueue(
             world.ledger,
             pr=1001,
@@ -534,7 +545,6 @@ def test_enforce_wait_never_reaches_merge_and_parks_queue_wait(tmp_path: Path) -
         singleton=False,
         clock=world.clock,
     )
-    from harness.queue.store import form_batch
 
     form_batch(world.ledger, members=[other], base_sha=other_head, clock=world.clock)
 
@@ -567,7 +577,6 @@ def test_batched_entry_without_its_batch_fails_typed(tmp_path: Path) -> None:
     """A ``batched`` entry the ledger does not back — no batch id, no
     batch row, or a batch that ended while the member stayed — is a
     broken invariant: typed ``Tooling``, never a wait no poll could end."""
-    from harness.errors import Tooling
 
     world = make_world(tmp_path)
     run = _run_at_merging(world)
@@ -612,14 +621,9 @@ def test_enforce_forms_the_batch_and_waits(tmp_path: Path) -> None:
         ),
     )
 
-    # Also verify the full run_dispatch drive loop: poll 1 forms batch 1
-    # and returns Wait("batch_formed"), never reaching _merge!
-    # Pre-seed an entry in the ledger only? No: test queue_step directly
-    # (for the batch_formed transition) AND run_dispatch (with an
-    # in-flight batch or a formed batch whose build succeeds/waits).
-    # First test queue_step directly on a fresh world:
-    from harness.queue.walk import Wait, queue_step
-
+    # One call to the step enqueues the entry, decides FORM_BATCH (main
+    # moved after the evidence run started) and forms the batch; the
+    # arm's handling of the wait is the park test's.
     run = _run_at_merging(world)
     step = queue_step(_enforce(world), run)
     assert isinstance(step, Wait)
@@ -650,7 +654,6 @@ def _seed_green_batch(
 ) -> int:
     """Seed a batch and its members directly in the ledger at ``GREEN``
     (with ``base_sha``, ``tips``, and ``next_since``)."""
-    from harness.queue.store import BatchPatch, advance_turn, form_batch, transition_batch
 
     entries = []
     for pr, branch, head_sha, run_id in members:
@@ -728,7 +731,6 @@ def _status_for_pr(world: World, pr: int, head_oid: str) -> None:
 
 
 def _status_for_pr_standing(world: World, pr: int, head_oid: str) -> None:
-    from harness.pr.watch import status_child_argv
 
     doc = (
         '{"pr": "'
@@ -748,7 +750,6 @@ def _status_for_pr_standing(world: World, pr: int, head_oid: str) -> None:
         FakeResult(returncode=0, stdout=doc.encode()),
     )
     # Also serve a standing pull_get for other_pr if needed by a park URL read.
-    from harness.gh.pulls import pull_get_argv
 
     world.runner.standing(
         pull_get_argv(pr),
@@ -792,7 +793,6 @@ def test_enforce_lands_when_it_is_my_turn(tmp_path: Path) -> None:
     queue_step returns Proceed, ``_merge`` merges the member PR (never
     the batch PR), and ``complete_landing`` verifies the tree, marks
     landed, advances the turn, and finalizes the batch."""
-    from harness.gh.pulls import pr_close_argv
 
     world = make_world(tmp_path)
     world.create_worktree()
@@ -849,18 +849,9 @@ def test_enforce_lands_when_it_is_my_turn(tmp_path: Path) -> None:
 
     world.runner.run = _advance_on_merge  # type: ignore[method-assign]
 
-    # Start MERGING directly through _drive? No: seed run at MERGING and
-    # enter via resume_run with a direct entry? No: in production a walk
-    # reaches MERGING via READY_FOR_MERGE -> MERGING inside _drive (which
-    # never runs pr_watch_merge first!). To test the full enforce turn flow
-    # from READY_FOR_MERGE -> MERGING -> MERGED -> DONE, set run to
-    # READY_FOR_MERGE (or let _drive run from READY_FOR_MERGE) — zero
-    # AdvancingClock needed!
-    # Wait: resume_run IS how a parked MERGING walk re-enters; if we start
-    # from READY_FOR_MERGE for turn/proxy tests, we test the exact MERGING
-    # arm without pr_watch_merge! Even better: test the exact MERGING arm
-    # via READY_FOR_MERGE -> MERGING here, while the two resume tests test
-    # resume_run at MERGING!
+    # Entering at READY_FOR_MERGE drives MERGE_START -> MERGING -> the
+    # arm, so the turn flow runs without resume_run's merge watch; the
+    # resume tests enter the same arm through resume_run.
     force_state(
         world.ledger,
         store=world.store,
@@ -896,8 +887,6 @@ def test_enforce_lands_when_it_is_my_turn(tmp_path: Path) -> None:
         FakeResult(returncode=0, stdout=json.dumps({"body": ""}).encode()),  # run_closures body
     )
 
-    from harness.dispatch.orchestrator import resume_run
-
     outcome = resume_run(_enforce(world), run.run_id)
     assert outcome.state is RunState.DONE
     assert outcome.verdict is Verdict.COMPLETED
@@ -926,10 +915,6 @@ def test_enforce_proxy_lands_a_stale_turn_holder(tmp_path: Path) -> None:
     TURN_SECONDS (``admission.proxy == True``), this walk proxy-lands it
     through ``land_member(..., proxy=True)``, waits, and on the next poll
     lands its own PR."""
-    from datetime import timedelta
-
-    from harness.config import TURN_SECONDS
-    from harness.pr.merge import merge_argv as _merge_argv
 
     world = make_world(tmp_path)
     base_sha = git_out("rev-parse", "origin/main", cwd=world.main)
@@ -991,10 +976,10 @@ def test_enforce_proxy_lands_a_stale_turn_holder(tmp_path: Path) -> None:
 
     def _advance_on_any_merge(argv, *, cwd=None):  # type: ignore[no-untyped-def]
         res = orig_run(argv, cwd=cwd)
-        if list(argv) == _merge_argv(other_pr):
+        if list(argv) == merge_argv(other_pr):
             merged_prs.append(other_pr)
             git("update-ref", "refs/heads/main", "refs/heads/tmp-a", cwd=world.upstream)
-        elif list(argv) == _merge_argv(ISSUE):
+        elif list(argv) == merge_argv(ISSUE):
             merged_prs.append(ISSUE)
             git("update-ref", "refs/heads/main", "refs/heads/tmp-ab", cwd=world.upstream)
         return res
@@ -1049,8 +1034,6 @@ def test_enforce_proxy_lands_a_stale_turn_holder(tmp_path: Path) -> None:
         FakeResult(returncode=0, stdout=json.dumps({"body": ""}).encode()),
     )
 
-    from harness.dispatch.orchestrator import resume_run
-
     outcome = resume_run(_enforce(world), run.run_id)
     assert outcome.state is RunState.DONE
     assert outcome.verdict is Verdict.COMPLETED
@@ -1077,15 +1060,15 @@ def test_enforce_proxy_lands_a_stale_turn_holder(tmp_path: Path) -> None:
 
 def test_already_merged_by_a_proxy_transitions_without_a_merge_argv(tmp_path: Path) -> None:
     """D6, D10: when a proxy already landed this run's PR and completed
-    ``after_landing`` (entry is ``landed``), the walk transitions to
-    ``MERGED`` without issuing a merge argv and completes finish."""
+    ``after_landing`` (the entry is ``landed``), the arm's queue step
+    answers ``AlreadyMerged``: the walk moves to ``MERGED`` and finishes
+    without issuing a merge argv. Entering at READY_FOR_MERGE drives the
+    arm itself — a resume would confirm through its own merge watch
+    before the arm is reached."""
     world = make_world(tmp_path)
     run = _run_at_merging(world)
     world.push_branch()
     head = run.verified_sha or ""
-    # Seed entry already LANDED.
-    from harness.queue.store import mark_landed
-
     enqueue(
         world.ledger,
         pr=ISSUE,
@@ -1104,15 +1087,18 @@ def test_already_merged_by_a_proxy_transitions_without_a_merge_argv(tmp_path: Pa
         members=((ISSUE, world.branch, head, run.run_id),),
     )
     mark_landed(world.ledger, ISSUE, batch_id=batch_id, clock=world.clock)
+    force_state(
+        world.ledger,
+        store=world.store,
+        clock=world.clock,
+        run_id=run.run_id,
+        target=RunState.READY_FOR_MERGE,
+        event_note="fixture_ready",
+    )
 
-    # resume_run checks pr_watch_merge first (1st MERGED), then _finish_flow
-    # checks pr_watch_merge (2nd MERGED), pull_get, closures body.
+    # _finish_flow: the merge confirmation, pull_get, the closures body.
     merge_sha = "m" * 40
     world.script_gh(
-        FakeResult(
-            returncode=0,
-            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": merge_sha}}).encode(),
-        ),
         FakeResult(
             returncode=0,
             stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": merge_sha}}).encode(),
@@ -1122,8 +1108,6 @@ def test_already_merged_by_a_proxy_transitions_without_a_merge_argv(tmp_path: Pa
     world.script_gh(
         FakeResult(returncode=0, stdout=json.dumps({"body": ""}).encode()),
     )
-
-    from harness.dispatch.orchestrator import resume_run
 
     outcome = resume_run(_enforce(world), run.run_id)
     assert outcome.state is RunState.DONE
@@ -1156,8 +1140,6 @@ def test_resume_at_merging_merged_goes_to_merged_without_a_merge(tmp_path: Path)
     world.script_gh(
         FakeResult(returncode=0, stdout=json.dumps({"body": ""}).encode()),
     )
-
-    from harness.dispatch.orchestrator import resume_run
 
     outcome = resume_run(_enforce(world), run.run_id)
     assert outcome.state is RunState.DONE
@@ -1192,12 +1174,6 @@ def test_resume_at_merging_unmerged_reenters_the_arm(tmp_path: Path) -> None:
         members=((ISSUE, world.branch, head, run.run_id),),
     )
     assert batch_id == 1
-
-    from datetime import timedelta
-
-    from fixtures.clocks import AdvancingClock
-
-    from harness.dispatch.orchestrator import resume_run
 
     advancing = AdvancingClock(world.clock.now(), step=timedelta(seconds=601))
     seams = replace(
@@ -1240,17 +1216,9 @@ def test_resume_at_merging_unmerged_reenters_the_arm(tmp_path: Path) -> None:
     outcome = resume_run(seams, run.run_id)
     assert outcome.state is RunState.DONE
     assert outcome.verdict is Verdict.COMPLETED
-    # It merged ONCE via the re-entered MERGING arm (never went back to WATCHING).
-    assert [argv for argv in world.runner.calls if argv == merge_argv(ISSUE)] != []
-    assert len([argv for argv in world.runner.calls if argv == merge_argv(ISSUE)]) == 1
-    assert [
-        argv for argv in world.runner.calls if argv[:2] == ["bash", str(world.seams.script)]
-    ] == [
-        argv
-        for argv in world.runner.calls
-        if argv[:2] == ["bash", str(world.seams.script)] and argv[2] == "status"
-    ]
-    # Zero `wait` calls — proves it re-entered MERGING directly, NOT WATCHING!
+    # It merged exactly once, through the re-entered MERGING arm: no
+    # `wait` child ran, so the walk never went back to WATCHING.
+    assert [argv for argv in world.runner.calls if argv == merge_argv(ISSUE)] == [merge_argv(ISSUE)]
     assert [
         argv
         for argv in world.runner.calls
@@ -1291,7 +1259,6 @@ def _seed_ejected_entry(
             clock=world.clock,
         )
         batch = form_batch(world.ledger, members=[e], base_sha=head, clock=world.clock)
-        from harness.queue.store import split_batch
 
         split_batch(world.ledger, batch.batch_id, clock=world.clock, dropped={ISSUE: detail})
         return
@@ -1333,7 +1300,6 @@ def test_queue_ejected_conflict_moves_to_fixup_running_with_the_rebase_task(
     ``MERGING --queue_ejected(conflict)--> FIXUP_RUNNING`` and runs the
     fixer with the rebase task carrying ``ejection_brief`` (NO pr_status
     or pr_bundle call because the member PR's own checks are green)."""
-    from fixtures.agent_runner import AgentPlaybook
 
     world = make_world(tmp_path)
     run = _run_at_merging(world)
@@ -1359,12 +1325,6 @@ def test_queue_ejected_conflict_moves_to_fixup_running_with_the_rebase_task(
     world.script_pull()  # park lenient URL
     world.script_reconcile_uptodate()
     world.script_watch_green()
-
-    from datetime import timedelta
-
-    from fixtures.clocks import AdvancingClock
-
-    from harness.dispatch.orchestrator import resume_run
 
     advancing = AdvancingClock(world.clock.now(), step=timedelta(seconds=601))
     seams = replace(
@@ -1408,7 +1368,6 @@ def test_queue_ejected_red_moves_to_fixup_running_with_the_bundle_task(
     ``MERGING --queue_ejected(red)--> FIXUP_RUNNING`` and prepends
     ``ejection_brief`` to the ``pr_bundle`` dossier (NO ``_fixup_task``
     pr_status call before ``pr_bundle``)."""
-    from fixtures.agent_runner import AgentPlaybook
 
     world = make_world(tmp_path)
     run = _run_at_merging(world)
@@ -1455,8 +1414,6 @@ def test_queue_ejected_red_moves_to_fixup_running_with_the_bundle_task(
     world.script_watch_green()
     world.script_pull()  # park lenient URL
 
-    from harness.dispatch.orchestrator import resume_run
-
     clk = _SleepAdvancingClock(world.clock.now())
     slp = _SleepAdvancingSleeper(clk, world.sleeper)
     seams = replace(
@@ -1488,12 +1445,6 @@ def test_fixup_exhaustion_counts_queue_ejections(tmp_path: Path) -> None:
     """D8, D11: queue ejections count on the existing ``fixup_attempts``
     counter — after ``FIXUP_MAX_ATTEMPTS`` (3) ejections, the run
     transitions via ``FIXUP_EXHAUSTED`` to ``FAILED``."""
-    from datetime import timedelta
-
-    from fixtures.clocks import AdvancingClock
-
-    from harness.config import FIXUP_MAX_ATTEMPTS
-    from harness.dispatch.orchestrator import resume_run
 
     world = make_world(tmp_path)
     run = _run_at_merging(world)
@@ -1532,11 +1483,6 @@ def test_fixup_exhaustion_counts_queue_ejections(tmp_path: Path) -> None:
 def test_ejected_head_moved_fails_the_run(tmp_path: Path) -> None:
     """D6: an entry ejected for ``head_moved`` on the same head fails the
     run directly (never routes to fixup, never merges)."""
-    from datetime import timedelta
-
-    from fixtures.clocks import AdvancingClock
-
-    from harness.dispatch.orchestrator import resume_run
 
     world = make_world(tmp_path)
     run = _run_at_merging(world)
