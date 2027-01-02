@@ -55,6 +55,7 @@ from harness.queue.store import (
     split_batch,
     transition_batch,
     transition_entry,
+    waiting_entries,
 )
 
 _NOW = datetime(2027, 1, 2, 9, 0, 0, tzinfo=UTC)
@@ -832,4 +833,21 @@ def test_eject_entry_reports_its_change(tmp_path: Path) -> None:
     assert ejected.state is EntryState.EJECTED
     assert ejected.eject_reason == "conflict"
     assert ejected.eject_detail == "pick failed"
+    conn.close()
+
+
+def test_waiting_entries_read_in_readiness_order(tmp_path: Path) -> None:
+    # D6's order: enqueued_at, then pr. The first enqueue's place
+    # survives a re-activation (the earlier stamp keeps the front).
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    assert waiting_entries(conn) == []
+    earlier = _NOW - timedelta(minutes=5)
+    for pr in (33, 11):
+        _enqueue(conn, pr=pr)
+    _enqueue(conn, pr=22, clock=FrozenClock(earlier))  # enqueued first
+    # A batched row is not waiting; a re-activated row keeps its place.
+    _insert_entry_state(conn, pr=44, state="batched")
+    order = [entry.pr for entry in waiting_entries(conn)]
+    assert order == [22, 11, 33]
     conn.close()

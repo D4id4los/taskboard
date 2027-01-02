@@ -151,6 +151,17 @@ def members_of(conn: sqlite3.Connection, batch_id: int) -> list[QueueEntry]:
     return [_entry_of(row) for row in rows]
 
 
+def waiting_entries(conn: sqlite3.Connection) -> list[QueueEntry]:
+    """The waiting entries in readiness order (plan D6):
+    ``enqueued_at`` — the first enqueue's place, kept across
+    re-activations — then the PR number."""
+    rows = conn.execute(
+        f"SELECT {_ENTRY_COLUMNS} FROM queue_entry WHERE state = ? ORDER BY enqueued_at, pr",
+        (EntryState.WAITING.value,),
+    ).fetchall()
+    return [_entry_of(row) for row in rows]
+
+
 def batch_in_flight(conn: sqlite3.Connection) -> QueueBatch | None:
     """The one batch outside the terminal states, or ``None``; two is a
     broken invariant — loud, never guessed (plan §6)."""
