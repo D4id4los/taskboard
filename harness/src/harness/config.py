@@ -124,6 +124,40 @@ PROMPT_MAX_BYTES = 122880
 ABORT_GRACE_SECONDS = 10
 
 
+# --- the merge queue's constants (design plan §8; chunk 1, #2505): the
+# --- seven the design names, none besides. ---
+
+#: A batch branch is recognisable by this prefix (design §10); an entry
+#: whose head branch carries it is refused at enqueue.
+QUEUE_BRANCH_PREFIX = "queue/"
+
+#: The batch cap (design D8, ruling Q5): a formed batch takes at most
+#: this many members, in readiness order.
+MAX_BATCH = 4
+
+#: The queue step's poll interval for a waiting walk (design D11, §8):
+#: one ``pr_status`` child per waiting walk per minute.
+QUEUE_POLL_SECONDS = 60
+
+#: The queue wait's poll bound (design D11): beyond it the walk parks
+#: into the pending park (``reason="queue_wait"``, resumable).
+QUEUE_POLL_LIMIT = 120
+
+#: A member's turn bound (design D6): beyond it any actor may
+#: proxy-land the member through the same ``pr_merge`` call.
+TURN_SECONDS = 300
+
+#: The parked-wait abort bound (design §5, §7): the third park of a
+#: batch in ``testing`` aborts it; its unlanded members return to
+#: waiting.
+QUEUE_PARK_ABORT_AT = 3
+
+#: The rollout mode (design D14): ``shadow`` computes every decision
+#: and logs it as a NOTE but lets the walk merge as today; ``enforce``
+#: acts on it. The default until the shadow week ends.
+QUEUE_MODE = "shadow"
+
+
 # --- the dispatch roster (stage-1 plan §10, decisions D16; ruling Q4) ---
 
 
