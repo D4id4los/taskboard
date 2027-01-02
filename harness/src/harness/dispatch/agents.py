@@ -611,6 +611,7 @@ class OpencodeRunner:
             transcript.parent.mkdir(parents=True, exist_ok=True)
             transcript.write_bytes(result.stdout)
             session, final_text, usage = parse_opencode_events(result.stdout)
+            death = classify_opencode_death(result.stdout)
             _log_exit(
                 self._store,
                 self._clock,
@@ -627,6 +628,7 @@ class OpencodeRunner:
                 session_id=session,
                 usage=usage,
                 transcript_path=str(transcript),
+                death=death,
             )
 
         return AgentHandle(pid=handle.pid, identity=handle.identity, _wait=_wait)

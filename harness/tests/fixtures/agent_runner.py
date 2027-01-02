@@ -13,21 +13,23 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from harness.dispatch.agents import AgentExit, AgentHandle
+from harness.dispatch.agents import AgentDeath, AgentExit, AgentHandle
 from harness.llm.client import TokenUsage
 
 
 @dataclass(frozen=True)
 class AgentPlaybook:
     """One scripted agent exit: the exit code, the final text (the
-    hand-off block's carrier), the session id, the usage, and the
-    fixture world's stand-in for the child's own work."""
+    hand-off block's carrier), the session id, the usage, the optional
+    classified death, and the fixture world's stand-in for the child's
+    own work."""
 
     exit_code: int = 0
     final_text: str = ""
     session_id: str | None = None
     usage: TokenUsage | None = None
     on_exit: Callable[[], None] | None = None
+    death: AgentDeath | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +69,7 @@ class ScriptedAgentRunner:
             session_id=playbook.session_id,
             usage=playbook.usage,
             transcript_path=None,
+            death=playbook.death,
         )
         return AgentHandle(pid=pid, identity=None, _wait=lambda: exit_)
 
