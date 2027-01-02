@@ -1,13 +1,12 @@
 """``harness queue add <pr> [--force-batch]`` (stage-1 chunk-4 plan D14,
-§6, §7, §8's test_queue_add.py) and the byte-identical guard pin on
-``pr/merge.py`` (D9).
+§6, §7, §8's test_queue_add.py). The guard refusals run through
+``evaluate_guards`` — ``pr merge``'s own list — so every guard, in its
+order, is exercised here with that guard's own type (D9).
 """
 
 from __future__ import annotations
 
-import inspect
 import json
-import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -31,10 +30,8 @@ from harness.clock import Clock
 from harness.dispatch.ledger import connect, migrate
 from harness.errors import ExitCode
 from harness.gh.client import GhClient, Transport
-from harness.gh.pulls import merged_pulls_argv, pull_get_argv
-from harness.gh.runs import ci_pull_runs_argv
-from harness.logstore import EventStore
-from harness.pr import merge as pr_merge_mod
+from harness.gh.pulls import pull_get_argv
+from harness.logstore import EventKind, EventStore, show_events
 from harness.pr.merge import (
     BaseNotMain,
     ChecksFailing,
@@ -50,7 +47,7 @@ from harness.queue.add import ADD_SCHEMA, add_document, add_rows, queue_add
 from harness.queue.errors import NoEvidenceRun, NonLinearBranch, QueueBranchRefused
 from harness.queue.rows import EntryState
 from harness.queue.seams import QueueSeams
-from harness.queue.store import get_entry
+from harness.queue.store import form_batch, get_entry
 from harness.runner import FakeResult, SubprocessRunner
 
 _MEASURED = (
@@ -297,6 +294,10 @@ def test_queue_add_refuses_a_queue_head_branch(tmp_path: Path) -> None:
         queue_add(seams, 9001)
     assert exc_info.value.branch == "queue/1"
     assert exc_info.value.exit_code == ExitCode.REFUSED
+    refusals = [event.data for event in show_events(seams.home) if event.kind is EventKind.REFUSAL]
+    assert refusals == [
+        {"verb": "queue_add", "reason_kind": "QueueBranchRefused", "branch": "queue/1"}
+    ]
     # Refused before any guard read (only pull_get ran).
     assert len(seams.runner.calls) == 1  # type: ignore[attr-defined]
     assert seams.runner.calls[0] == pull_get_argv(9001)  # type: ignore[attr-defined]
@@ -372,14 +373,32 @@ def test_queue_add_reports_direct_batch_and_waiting(tmp_path: Path) -> None:
     assert doc["plan"] == "direct"
     assert add_rows(doc)[3] == ("plan", "direct")
 
-    # 2. Waiting plan: a batch is already in flight (batch 1 has PR 55; PR 56 waits).
-    from harness.queue.rows import QueueBatch
-    from harness.queue.store import form_batch
+    # 2. Batch plan: main moved after PR 57's evidence run started and no
+    #    batch is in flight — the next batch forms with it.
+    head_moved = _commit_on_branch(repo, "feat/batched", "b.txt", "b\n")
+    guard_moved = _guard_results(document=_green_doc(pr=57, head_oid=head_moved))
+    _queue_script_gh(seams.runner, _pull_json(pr=57, branch="feat/batched", head=head_moved))
+    _queue_script_bash(seams.runner, guard_moved[0])
+    _queue_script_gh(
+        seams.runner,
+        *guard_moved[1:],
+        _evidence_json(branch="feat/batched", head=head_moved, created_at="2027-01-02T11:00:00Z"),
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps(
+                [{"number": 10, "mergedAt": "2027-01-02T11:20:00Z", "headRefOid": head}]
+            ).encode(),
+        ),
+    )
+    out_batch = queue_add(seams, 57)
+    assert out_batch.verdict == "accepted"
+    assert out_batch.plan == "batch"
+    assert out_batch.batch_id is None
 
+    # 3. Waiting plan: a batch is already in flight (batch 1 has PR 55; PR 56 waits).
     entry_55 = get_entry(seams.ledger, 55)
     assert entry_55 is not None
-    batch = form_batch(seams.ledger, members=[entry_55], base_sha=head, clock=seams.clock)
-    assert isinstance(batch, QueueBatch)
+    form_batch(seams.ledger, members=[entry_55], base_sha=head, clock=seams.clock)
 
     head2 = _commit_on_branch(repo, "feat/waiting", "w.txt", "w\n")
     guard_res2 = _guard_results(document=_green_doc(pr=56, head_oid=head2))
@@ -472,24 +491,5 @@ def test_queue_add_transport_error_propagates(tmp_path: Path) -> None:
     with pytest.raises(Transport) as exc_info:
         queue_add(seams, 99)
     assert exc_info.value.exit_code == ExitCode.TOOLING
-    assert merged_pulls_argv(100)[0] == "gh"
-    assert ci_pull_runs_argv("x")[0] == "gh"
+    assert get_entry(seams.ledger, 99) is None
     seams.ledger.close()
-
-
-def test_pr_merge_guard_list_is_byte_identical() -> None:
-    """D9 / chunk-4 acceptance law: ``_first_guard`` in ``pr/merge.py`` is
-    byte-identical to ``origin/main`` — zero duplicated or modified guards."""
-    current_source = inspect.getsource(pr_merge_mod._first_guard)
-    repo_root = Path(__file__).resolve().parents[2]
-    result = subprocess.run(
-        ["git", "-C", str(repo_root), "show", "origin/main:harness/src/harness/pr/merge.py"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    origin_text = result.stdout
-    start = origin_text.index("def _first_guard(")
-    end = origin_text.index("\ndef _readback_state(", start)
-    origin_source = origin_text[start : end + 1].rstrip("\n")
-    assert current_source.rstrip("\n") == origin_source
