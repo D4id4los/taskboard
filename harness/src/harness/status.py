@@ -113,6 +113,47 @@ def _run_document(run: Run) -> dict[str, object]:
     }
 
 
+@dataclass(frozen=True)
+class QueueBatchStatus:
+    """Summary of the in-flight merge-queue batch for ``harness status``
+    (stage-1 chunk-4 plan D17)."""
+
+    batch_id: int
+    state: str
+    landed: int
+    size: int
+
+
+@dataclass(frozen=True)
+class QueueStatusSection:
+    """Merge-queue section of ``harness status`` (stage-1 chunk-4 plan
+    D17): waiting count, ejected count, and the in-flight batch summary
+    (or ``None`` when the runway is idle)."""
+
+    waiting: int
+    ejected: int
+    batch: QueueBatchStatus | None = None
+
+
+_EMPTY_MERGE_QUEUE = QueueStatusSection(waiting=0, ejected=0, batch=None)
+
+
+def _merge_queue_document(section: QueueStatusSection) -> dict[str, object]:
+    batch_doc: dict[str, object] | None = None
+    if section.batch is not None:
+        batch_doc = {
+            "id": section.batch.batch_id,
+            "state": section.batch.state,
+            "landed": section.batch.landed,
+            "size": section.batch.size,
+        }
+    return {
+        "waiting": section.waiting,
+        "ejected": section.ejected,
+        "batch": batch_doc,
+    }
+
+
 def compose_status_document(
     *,
     due: Sequence[DueEntry],
@@ -122,11 +163,14 @@ def compose_status_document(
     runs: Sequence[Run],
     prs: Sequence[dict[str, object]],
     generated_at: str,
+    merge_queue: QueueStatusSection = _EMPTY_MERGE_QUEUE,
 ) -> dict[str, object]:
     """One document, one schema string: the gathered parts folded into
     the payload. ``queue_top`` carries the whole queue's count plus the
     top STATUS_QUEUE_TOP entries; the worktree and PR parts are the
-    gather side's row documents, passed through verbatim."""
+    gather side's row documents, passed through verbatim; ``merge_queue``
+    carries the merge queue's waiting/ejected counts and in-flight batch
+    summary (D17)."""
     entries = list(queue_top)
     return {
         "due": [_due_document(entry) for entry in due],
@@ -134,6 +178,7 @@ def compose_status_document(
             "count": len(entries),
             "entries": [_rank_document(entry) for entry in entries[:STATUS_QUEUE_TOP]],
         },
+        "queue": _merge_queue_document(merge_queue),
         "milestones": [
             {"milestone": row.milestone, "open": row.open, "closed": row.closed}
             for row in milestones
@@ -170,19 +215,23 @@ def _watched_green(prs: Sequence[Mapping[str, object]]) -> int:
 
 
 def status_summary_rows(document: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
-    """The one-screen table: six fixed sections, each summary cell a
-    typed composition of counts (``-`` when a section has no rows at
-    all; ``due`` and ``runs`` always count — zero due and zero in
-    flight are facts, not absences)."""
+    """The one-screen table: seven fixed sections, each summary cell a
+    typed composition of counts (``-`` when an issue/worktree/PR section
+    has no rows; ``due`` and ``runs`` always count; ``merge_queue`` shows
+    ``idle`` when nothing waits and no batch is in flight, else
+    ``<n> waiting; batch <id> <state> <landed>/<size>`` or ``<n> waiting``
+    — stage-1 chunk-4 plan D17)."""
     due = document["due"]
     queue = document["queue_top"]
     milestones = document["milestones"]
     worktrees = document["worktrees"]
     runs = document["runs"]
     prs = document["prs"]
+    merge_queue = document.get("queue")
     assert isinstance(due, list) and isinstance(queue, dict)
     assert isinstance(milestones, list) and isinstance(worktrees, list)
     assert isinstance(runs, list) and isinstance(prs, list)
+    assert isinstance(merge_queue, Mapping)
     queue_entries = queue["entries"]
     assert isinstance(queue_entries, list)
     queue_cell = (
@@ -205,6 +254,17 @@ def status_summary_rows(document: Mapping[str, object]) -> tuple[tuple[str, str]
     )
     green = _watched_green(prs)
     pr_cell = f"{len(prs)} watched; {green} green" if prs else "-"
+    waiting = int(merge_queue["waiting"])
+    batch = merge_queue.get("batch")
+    if isinstance(batch, Mapping):
+        merge_queue_cell = (
+            f"{waiting} waiting; batch {batch['id']} {batch['state']}"
+            f" {batch['landed']}/{batch['size']}"
+        )
+    elif waiting > 0:
+        merge_queue_cell = f"{waiting} waiting"
+    else:
+        merge_queue_cell = "idle"
     return (
         ("due", f"{len(due)} due"),
         ("queue", queue_cell),
@@ -212,4 +272,5 @@ def status_summary_rows(document: Mapping[str, object]) -> tuple[tuple[str, str]
         ("worktrees", worktree_cell),
         ("runs", f"{len(runs)} in flight"),
         ("prs", pr_cell),
+        ("merge_queue", merge_queue_cell),
     )

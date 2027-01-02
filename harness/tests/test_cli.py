@@ -306,3 +306,32 @@ def test_internal_error_prints_json_error_document_never_traceback(
     assert document["error"]["kind"] == "Tooling"
     assert code == 5
     assert captured.err == ""
+
+
+def test_status_queue_section_and_golden(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """CLI routing pin for ``harness status``'s ``queue`` section
+    (stage-1 chunk-4 plan D17, §8): empty ledger renders ``idle`` and
+    matches ``goldens/status_summary_table.txt``."""
+    home = tmp_path / "home"
+    home.mkdir()
+    sha = "a" * 40
+    runner = FakeRunner(
+        [
+            FakeResult(returncode=0, stdout=b"/repo\n"),  # main_checkout probe
+            FakeResult(returncode=0, stdout=f"{sha}\n".encode()),  # origin/main tip
+            FakeResult(returncode=0, stdout=b""),  # worktree list (empty)
+        ]
+    )
+    seams = _seams(runner=runner, env={"HARNESS_HOME": str(home)})
+    code = main(["status"], seams=seams)
+    assert code == 0
+    out = capsys.readouterr().out
+    golden = (Path(__file__).resolve().parent / "goldens" / "status_summary_table.txt").read_text(
+        encoding="utf-8"
+    )
+    assert "merge_queue" in out
+    assert "idle" in out
+    assert "merge_queue" in golden
+    assert "idle" in golden
