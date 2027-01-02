@@ -1,0 +1,10 @@
+┌─────────┬─────┬──────────┬──────────────────────────────────────────────────────────────────────────────┐
+│ kind    │ id  │ state    │ detail                                                                       │
+├─────────┬─────┬──────────┬──────────────────────────────────────────────────────────────────────────────┤
+│ batch   │ 1   │ building │ queue/1 pr - tips 0                                                          │
+│ member  │ 101 │ batched  │ position 1                                                                   │
+│ member  │ 102 │ batched  │ position 2                                                                   │
+│ waiting │ 103 │ waiting  │ feat/branch-103 singleton                                                    │
+│ ejected │ 201 │ ejected  │ conflict: cherry-pick of cccccccccccccccccccccccccccccccccccccccc conflicted │
+│ ejected │ 202 │ dropped  │ head_moved_at_build                                                          │
+└─────────┴─────┴──────────┴──────────────────────────────────────────────────────────────────────────────┘
