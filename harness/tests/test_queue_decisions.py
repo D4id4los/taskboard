@@ -249,8 +249,14 @@ def test_admit_table() -> None:
     expect = _snapshot(batch=green, main=MainPosition(sha="e" * 40, tree="tip-1"))
     assert admit(mine, green, expect) == "LAND"
     assert isinstance(admit(mine, green, expect), str)
+    # A landing batch is the live sequence: the next member admits from
+    # LANDING (advance_turn moves the batch there after the first turn;
+    # the design's D6 sequence then admits member 2).
+    landing = _batch(state=BatchState.LANDING, base_sha=_SHA_B, tips=("tip-1",), next_position=2)
+    assert admit(mine, landing, expect) == "LAND"
     # The wait reasons, in the design's order.
     assert admit(mine, _batch(state=BatchState.TESTING), expect) == Wait(WaitReason.BATCH_NOT_GREEN)
+    assert admit(mine, _batch(state=BatchState.ABORTED), expect) == Wait(WaitReason.BATCH_NOT_GREEN)
     wrong_turn = _batch(state=BatchState.GREEN, next_position=1, tips=())
     assert admit(mine, wrong_turn, expect) == Wait(WaitReason.NOT_MY_TURN)
     assert admit(mine, green, _snapshot(batch=green, main=None)) == Wait(WaitReason.MAIN_UNKNOWN)

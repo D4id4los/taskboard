@@ -191,10 +191,13 @@ def main_is_where_batch_expects(
 
 
 def admit(entry: QueueEntry, batch: QueueBatch, snapshot: QueueSnapshot) -> Literal["LAND"] | Wait:
-    """The landing gate (design plan D6 step 1): land only on a green
-    batch, the entry's turn, and main where the batch expects it; every
-    refusal is a typed wait reason, checked in the design's order."""
-    if batch.state is not BatchState.GREEN:
+    """The landing gate (design plan D6 step 1): land only on a live
+    sequence — ``green`` or the ``landing`` state ``advance_turn``
+    keeps after each turn — the entry's turn, and main where the batch
+    expects it; every refusal is a typed wait reason, checked in the
+    design's order. ``building``/``testing`` have no evidence yet and
+    the terminal states are over; both refuse."""
+    if batch.state not in (BatchState.GREEN, BatchState.LANDING):
         return Wait(WaitReason.BATCH_NOT_GREEN)
     if batch.next_position != entry.position:
         return Wait(WaitReason.NOT_MY_TURN)
