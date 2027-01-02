@@ -9,20 +9,60 @@ transition (design §3).
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
-from harness.dispatch.ledger import Run
+from harness.dispatch.ledger import Run, log_run_event
 from harness.gh.client import Transport
 from harness.gh.runs import CiRun, ci_pull_runs
+from harness.logstore import EventKind
+from harness.queue.decisions import MergeEvent, decide_entry
 from harness.queue.errors import NoEvidenceRun
-from harness.queue.facts import evidence_run_of
+from harness.queue.facts import evidence_run_of, read_snapshot
 from harness.queue.rows import EntryState, QueueEntry
 from harness.queue.seams import QueueSeams
 from harness.queue.store import enqueue, get_entry
 
 if TYPE_CHECKING:
     from harness.dispatch.orchestrator import Seams as OrchestratorSeams
+
+
+@dataclass(frozen=True)
+class Proceed:
+    """The walk may fall through to ``_merge``."""
+
+
+@dataclass(frozen=True)
+class AlreadyMerged:
+    """The PR already landed (e.g. via proxy landing); transition to
+    ``MERGED`` without issuing a second merge argv."""
+
+
+@dataclass(frozen=True)
+class Wait:
+    """The walk must wait and re-poll (enforce mode only)."""
+
+    reason: str
+
+
+@dataclass(frozen=True)
+class Ejected:
+    """The PR was ejected for a fixable build/evidence reason; move to
+    ``FIXUP_RUNNING`` with the outcome and evidence."""
+
+    outcome: Literal["conflict", "red"]
+    reason: str
+
+
+@dataclass(frozen=True)
+class Fail:
+    """The PR cannot proceed; fail the run with ``reason``."""
+
+    reason: str
+
+
+StepOutcome = Proceed | AlreadyMerged | Wait | Ejected | Fail
 
 
 def queue_seams_of(seams: OrchestratorSeams) -> QueueSeams:
@@ -58,38 +98,130 @@ def _evidence_started_at(run: CiRun) -> datetime:
     return instant
 
 
-def _resolve_evidence(
-    seams: OrchestratorSeams, run: Run, *, strict: bool
-) -> tuple[CiRun, datetime] | None:
-    """Read the PR's evidence run for ``run.branch`` (D2).
-
-    When ``strict`` is true (``enforce`` mode), an absent evidence run
-    raises :class:`NoEvidenceRun` (exit 3, nothing written). When false
-    (``shadow`` mode), an absent evidence run returns ``None`` so the
-    caller logs a NOTE and lets the walk merge as today (D7, D19).
-    """
+def _evidence_run_read(seams: OrchestratorSeams, run: Run) -> tuple[CiRun | None, datetime | None]:
+    """Read the PR's CI runs for ``run.branch`` and return the newest
+    qualifying run and its aware start instant, or ``(None, None)`` when
+    none qualifies (D2, D19)."""
     if run.branch is None:
-        if strict:
-            raise NoEvidenceRun(run.pr or 0, run.verified_sha or "")
-        return None
+        return None, None
     head = run.verified_sha or ""
     runs = ci_pull_runs(seams.client, run.branch)
     evidence = evidence_run_of(runs, head)
     if evidence is None:
-        if strict:
-            raise NoEvidenceRun(run.pr or 0, head)
-        return None
+        return None, None
     return evidence, _evidence_started_at(evidence)
 
 
-def ensure_entry(seams: OrchestratorSeams, run: Run, *, strict: bool = True) -> QueueEntry | None:
+def _log_shadow_decision(
+    seams: OrchestratorSeams,
+    run: Run,
+    *,
+    decision: str,
+    evidence_run: int | None,
+    merges_since: int,
+    batch_id: int | None,
+) -> None:
+    """Emit the shadow-mode NOTE (D7, §6) on the run's ledger trail."""
+    log_run_event(
+        seams.ledger,
+        seams.store,
+        seams.clock,
+        kind=EventKind.NOTE,
+        data={
+            "verb": "dispatch.queue",
+            "action": "decide",
+            "mode": "shadow",
+            "decision": decision,
+            "evidence_run": evidence_run,
+            "merges_since": merges_since,
+            "batch_id": batch_id,
+        },
+        run_id=run.run_id,
+    )
+
+
+def _merges_since(merges: tuple[MergeEvent, ...], started_at: datetime) -> int:
+    return sum(1 for event in merges if event.merged_at >= started_at)
+
+
+def _shadow_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
+    """Shadow mode (D7, D19): compute the hypothetical entry's decision,
+    log ONE NOTE per poll, write NO ``queue_entry`` row, and let the walk
+    merge as today."""
+    if run.pr is None:
+        return Proceed()
+    existing = get_entry(seams.ledger, run.pr)
+    if existing is not None and existing.state is EntryState.LANDED:
+        return AlreadyMerged()
+    qseams = queue_seams_of(seams)
+    evidence, started_at = _evidence_run_read(seams, run)
+    if evidence is None or started_at is None:
+        snapshot = read_snapshot(qseams)
+        batch_id = snapshot.batch.batch_id if snapshot.batch is not None else None
+        _log_shadow_decision(
+            seams,
+            run,
+            decision="no_evidence",
+            evidence_run=None,
+            merges_since=0,
+            batch_id=batch_id,
+        )
+        return Proceed()
+    snapshot = read_snapshot(qseams, evidence_started_at=started_at)
+    batch_id = snapshot.batch.batch_id if snapshot.batch is not None else None
+    hypothetical = QueueEntry(
+        pr=run.pr,
+        branch=run.branch or "",
+        head_sha=run.verified_sha or "",
+        evidence_run_id=evidence.database_id,
+        evidence_started_at=started_at,
+        state=EntryState.WAITING,
+        batch_id=None,
+        position=None,
+        run_id=run.run_id,
+        attempts=0,
+        singleton=False,
+        eject_reason=None,
+        eject_detail=None,
+        enqueued_at=started_at,
+        updated_at=started_at,
+    )
+    verdict = decide_entry(hypothetical, snapshot)
+    _log_shadow_decision(
+        seams,
+        run,
+        decision=verdict.value,
+        evidence_run=evidence.database_id,
+        merges_since=_merges_since(snapshot.merges, started_at),
+        batch_id=batch_id,
+    )
+    return Proceed()
+
+
+def queue_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
+    """The queue step at the top of the walk's ``MERGING`` arm
+    (stage-1 chunk-4 plan D6, D7, D19)."""
+    if seams.queue_mode == "shadow":
+        return _shadow_step(seams, run)
+    return Proceed()
+
+
+def _resolve_evidence(seams: OrchestratorSeams, run: Run) -> tuple[CiRun, datetime]:
+    """Read the PR's evidence run for ``run.branch`` (D2); an absent
+    qualifying run raises :class:`NoEvidenceRun` (exit 3, nothing
+    written)."""
+    evidence, started_at = _evidence_run_read(seams, run)
+    if evidence is None or started_at is None:
+        raise NoEvidenceRun(run.pr or 0, run.verified_sha or "")
+    return evidence, started_at
+
+
+def ensure_entry(seams: OrchestratorSeams, run: Run) -> QueueEntry | None:
     """Idempotent enqueue for a walk at ``MERGING`` (stage-1 chunk-4
     plan D5, D13).
 
     Returns the stored :class:`QueueEntry`, or ``None`` when the PR
-    carries ``ci-fix`` (D13: ``ci-fix`` PRs bypass the queue) or, when
-    ``strict=False`` (shadow mode), when no qualifying evidence run
-    exists yet.
+    carries ``ci-fix`` (D13: ``ci-fix`` PRs bypass the queue).
 
     - An existing ``waiting``, ``batched``, or ``landed`` row returns as
       is without any ``gh`` read.
@@ -98,8 +230,8 @@ def ensure_entry(seams: OrchestratorSeams, run: Run, *, strict: bool = True) -> 
     - For a new row, checks ``ci-fix`` labels once at enqueue time before
       reading the evidence run; a ``ci-fix`` PR is never enqueued.
     - Otherwise reads the evidence run (D2; raises
-      :class:`NoEvidenceRun` when ``strict=True`` and absent) and calls
-      chunk 1's :func:`enqueue`.
+      :class:`NoEvidenceRun` when absent) and calls chunk 1's
+      :func:`enqueue`.
     """
     if run.pr is None:
         raise ValueError("walk at MERGING carries no PR number")
@@ -122,10 +254,7 @@ def ensure_entry(seams: OrchestratorSeams, run: Run, *, strict: bool = True) -> 
         _, labels = _draft_and_labels_of(seams.client, run.pr)
         if CI_FIX_LABEL in labels:
             return None
-    resolved = _resolve_evidence(seams, run, strict=strict)
-    if resolved is None:
-        return None
-    evidence, started_at = resolved
+    evidence, started_at = _resolve_evidence(seams, run)
     if run.branch is None or run.verified_sha is None:
         raise ValueError("walk at MERGING carries no branch or verified_sha")
     entry, _verdict = enqueue(

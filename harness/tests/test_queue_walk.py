@@ -20,6 +20,7 @@ from fixtures.dispatch_world import ISSUE, World, make_world
 from fixtures.gh_json import cli_json
 from fixtures.git_repo import git
 
+from harness.config import QUEUE_MODE
 from harness.dispatch.ledger import (
     Run,
     RunState,
@@ -27,10 +28,12 @@ from harness.dispatch.ledger import (
     get_or_create_run,
     update_run,
 )
-from harness.dispatch.orchestrator import Seams
+from harness.dispatch.orchestrator import RunSpec, Seams, Verdict, run_dispatch
 from harness.errors import ExitCode
+from harness.gh.pulls import merged_pulls_argv
 from harness.gh.runs import ci_pull_runs_argv
-from harness.pr.merge import pr_draft_argv
+from harness.logstore import EventKind, show_events
+from harness.pr.merge import merge_argv, pr_draft_argv
 from harness.queue.errors import NoEvidenceRun
 from harness.queue.rows import EntryState
 from harness.queue.store import eject_entry, enqueue, get_entry, transition_entry
@@ -113,6 +116,48 @@ def _script_pr_labels(world: World, labels: tuple[str, ...], *, is_draft: bool =
 
 def _enforce(world: World) -> Seams:
     return replace(world.seams, queue_mode="enforce")
+
+
+def _ship_and_merge_children(world: World) -> None:
+    """Full walk children from ``run_dispatch(..., no_merge=False)``
+    through ``DONE``."""
+    merge_sha = "m" * 40
+    # The default playbooks commit plan (stage 1) and harness change
+    # (stage 2); _ship pushes the branch itself, and verify_stage reads
+    # the pushed ref after _ship pushes.
+    world.script_gh(
+        FakeResult(returncode=0, stdout=b"[]"),  # pr_open ExistingPr check
+        FakeResult(returncode=0),  # gh pr create
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps([{"number": ISSUE, "url": f"https://x/pr/{ISSUE}"}]).encode(),
+        ),  # pr_open read-back
+    )
+    world.script_pull()  # verify_pr_facts pull (lazy against worktree HEAD)
+    world.script_gh(
+        FakeResult(
+            returncode=0, stdout=json.dumps({"body": f"Closes #{ISSUE}"}).encode()
+        ),  # verify_pr_facts body
+        FakeResult(returncode=0, stdout=world.pull_row(ISSUE, "0" * 40)),  # _record_pr_facts
+        FakeResult(
+            returncode=0, stdout=json.dumps({"isDraft": False, "labels": []}).encode()
+        ),  # _merge draft/labels
+        FakeResult(returncode=0, stdout=json.dumps([world.green_main_run()]).encode()),  # main CI
+        FakeResult(returncode=0),  # gh pr merge
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": merge_sha}}).encode(),
+        ),  # _merge confirmation
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": merge_sha}}).encode(),
+        ),  # _finish_flow confirmation
+        FakeResult(returncode=0, stdout=world.pull_row(ISSUE, "0" * 40)),  # _finish_flow pull_get
+        FakeResult(returncode=0, stdout=json.dumps({"body": ""}).encode()),  # run_closures body
+    )
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    world.script_merge_children(merge_sha)
 
 
 def test_ensure_entry_enqueues_once_with_the_walk_as_owner(tmp_path: Path) -> None:
@@ -212,3 +257,76 @@ def test_ci_fix_pr_is_never_enqueued(tmp_path: Path) -> None:
     assert get_entry(world.ledger, ISSUE) is None
     # Labels are checked once at enqueue time before creating a row.
     assert pr_draft_argv(ISSUE) in world.runner.calls
+
+
+def test_shadow_logs_the_decision_and_writes_no_row(tmp_path: Path) -> None:
+    """D7, D19: in shadow mode the walk logs ONE dispatch.queue NOTE with
+    its facts (even when main moved so the decision is form_batch), writes
+    NO queue_entry row, and merges as today."""
+    world = make_world(tmp_path)
+    assert world.seams.queue_mode == QUEUE_MODE == "shadow"
+    _script_evidence_run(world, database_id=7100, created_at="2026-12-30T11:00:00Z")
+    # Main moved AFTER the evidence run started -> shadow decides form_batch,
+    # logs it, writes nothing, and still merges.
+    world.runner.standing(
+        merged_pulls_argv(100),
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps(
+                [
+                    {
+                        "number": 99,
+                        "mergedAt": "2026-12-30T11:30:00Z",
+                        "headRefOid": "a" * 40,
+                    }
+                ]
+            ).encode(),
+        ),
+    )
+    _ship_and_merge_children(world)
+
+    spec = RunSpec(plan_path=world.plan_path, chunk=9, no_merge=False)
+    outcome = run_dispatch(world.seams, spec)
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+
+    # The guarded merge argv ran exactly once despite form_batch in shadow.
+    assert [argv for argv in world.runner.calls if argv == merge_argv(ISSUE)] != []
+    assert len([argv for argv in world.runner.calls if argv == merge_argv(ISSUE)]) == 1
+
+    # No queue_entry row written in shadow mode.
+    assert world.ledger.execute("SELECT COUNT(*) FROM queue_entry").fetchone()[0] == 0
+    notes = [
+        event.data
+        for event in show_events(world.home)
+        if event.kind is EventKind.NOTE and event.data.get("verb") == "dispatch.queue"
+    ]
+    assert len(notes) == 1
+    assert notes[0]["action"] == "decide"
+    assert notes[0]["mode"] == "shadow"
+    assert notes[0]["decision"] == "form_batch"
+    assert notes[0]["evidence_run"] == 7100
+    assert notes[0]["merges_since"] == 1
+    assert notes[0]["batch_id"] is None
+
+
+def test_shadow_no_evidence_logs_note_and_merges(tmp_path: Path) -> None:
+    """D19: in shadow mode an absent evidence run is never a refusal —
+    the NOTE records ``decision == 'no_evidence'`` and the walk merges."""
+    world = make_world(tmp_path)
+    # Default standing answer for ci_pull_runs_argv is [] (no evidence).
+    _ship_and_merge_children(world)
+
+    outcome = run_dispatch(world.seams, RunSpec(plan_path=world.plan_path, chunk=9, no_merge=False))
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    assert len([argv for argv in world.runner.calls if argv == merge_argv(ISSUE)]) == 1
+    assert world.ledger.execute("SELECT COUNT(*) FROM queue_entry").fetchone()[0] == 0
+    notes = [
+        event.data
+        for event in show_events(world.home)
+        if event.kind is EventKind.NOTE and event.data.get("verb") == "dispatch.queue"
+    ]
+    assert len(notes) == 1
+    assert notes[0]["decision"] == "no_evidence"
+    assert notes[0]["evidence_run"] is None

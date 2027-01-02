@@ -117,6 +117,11 @@ from harness.prompts.dispatch_plan import (
     parse_dispatch_plan,
 )
 from harness.prompts.templates import load
+from harness.queue.walk import (
+    AlreadyMerged,
+    Fail,
+    queue_step,
+)
 from harness.runner import SubprocessRunner
 from harness.sleep import Sleeper
 from harness.worktrees.leases import identity_for, lease_path
@@ -1473,6 +1478,22 @@ def _drive(
             )
             continue
         if state is RunState.MERGING:
+            try:
+                step = queue_step(seams, run)
+            except Transport:
+                return _park_transport(seams, run_id, touch="queue", attempts=_PARK_ATTEMPTS)
+            if isinstance(step, Fail):
+                _fail(seams, run_id, step.reason)
+                continue
+            if isinstance(step, AlreadyMerged):
+                apply_transition(
+                    seams.ledger,
+                    store=seams.store,
+                    clock=seams.clock,
+                    run_id=run_id,
+                    event=DispatchEvent(DispatchEventKind.MERGE_CONFIRMED),
+                )
+                continue
             try:
                 _merge(seams, run)
             except MainRed as red:
