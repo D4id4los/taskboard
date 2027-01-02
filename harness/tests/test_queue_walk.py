@@ -344,30 +344,52 @@ def test_ci_fix_pr_is_never_enqueued(tmp_path: Path) -> None:
     assert pr_draft_argv(ISSUE) in world.runner.calls
 
 
-def test_shadow_logs_the_decision_and_writes_no_row(tmp_path: Path) -> None:
-    """D7, D19: in shadow mode the walk logs ONE dispatch.queue NOTE with
-    its facts (even when main moved so the decision is form_batch), writes
-    NO queue_entry row, and merges as today."""
+@pytest.mark.parametrize(
+    ("merged_rows", "in_flight", "decision", "merges_since"),
+    [
+        pytest.param([], False, "direct", 0, id="direct"),
+        pytest.param(
+            [{"number": 99, "mergedAt": "2026-12-30T11:30:00Z", "headRefOid": "a" * 40}],
+            False,
+            "form_batch",
+            1,
+            id="main-moved",
+        ),
+        pytest.param([], True, "wait", 0, id="batch-in-flight"),
+    ],
+)
+def test_shadow_logs_the_decision_and_merges_whatever_it_is(
+    tmp_path: Path,
+    merged_rows: list[dict[str, object]],
+    in_flight: bool,
+    decision: str,
+    merges_since: int,
+) -> None:
+    """D7, D14, D19: in shadow the step logs ONE NOTE with the decision
+    and its facts, writes no row for the walk's PR, and the walk merges
+    exactly as today — whatever the decision was (landings unchanged)."""
     world = make_world(tmp_path)
     assert world.seams.queue_mode == QUEUE_MODE == "shadow"
     _script_evidence_run(world, database_id=7100, created_at="2026-12-30T11:00:00Z")
-    # Main moved AFTER the evidence run started -> shadow decides form_batch,
-    # logs it, writes nothing, and still merges.
     world.runner.standing(
         merged_pulls_argv(100),
-        FakeResult(
-            returncode=0,
-            stdout=json.dumps(
-                [
-                    {
-                        "number": 99,
-                        "mergedAt": "2026-12-30T11:30:00Z",
-                        "headRefOid": "a" * 40,
-                    }
-                ]
-            ).encode(),
-        ),
+        FakeResult(returncode=0, stdout=json.dumps(merged_rows).encode()),
     )
+    if in_flight:
+        from harness.queue.store import form_batch
+
+        other, _ = enqueue(
+            world.ledger,
+            pr=1001,
+            branch="dx/other",
+            head_sha="b" * 40,
+            evidence_run_id=7101,
+            evidence_started_at=datetime(2026, 12, 30, 10, 0, 0, tzinfo=UTC),
+            run_id="other-run",
+            singleton=False,
+            clock=world.clock,
+        )
+        form_batch(world.ledger, members=[other], base_sha="b" * 40, clock=world.clock)
     _ship_and_merge_children(world)
 
     spec = RunSpec(plan_path=world.plan_path, chunk=9, no_merge=False)
@@ -375,24 +397,16 @@ def test_shadow_logs_the_decision_and_writes_no_row(tmp_path: Path) -> None:
     assert outcome.state is RunState.DONE
     assert outcome.verdict is Verdict.COMPLETED
 
-    # The guarded merge argv ran exactly once despite form_batch in shadow.
-    assert [argv for argv in world.runner.calls if argv == merge_argv(ISSUE)] != []
-    assert len([argv for argv in world.runner.calls if argv == merge_argv(ISSUE)]) == 1
-
-    # No queue_entry row written in shadow mode.
-    assert world.ledger.execute("SELECT COUNT(*) FROM queue_entry").fetchone()[0] == 0
-    notes = [
-        event.data
-        for event in show_events(world.home)
-        if event.kind is EventKind.NOTE and event.data.get("verb") == "dispatch.queue"
-    ]
+    # The guarded merge argv ran exactly once whatever the decision was.
+    merges = [argv for argv in world.runner.calls if argv == merge_argv(ISSUE)]
+    assert len(merges) == 1
+    assert get_entry(world.ledger, ISSUE) is None
+    notes = _queue_notes(world, action="decide")
     assert len(notes) == 1
-    assert notes[0]["action"] == "decide"
     assert notes[0]["mode"] == "shadow"
-    assert notes[0]["decision"] == "form_batch"
+    assert notes[0]["decision"] == decision
     assert notes[0]["evidence_run"] == 7100
-    assert notes[0]["merges_since"] == 1
-    assert notes[0]["batch_id"] is None
+    assert notes[0]["merges_since"] == merges_since
 
 
 def test_shadow_no_evidence_logs_note_and_merges(tmp_path: Path) -> None:
