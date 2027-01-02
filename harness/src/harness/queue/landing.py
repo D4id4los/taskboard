@@ -9,7 +9,7 @@ seams (design §3).
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Literal
@@ -39,6 +39,7 @@ from harness.queue.rows import BatchState, EntryState, QueueBatch, QueueEntry
 from harness.queue.seams import QueueSeams, queue_note
 from harness.queue.store import (
     BatchPatch,
+    EntryPatch,
     abort_batch,
     advance_turn,
     eject_entry,
@@ -344,11 +345,23 @@ def land_member(
         return Parked()
 
 
-def _landing_attempt(seams: QueueSeams, batch: QueueBatch, entry: QueueEntry) -> LandingOutcome:
-    """§7's outcome table over one ``pr_merge`` call, then the
-    post-landing step."""
+def _merge_outcome(
+    seams: QueueSeams,
+    entry: QueueEntry,
+    *,
+    batch_id: int | None,
+    landed: Callable[[], LandingOutcome],
+    refused: Callable[[str, str], LandingOutcome],
+) -> LandingOutcome:
+    """§7's outcome table over ONE ``pr_merge`` call, shared by the batch
+    landing and the direct landing so the two never classify a typed
+    exit differently. ``landed`` runs after a confirmed merge — or a
+    racing actor's; ``refused`` receives the ejection's reason and
+    evidence when a guard stopped the landing. Could-not-check parks:
+    the ledger is untouched and the next actor completes the landing
+    (P3). ``Usage``/``Tooling`` are a harness bug and propagate."""
     try:
-        landed = pr_merge(
+        merged = pr_merge(
             seams.client,
             seams.runner,
             seams.watch_script,
@@ -360,68 +373,93 @@ def _landing_attempt(seams: QueueSeams, batch: QueueBatch, entry: QueueEntry) ->
         )
     except PrNotOpen as closed:
         if closed.state == "MERGED":
-            # A racing actor landed it: verify and record (§7 row 2) —
-            # one merge argv, never a second.
-            return after_landing(seams, batch, entry)
-        return _stop_ejected(seams, batch, entry, reason="pr_closed", detail=closed.state)
+            return landed()
+        return refused("pr_closed", closed.state)
     except HeadDrifted as drifted:
-        return _stop_ejected(
-            seams, batch, entry, reason="head_moved", detail=_eject_detail(drifted)
-        )
+        return refused("head_moved", _eject_detail(drifted))
     except (Draft, BaseNotMain, RequiredChecksUnknown, ChecksPending, ChecksFailing) as guard:
-        return _stop_ejected(
-            seams, batch, entry, reason=type(guard).__name__, detail=_eject_detail(guard)
-        )
-    except MergeRefused as refused:
-        return _stop_ejected(
-            seams, batch, entry, reason="merge_refused", detail=_eject_detail(refused)
-        )
+        return refused(type(guard).__name__, _eject_detail(guard))
+    except MergeRefused as refused_merge:
+        return refused("merge_refused", _eject_detail(refused_merge))
     except MergeStateNotClean as lag:
         queue_note(
             seams,
-            {"action": "lag", "batch_id": batch.batch_id, "pr": entry.pr, "state": lag.state},
+            {"action": "lag", "batch_id": batch_id, "pr": entry.pr, "state": lag.state},
         )
         return Lag()
     except MainRed as red:
         queue_note(
             seams,
-            {
-                "action": "main_red",
-                "batch_id": batch.batch_id,
-                "pr": entry.pr,
-                "run_id": red.run_id,
-            },
+            {"action": "main_red", "batch_id": batch_id, "pr": entry.pr, "run_id": red.run_id},
         )
         return RedWait()
     except WatchTimedOut:
         queue_note(
             seams,
-            {
-                "action": "park",
-                "batch_id": batch.batch_id,
-                "pr": entry.pr,
-                "reason": "merge_unconfirmed",
-            },
+            {"action": "park", "batch_id": batch_id, "pr": entry.pr, "reason": "merge_unconfirmed"},
         )
         return Unconfirmed()
     except Transport:
         queue_note(
             seams,
-            {
-                "action": "park",
-                "batch_id": batch.batch_id,
-                "pr": entry.pr,
-                "reason": "could_not_check",
-            },
+            {"action": "park", "batch_id": batch_id, "pr": entry.pr, "reason": "could_not_check"},
         )
         return Parked()
-    if not landed.merged:
+    if not merged.merged:
         # The confirmation watch read the member PR CLOSED: the merge
         # child ran, nothing landed. ``pr_merge`` returns rather than
         # raises here (the walk fails the run as ``merge_unconfirmed``)
         # — the ``pr_closed`` row read late, never a landing.
-        return _stop_ejected(seams, batch, entry, reason="pr_closed", detail="CLOSED")
-    return after_landing(seams, batch, entry)
+        return refused("pr_closed", "CLOSED")
+    return landed()
+
+
+def _landing_attempt(seams: QueueSeams, batch: QueueBatch, entry: QueueEntry) -> LandingOutcome:
+    """The batch landing: a refusal ejects the member and stops the
+    sequence after it (design D6); a confirmed merge runs the
+    post-landing step."""
+    return _merge_outcome(
+        seams,
+        entry,
+        batch_id=batch.batch_id,
+        landed=lambda: after_landing(seams, batch, entry),
+        refused=lambda reason, detail: _stop_ejected(
+            seams, batch, entry, reason=reason, detail=detail
+        ),
+    )
+
+
+def land_directly(seams: QueueSeams, entry: QueueEntry) -> LandingOutcome:
+    """A lone walk-less entry's direct landing (design D1, chunk-4 plan
+    D15): the same ``pr_merge`` call and the same outcome table as a
+    batch landing, with no batch behind it — a confirmed merge records
+    the entry landed, a refusal ejects it with the guard's evidence."""
+    queue_note(seams, {"action": "land", "batch_id": None, "pr": entry.pr, "direct": True})
+    return _merge_outcome(
+        seams,
+        entry,
+        batch_id=None,
+        landed=lambda: record_direct_landed(seams, entry),
+        refused=lambda reason, detail: _eject_direct(seams, entry, reason=reason, detail=detail),
+    )
+
+
+def _eject_direct(seams: QueueSeams, entry: QueueEntry, *, reason: str, detail: str) -> Ejected:
+    """A refused direct landing ejects the waiting entry — one
+    conditional UPDATE carrying the refusal as evidence."""
+    transition_entry(
+        seams.ledger,
+        entry.pr,
+        sources=frozenset({EntryState.WAITING}),
+        target=EntryState.EJECTED,
+        clock=seams.clock,
+        patch=EntryPatch(eject_reason=reason, eject_detail=detail),
+    )
+    queue_note(
+        seams,
+        {"action": "eject", "batch_id": None, "pr": entry.pr, "reason": reason, "detail": detail},
+    )
+    return Ejected(reason=reason, pr=entry.pr)
 
 
 def after_landing(seams: QueueSeams, batch: QueueBatch, entry: QueueEntry) -> LandingOutcome:

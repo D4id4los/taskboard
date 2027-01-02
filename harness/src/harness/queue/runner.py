@@ -18,24 +18,10 @@ from harness.config import QUEUE_POLL_LIMIT, QUEUE_POLL_SECONDS, TURN_SECONDS
 from harness.dispatch.orchestrator import MAIN_RED_POLL_LIMIT
 from harness.errors import Usage
 from harness.gh.client import Transport
-from harness.pr.merge import (
-    BaseNotMain,
-    ChecksFailing,
-    ChecksPending,
-    Draft,
-    HeadDrifted,
-    MainRed,
-    MergeRefused,
-    MergeStateNotClean,
-    PrNotOpen,
-    RequiredChecksUnknown,
-    pr_merge,
-)
-from harness.pr.merge_watch import WatchTimedOut
 from harness.queue.advance import advance
 from harness.queue.build import QUEUE_ACTOR
 from harness.queue.decisions import Decision, decide_entry, formation_plan
-from harness.queue.errors import BatchInFlight, MemberNotWaiting, TreeUnreadable
+from harness.queue.errors import BatchInFlight, MemberNotWaiting
 from harness.queue.facts import read_snapshot
 from harness.queue.finalize import Done, finalize
 from harness.queue.finalize import FinalizePending as _OutcomePending
@@ -52,8 +38,8 @@ from harness.queue.landing import (
     admit_for_landing,
     after_landing,
     finish_stop,
+    land_directly,
     land_member,
-    record_direct_landed,
 )
 from harness.queue.outcomes import (
     Aborted as AdvanceAborted,
@@ -66,12 +52,10 @@ from harness.queue.outcomes import (
 from harness.queue.rows import BatchState, EntryState, QueueBatch, QueueEntry
 from harness.queue.seams import QueueSeams, queue_note
 from harness.queue.store import (
-    EntryPatch,
     batch_in_flight,
     finalize_pending_batches,
     form_batch,
     get_entry,
-    transition_entry,
     waiting_entries,
 )
 from harness.queue.trees import read_main_position
@@ -230,85 +214,15 @@ def _direct_landing(seams: QueueSeams, entry: QueueEntry) -> PollOutcome:
     """Direct landing for a lone walk-less waiting entry (stage-1 chunk-4
     plan D15): re-reads ``read_snapshot`` immediately before the merge
     call; if ``main`` moved under it, leaves the entry ``waiting`` and
-    returns ``Idle`` so the next poll forms a batch; otherwise calls the
-    unchanged ``pr_merge`` through the outcome table."""
+    returns ``Idle`` so the next poll forms a batch; otherwise lands
+    through the shared landing table."""
     fresh = get_entry(seams.ledger, entry.pr)
     if fresh is None or fresh.state is not EntryState.WAITING or fresh.run_id is not None:
         return Idle()
     snapshot = read_snapshot(seams, evidence_started_at=fresh.evidence_started_at)
     if decide_entry(fresh, snapshot) is not Decision.DIRECT:
         return Idle()
-    queue_note(seams, {"action": "land", "batch_id": None, "pr": fresh.pr, "direct": True})
-    try:
-        merged = pr_merge(
-            seams.client,
-            seams.runner,
-            seams.watch_script,
-            fresh.pr,
-            verified_sha=fresh.head_sha,
-            sleeper=seams.sleeper,
-            clock=seams.clock,
-            store=seams.store,
-        )
-    except PrNotOpen as closed:
-        if closed.state == "MERGED":
-            return record_direct_landed(seams, fresh)
-        return _eject_direct(seams, fresh, reason="pr_closed", detail=closed.state)
-    except HeadDrifted as drifted:
-        return _eject_direct(seams, fresh, reason="head_moved", detail=str(drifted.detail()))
-    except (Draft, BaseNotMain, RequiredChecksUnknown, ChecksPending, ChecksFailing) as guard:
-        return _eject_direct(seams, fresh, reason=type(guard).__name__, detail=str(guard.detail()))
-    except MergeRefused as refused:
-        return _eject_direct(seams, fresh, reason="merge_refused", detail=str(refused.detail()))
-    except MergeStateNotClean as lag:
-        queue_note(
-            seams,
-            {"action": "lag", "batch_id": None, "pr": fresh.pr, "state": lag.state},
-        )
-        return Lag()
-    except MainRed as red:
-        queue_note(
-            seams,
-            {"action": "main_red", "batch_id": None, "pr": fresh.pr, "run_id": red.run_id},
-        )
-        return RedWait()
-    except WatchTimedOut:
-        queue_note(
-            seams,
-            {"action": "park", "batch_id": None, "pr": fresh.pr, "reason": "merge_unconfirmed"},
-        )
-        return Unconfirmed()
-    except Transport:
-        queue_note(
-            seams,
-            {"action": "park", "batch_id": None, "pr": fresh.pr, "reason": "could_not_check"},
-        )
-        return Parked()
-    if not merged.merged:
-        return _eject_direct(seams, fresh, reason="pr_closed", detail="CLOSED")
-    return record_direct_landed(seams, fresh)
-
-
-def _eject_direct(seams: QueueSeams, entry: QueueEntry, *, reason: str, detail: str) -> PollOutcome:
-    transition_entry(
-        seams.ledger,
-        entry.pr,
-        sources=frozenset({EntryState.WAITING}),
-        target=EntryState.EJECTED,
-        clock=seams.clock,
-        patch=EntryPatch(eject_reason=reason, eject_detail=detail),
-    )
-    queue_note(
-        seams,
-        {
-            "action": "eject",
-            "batch_id": None,
-            "pr": entry.pr,
-            "reason": reason,
-            "detail": detail,
-        },
-    )
-    return Ejected(reason=reason, pr=entry.pr)
+    return land_directly(seams, fresh)
 
 
 def _drive_waiting_walk_less(seams: QueueSeams) -> PollOutcome:
@@ -369,7 +283,7 @@ def run_once(seams: QueueSeams, *, actor: str = QUEUE_ACTOR) -> PollOutcome:
         if batch.state in (BatchState.BUILDING, BatchState.TESTING):
             return _from_advance(advance(seams, batch.batch_id, actor=actor), batch.batch_id)
         return _from_admission(seams, batch, admit_for_landing(seams, batch.batch_id))
-    except (Transport, TreeUnreadable):
+    except Transport:
         return Parked()
 
 
