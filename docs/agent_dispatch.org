@@ -238,6 +238,26 @@ the evidence did not already show
 proof: the dispatcher's own worktree verification above still happens
 first.
 
+*A classified death is retried, not judged (2027-01-02, #2514)*: when a
+forward stage agent exits with a classified opencode death —
+=output_cap= (the stream's last =step-finish= carries =reason: "length"=)
+or =provider= (the stream's last parseable event is a retryable or
+=Provider*= error) — and its hand-off report block is absent, the walk
+evaluates that trigger before verification and never runs stage gates on
+the dead lane. Instead it re-spawns the stage fresh (=spawn=, never
+=resume=, so neither the output-cap context nor the stalled provider
+context carries over) on the untouched lane (no stash, reset, or
+checkout between attempts), pausing =STAGE_RETRY_DELAY_SECONDS= (60 s)
+through the injected sleeper and carrying the =STAGE_RETRY= prompt part
+plus the =LANDED_STATE= digest when the stage landed. The walk makes at
+most =STAGE_RETRY_MAX= (2) re-spawns per stage per walk, logging one
+=dispatch.stage_retry= NOTE per decision (=outcome: "respawn"= or
+="exhausted"=). Exhaustion fails typed with
+=error_reason: "agent_death:<kind>"= (=agent_death:output_cap= or
+=agent_death:provider=) without running gates; an unclassified death
+without a report or a death whose report block is present still goes
+through verification as before.
+
 * 4. Resume over redo
 
 A stopped agent that retains context (inactivity, quota) is resumed
@@ -245,7 +265,10 @@ with a state-check message ("commit X is landed; continue from Y"),
 not replaced: the replacement re-reads everything and re-derives
 decisions the original already recorded. If resumption is impossible
 (quota exhausted), the fallback is a fresh agent seeded with the
-landed-state summary, not a from-scratch prompt.
+landed-state summary, not a from-scratch prompt. An =agent_death:*=
+failure (like any =verify:*= failure) is refused by =dispatch resume=
+and re-enters through =dispatch run --from <state>=, which clears
+=error_reason= and starts the walk-local retry count afresh.
 
 A transport park (#2465, 2026-12-31): when the harness's GitHub/git
 touch points exhaust their bounded retries mid-walk, the run's row
@@ -466,8 +489,11 @@ here; the digests carry the short forms (§9).
   existing tests keep their scripts (a standing answer on the
   intercept runner, or one fixture helper) — never the implementer's
   decision.
-- *What the harness owes*: a dead stage is re-entered by the walk, not
-  judged by hand — the bounded stage retry with its death
-  classification (#2514) is a harness chunk of its own; until it
-  lands, the dispatcher re-enters with =dispatch run --from <state>=
-  (§4), keeping the lane's commits.
+- *What the harness owes (landed, #2514)*: a forward stage agent that
+  dies a classified opencode death (=output_cap= or =provider=) before
+  writing its hand-off report is re-spawned fresh on the untouched lane
+  by the walk at most =STAGE_RETRY_MAX= (2) times per stage per walk,
+  each decision logged as a =dispatch.stage_retry= NOTE and each
+  exhaustion failing typed as =agent_death:<kind>= without running
+  stage gates (§3). What the harness cannot classify — and every
+  exhaustion — still ends in a =--from= re-entry (§4).

@@ -326,6 +326,22 @@ the operator's ruling), and a kind the roster does not know is
 `ConfigInvalid` at load (#2518: a model whose `high` bursts end turns
 empty is lowered locally, not by editing the ruling).
 
+When a forward stage agent dies a classified opencode death (`output_cap`
+— last `step-finish` carrying `reason: "length"` — or `provider` — a
+trailing retryable or `Provider*` error event) before writing its
+hand-off report block, the walk evaluates the trigger before
+verification (so a died stage never runs the package gates) and re-spawns
+it fresh on the untouched lane up to `STAGE_RETRY_MAX` (2) times per
+stage and walk, pausing `STAGE_RETRY_DELAY_SECONDS` (60 s) through the
+injected sleeper and carrying the `STAGE_RETRY` prompt part (plus
+`LANDED_STATE` when the stage landed). Every retry decision logs one
+`NOTE` event with `verb: "dispatch.stage_retry"` (`outcome: "respawn"`
+or `"exhausted"`); exhaustion fails typed with
+`error_reason: "agent_death:<kind>"` (`agent_death:output_cap` or
+`agent_death:provider`), and re-entry is `dispatch run --from <state>`,
+which starts the walk-local retry count afresh and clears `error_reason`
+via `force_state` (#2514, #2517).
+
 Its optional `[opencode]` table is the stage runner's two provider-side
 levers (2027-01-02, #2514/#2515/#2518), each unset by default — opencode
 runs its own defaults and the child's environment overlay is empty:
