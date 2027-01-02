@@ -561,3 +561,69 @@ the ruleset reads are a standing answer on the intercept runner)
 
 The walk's composition of these doors (chunk 4), `queue add`, the
 merges-into-`main` read, `harness status`, `QUEUE_MODE`.
+
+## 15. Stage-3 amendments (review, 2027-01-02 — the landed shapes win)
+
+Recorded by the stage-3 review; chunk 4's planner reads these as the
+binding shapes (the sections above keep their original wording).
+
+1. **§7 gains a row, and the call's verdict is read.** `pr_merge`
+   *returns* `MergeOutcome(merged=False)` when the confirmation watch
+   reads the member PR `CLOSED` (nothing is raised). That is the
+   `pr_closed` ejection row read late — ejected, the sequence stopped —
+   never a landing: before this amendment the returned value was
+   ignored, and a closed member was recorded `landed` with a false
+   `tree_mismatch`. The walk's own arm fails the run as
+   `merge_unconfirmed` for the same fact.
+2. **D12 has a fourth crash shape.** A landing-phase stop is two
+   writes (`eject_entry`, then `abort_batch`); an actor dying between
+   them left an `EJECTED` entry at the turn of a live batch, which the
+   admission reported as `QueueRowDrift` — every poll, a wedged queue.
+   `admit_for_landing` now returns `Admission(kind="stop_due")` for it
+   and the public `finish_stop(seams, batch, entry)` completes the stop
+   (the evidence read fresh from the row); `_stop_ejected` is the
+   ejection write followed by that same function. The runner routes
+   `stop_due` to it.
+3. **Every stop finalizes the dead batch (D9's intent).** The three
+   stops — a landing-phase ejection, a `landing_tree_mismatch`, and
+   `main_moved` behind a landed prefix (D13's requeue, which previously
+   left the batch PR open) — call `finalize` through
+   `finalize_stopped(seams, batch_id, members=…)`, not
+   `retire_batch_pr`: a failed close marks the batch
+   `finalize_pending`, so the widened readers list it and the next poll
+   retries, where the NOTE-only retire leaked an open PR that no verb
+   could close (`queue abort` refuses a terminal batch). The one
+   shared `close_batch_pr` (in `queue/retire.py`) issues the comment
+   and the close; `retire_batch_pr` (NOTE policy) and `finalize`
+   (pending policy) both call it. D17's last sentence is landed:
+   `queue abort` comments on the PR through the same function.
+4. **The closing comment names the returned members.** A stop returns
+   members before the comment renders, and they have left the batch by
+   then: `write_finalize_comment` and `finalize` take the member list
+   read BEFORE the abort (`members=None` reads the ledger — a landed
+   sequence still holds every member). The comment is pinned by two
+   goldens (`tests/goldens/queue_finalize_comment_{landed,aborted}.md`).
+5. **The first turn's clock starts at green (D5).** Only
+   `advance_turn` wrote `next_since`, so the first member of every
+   batch held a `NULL` turn start — "reads as age zero" — and a
+   walk-driven first member was never proxy-due; a dead walk stalled
+   the batch. `_mark_green` stamps `next_since` now. The `NULL` read
+   stays as a defensive shape.
+6. **D15/D16, the loop's classes.** A poll is terminal (drained — only
+   with nothing in flight —, ejected, aborted, an unconfirmed merge
+   parked), progress, or a wait of one of four classes: `lag`, `red`,
+   `check` (could-not-check, a finalize that could not complete) and
+   `held` (a batch is in flight and nothing is this actor's to do — a
+   turn a live walk holds, a lost claim). Every wait counts toward
+   `QUEUE_POLL_LIMIT`; before this amendment any `Idle` poll returned
+   "drained" with the batch in flight (walk-less members behind a
+   walk-driven one lost their driver), a pending finalize reset the
+   counts (a failing close looped forever), and a tree mismatch — an
+   abort of the batch — reported exit 0; it reports `aborted` exit 3
+   with reason `landing_tree_mismatch` now. `--once` maps a wait to
+   `parked` exit 2 with the class's reason (`merge_state_lag`,
+   `main_red`, `could_not_check`, `queue_wait`) — "drained only when
+   nothing is due" — and progress to `drained` exit 0 as recorded.
+   `Ejected` carries the member's `pr`: the `harness/queue/run`
+   document names the ejected member and its reason, never the batch
+   PR (the golden is unchanged: the drained table).
