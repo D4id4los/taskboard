@@ -51,6 +51,7 @@ from harness.queue.store import (
     members_of,
     record_park,
     release_claim,
+    renumber_members,
     set_finalize_pending,
     split_batch,
     transition_batch,
@@ -833,6 +834,54 @@ def test_eject_entry_reports_its_change(tmp_path: Path) -> None:
     assert ejected.state is EntryState.EJECTED
     assert ejected.eject_reason == "conflict"
     assert ejected.eject_detail == "pick failed"
+    conn.close()
+
+
+def test_eject_entry_leaving_the_batch_clears_its_assignment(tmp_path: Path) -> None:
+    # A member ejected from a batch that goes on without it (chunk-2
+    # plan §15): the evidence stays, the assignment goes — the batch's
+    # members are then exactly the members still in it.
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _batch_fixture(conn)
+    assert (
+        eject_entry(
+            conn, 11, reason="conflict", detail="pick failed", clock=_CLOCK, leave_batch=True
+        )
+        is True
+    )
+    ejected = get_entry(conn, 11)
+    assert ejected is not None
+    assert ejected.state is EntryState.EJECTED
+    assert ejected.eject_reason == "conflict"
+    assert ejected.batch_id is None
+    assert ejected.position is None
+    assert [entry.pr for entry in members_of(conn, batch.batch_id)] == [22]
+    conn.close()
+
+
+def test_renumber_members_follows_the_named_order_for_batched_members_only(
+    tmp_path: Path,
+) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _batch_fixture(conn)  # 11 at position 1, 22 at position 2
+    _enqueue(conn, pr=33)  # waiting elsewhere — never a member
+    # 11 left at the build: 22 is now first.
+    assert renumber_members(conn, batch.batch_id, [22], clock=_CLOCK) == 1
+    survivor = get_entry(conn, 22)
+    assert survivor is not None
+    assert survivor.position == 1
+    # A named PR that is not a batched member of this batch moves nothing
+    # and is not counted.
+    assert renumber_members(conn, batch.batch_id, [22, 33], clock=_CLOCK) == 1
+    outsider = get_entry(conn, 33)
+    assert outsider is not None
+    assert outsider.position is None
+    assert outsider.state is EntryState.WAITING
+    assert renumber_members(conn, batch.batch_id, [22, 11], clock=_CLOCK) == 2
+    positions = {entry.pr: entry.position for entry in members_of(conn, batch.batch_id)}
+    assert positions == {22: 1, 11: 2}
     conn.close()
 
 

@@ -165,3 +165,16 @@ def lease_is_live(path: Path, proc_root: Path) -> bool:
     if lease is None:
         return False
     return is_live(lease, proc_root)
+
+
+def release_lease(home: Path, slug: str) -> bool:
+    """Remove one lease ticket and report whether a file was removed
+    (chunk-2 plan D6): the actor releases its OWN ticket before a
+    guarded teardown — releasing one's own ticket is not stealing from
+    a live holder (#1110). An absent ticket reports False; any other
+    OSError is loud."""
+    try:
+        lease_path(home, slug).unlink()
+    except FileNotFoundError:
+        return False
+    return True
