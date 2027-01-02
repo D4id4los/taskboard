@@ -1367,7 +1367,10 @@ def test_queue_ejected_conflict_moves_to_fixup_running_with_the_rebase_task(
     assert outcome.state is RunState.READY_FOR_MERGE
     assert outcome.verdict is Verdict.PARKED
     assert world.agent.spawn_count("fixer") == 1
-    # Verify transition event recorded QUEUE_EJECTED with outcome='conflict'.
+    # The ejection counted on the existing fixup_attempts bound (D8).
+    row = get_run(world.ledger, run.run_id)
+    assert row is not None and row.fixup_attempts == 1
+    # The transition event records QUEUE_EJECTED with outcome 'conflict'.
     transitions = [
         ev.data
         for ev in show_events(world.home)
