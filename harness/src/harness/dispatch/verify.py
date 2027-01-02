@@ -112,6 +112,15 @@ def _dirty_files(runner: SubprocessRunner, worktree: Path) -> tuple[str, ...]:
     )
 
 
+def report_is_missing(final_text: str | None) -> bool:
+    """True iff ``final_text`` lacks a hand-off report block — the exact
+    predicate of ``_parsed_report``'s ``REPORT_MISSING`` finding, derived
+    from it so the two cannot drift (stage-retry plan D2: a malformed
+    block IS present and is judged by verification, never retried)."""
+    finding, _ = _parsed_report(final_text)
+    return finding is not None and finding.kind is FindingKind.REPORT_MISSING
+
+
 def _parsed_report(final_text: str | None) -> tuple[Finding | None, StageReport | None]:
     """The hand-off block's fate: the typed finding (missing or
     malformed) or the parsed report."""

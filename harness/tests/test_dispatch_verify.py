@@ -19,6 +19,7 @@ from harness.dispatch.verify import (
     Finding,
     FindingKind,
     StageFacts,
+    report_is_missing,
     verify_pr_facts,
     verify_stage,
 )
@@ -419,3 +420,23 @@ def test_evidence_block_forwarded_verbatim(repo: Path, tmp_path: Path) -> None:
     assert report.tests_added == 3
     assert report.goldens_touched == ()
     assert report.deviations == ()
+
+
+def test_report_is_missing_predicate() -> None:
+    """Stage-retry plan D2: ``report_is_missing`` agrees with
+    ``_parsed_report``'s ``REPORT_MISSING`` finding."""
+    from harness.dispatch.verify import _parsed_report
+
+    cases: tuple[str | None, ...] = (
+        None,
+        "",
+        "plain prose with no block",
+        "```text\nharness_stage_report:\n  v: 1\n```",
+        "```yaml\nother_key: 1\n```",
+        "```yaml\nharness_stage_report: [\n```",
+        _report_text(),
+    )
+    for text in cases:
+        finding, _ = _parsed_report(text)
+        expected = finding is not None and finding.kind is FindingKind.REPORT_MISSING
+        assert report_is_missing(text) is expected
