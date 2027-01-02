@@ -26,6 +26,7 @@ from harness.dispatch.ledger import (
     TransitionDenied,
     apply_transition,
     connect,
+    force_state,
     get_or_create_run,
     get_run,
     latest_stage_run,
@@ -385,3 +386,49 @@ def test_transition_table_carries_the_queue_ejected_rows(
             run_id=run.run_id,
             event=DispatchEvent(DispatchEventKind.QUEUE_EJECTED, outcome="other"),
         )
+
+
+def test_force_state_clears_error_reason(conn: sqlite3.Connection, store: EventStore) -> None:
+    """#2517 / stage-retry D8: ``force_state`` clears ``error_reason`` to
+    NULL on re-entry, and a subsequent non-failing transition keeps it
+    ``None``."""
+    run = _make_run(conn)
+    failed = apply_transition(
+        conn,
+        store=store,
+        clock=_CLOCK,
+        run_id=run.run_id,
+        event=DispatchEvent(DispatchEventKind.FAIL, reason="verify:NoCommits"),
+    )
+    assert failed.state is RunState.FAILED
+    assert failed.error_reason == "verify:NoCommits"
+
+    forced = force_state(
+        conn,
+        store=store,
+        clock=_CLOCK,
+        run_id=run.run_id,
+        target=RunState.PREPARED,
+        event_note="from_entry",
+    )
+    assert forced.state is RunState.PREPARED
+    assert forced.error_reason is None
+
+    spawned = apply_transition(
+        conn,
+        store=store,
+        clock=_CLOCK,
+        run_id=run.run_id,
+        event=DispatchEvent(DispatchEventKind.AGENT_SPAWN, stage=1),
+    )
+    assert spawned.error_reason is None
+
+    verified = apply_transition(
+        conn,
+        store=store,
+        clock=_CLOCK,
+        run_id=run.run_id,
+        event=DispatchEvent(DispatchEventKind.STAGE_VERIFIED, stage=1),
+    )
+    assert verified.state is RunState.STAGE1_VERIFIED
+    assert verified.error_reason is None
