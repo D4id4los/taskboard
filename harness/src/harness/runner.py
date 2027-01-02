@@ -64,7 +64,12 @@ class RealRunner:
 
 
 class FakeRunner:
-    """Replays scripted results in order and records every call."""
+    """Replays scripted results in order and records every call.
+
+    The script is installed by the constructor or by :meth:`replay` —
+    never by assigning ``_scripted``: that leaves the cursor where the
+    previous script was consumed, so the next call runs dry.
+    """
 
     def __init__(self, scripted: Sequence[FakeResult]) -> None:
         self._scripted = list(scripted)
@@ -76,6 +81,8 @@ class FakeRunner:
         self.calls.append(list(argv))
         self.cwds.append(cwd)
         if self._cursor >= len(self._scripted):
+            # Consumed: a fresh script needs replay(), which rewinds
+            # the cursor together with it.
             raise Tooling("FakeRunner ran dry: script another result")
         result = self._scripted[self._cursor]
         self._cursor += 1
@@ -85,3 +92,16 @@ class FakeRunner:
             stdout=result.stdout,
             stderr=result.stderr,
         )
+
+    def replay(self, scripted: Sequence[FakeResult]) -> None:
+        """Install ``scripted`` as the script to serve next, from its
+        first result, however far the previous script was consumed.
+
+        After :meth:`replay` the next ``len(scripted)`` :meth:`run`
+        calls return those results in order, each stamped with the
+        caller's argv, and the call after them raises :class:`Tooling`.
+        The record — ``calls`` and ``cwds`` — is kept: it holds what
+        happened, and this changes only what happens next.
+        """
+        self._scripted = list(scripted)
+        self._cursor = 0
