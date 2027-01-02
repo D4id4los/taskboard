@@ -434,6 +434,16 @@ jobs:
         # *-test.sh must run here (#1675).
         run: bash tests/scripts/mutation-accepted-carry-test.sh
 
+      - name: CI Timing-Report Fixture Test
+        # Pins scripts/ci-timing-report.py (the CI cycle-time plan's
+        # phase 4 item 1, #2500): the pure core's self-test (lanes,
+        # nearest-rank percentiles, the verdict table) plus the CLI's
+        # exit-code contract over a fake gh (0 ok · 1 slow · 0 with
+        # --verdict-out · 2 could-not-check, which never reads green) —
+        # python, invisible to the cargo gates; every tests/scripts/
+        # *-test.sh must run here (#1675).
+        run: bash tests/scripts/ci-timing-report-test.sh
+
       - name: Mutants-Gate Tree-Audit Fixture Test
         # Pins scripts/mutants-gate.sh's post-run tree audit (#2126):
         # the pre-run snapshot gated on the exact --in-place token, the
