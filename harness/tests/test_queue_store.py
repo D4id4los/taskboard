@@ -786,6 +786,48 @@ def test_finalize_pending_then_finalize(tmp_path: Path) -> None:
     conn.close()
 
 
+def test_finalize_pending_readers_cover_the_terminal_states(tmp_path: Path) -> None:
+    """D9's widening (chunk-3 plan): an aborted batch whose close failed
+    late carries ``finalize_pending`` and is listed and cleared like a
+    landed one — its state is kept, only the note goes."""
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _testing_batch(conn, prs=(11,))
+    conn.execute(
+        "UPDATE queue_batch SET state = ?, note = ? WHERE batch_id = ?",
+        (BatchState.ABORTED.value, "finalize_pending", batch.batch_id),
+    )
+    pending = finalize_pending_batches(conn)
+    assert [row.batch_id for row in pending] == [batch.batch_id]
+    assert finalize_batch(conn, batch.batch_id, clock=_CLOCK) is True
+    row = get_batch(conn, batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.ABORTED  # the state is kept
+    assert row.note is None
+    assert finalize_pending_batches(conn) == []
+    conn.close()
+
+
+def test_finalize_pending_readers_skip_a_noteless_aborted_batch(tmp_path: Path) -> None:
+    """The abort reason is evidence, not a pending close: a terminal
+    batch without the ``finalize_pending`` note is never listed and its
+    note survives a finalize call."""
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _testing_batch(conn, prs=(11,))
+    conn.execute(
+        "UPDATE queue_batch SET state = ?, note = ? WHERE batch_id = ?",
+        (BatchState.ABORTED.value, "landing_tree_mismatch", batch.batch_id),
+    )
+    assert finalize_pending_batches(conn) == []
+    assert finalize_batch(conn, batch.batch_id, clock=_CLOCK) is False
+    row = get_batch(conn, batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.ABORTED
+    assert row.note == "landing_tree_mismatch"
+    conn.close()
+
+
 def _waiting(pr: int) -> QueueEntry:
     """A minimal waiting row; red_batch_rule reads only the count."""
     return QueueEntry(

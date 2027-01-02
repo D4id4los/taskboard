@@ -185,6 +185,8 @@ def _abort_seams(tmp_path: Path) -> tuple[InterceptRunner, Seams]:
 
 
 def _script_open_pr(runner: InterceptRunner) -> None:
+    """The retire's gh children: the PR state read, then — for an OPEN
+    PR — the closing comment and the close."""
     runner.script(
         "gh",
         [
@@ -194,6 +196,7 @@ def _script_open_pr(runner: InterceptRunner) -> None:
                     {"number": 55, "title": "queue: #101 → main", "state": "OPEN"}
                 ).encode(),
             ),
+            FakeResult(returncode=0),
             FakeResult(returncode=0),
         ],
     )
@@ -227,7 +230,17 @@ def test_queue_abort_closes_the_pr_once_and_deletes_the_branch(
     assert closes == [
         ["gh", "pr", "close", "55", "--repo", "D4id4los/taskboard", "--delete-branch"]
     ]
+    assert not [c for c in runner.calls if c[:3] == ["gh", "pr", "merge"]]
     assert git_out("branch", "--list", f"queue/{batch.batch_id}", cwd=seams.main_checkout) == ""
+    # The PR was commented on first (chunk-3 plan D17): the body rides
+    # --body-file, never argv, and names the members the abort returned.
+    comments = [c for c in runner.calls if c[:3] == ["gh", "pr", "comment"]]
+    assert len(comments) == 1
+    assert comments[0][4:6] == ["--repo", "D4id4los/taskboard"]
+    body = Path(comments[0][comments[0].index("--body-file") + 1]).read_text(encoding="utf-8")
+    rows = [line for line in body.splitlines() if line.startswith("| ")]
+    assert {int(line.split("|")[2].strip().lstrip("#")) for line in rows[1:]} == {101, 102}
+    assert "queue abort" in body
 
 
 def test_queue_abort_refuses_unknown_batch(

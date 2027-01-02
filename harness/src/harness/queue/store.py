@@ -747,8 +747,11 @@ def set_finalize_pending(conn: sqlite3.Connection, batch_id: int, *, clock: Cloc
 def finalize_batch(conn: sqlite3.Connection, batch_id: int, *, clock: Clock) -> bool:
     """The finalize (design D6's after-the-last-member step): a
     ``green``/``landing`` batch ends ``landed`` with the note cleared;
-    a ``finalize_pending`` batch clears its note. A landed, note-less
-    batch is already finished — False."""
+    a ``finalize_pending`` batch clears its note — chunk-3 plan D9
+    widened the pending path to the three terminal states, so an
+    aborted/split batch whose close failed late completes too (its
+    state is kept). A terminal, note-less batch is already finished —
+    False."""
     stamp = clock.now().isoformat()
     direct = conn.execute(
         "UPDATE queue_batch SET state = ?, note = NULL, updated_at = ? "
@@ -763,20 +766,29 @@ def finalize_batch(conn: sqlite3.Connection, batch_id: int, *, clock: Clock) -> 
     ).rowcount
     if direct > 0:
         return True
+    placeholders = ", ".join("?" * len(BATCH_TERMINAL))
     pending = conn.execute(
-        "UPDATE queue_batch SET note = NULL, updated_at = ? "
-        "WHERE batch_id = ? AND state = ? AND note = ?",
-        (stamp, batch_id, BatchState.LANDED.value, "finalize_pending"),
+        f"UPDATE queue_batch SET note = NULL, updated_at = ? "
+        f"WHERE batch_id = ? AND state IN ({placeholders}) AND note = ?",
+        (
+            stamp,
+            batch_id,
+            *(state.value for state in BATCH_TERMINAL),
+            "finalize_pending",
+        ),
     ).rowcount
     return pending > 0
 
 
 def finalize_pending_batches(conn: sqlite3.Connection) -> list[QueueBatch]:
-    """The landed batches still carrying ``finalize_pending``, oldest
-    first (plan §6) — ``queue run`` retries their closes."""
+    """The batches still carrying ``finalize_pending``, oldest first
+    (plan §6) — ``queue run`` retries their closes. Chunk-3 plan D9
+    widened the reader to the three terminal states: a batch that ends
+    aborted or split with a landed prefix also has a PR to close."""
+    placeholders = ", ".join("?" * len(BATCH_TERMINAL))
     rows = conn.execute(
-        f"SELECT {_BATCH_COLUMNS} FROM queue_batch WHERE state = ? AND note = ? "
-        "ORDER BY created_at, batch_id",
-        (BatchState.LANDED.value, "finalize_pending"),
+        f"SELECT {_BATCH_COLUMNS} FROM queue_batch WHERE state IN ({placeholders}) "
+        "AND note = ? ORDER BY created_at, batch_id",
+        (*(state.value for state in BATCH_TERMINAL), "finalize_pending"),
     ).fetchall()
     return [_batch_of(row) for row in rows]
