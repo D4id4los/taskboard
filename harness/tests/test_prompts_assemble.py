@@ -10,8 +10,15 @@ from pathlib import Path
 
 import pytest
 
+from harness.dispatch.agents import AgentDeath, AgentDeathKind
 from harness.errors import HarnessError
-from harness.prompts.assemble import COMPRESSED_NOTE, PromptNotFound, build_prompt
+from harness.prompts.assemble import (
+    COMPRESSED_NOTE,
+    KIND_RETRY,
+    PromptNotFound,
+    build_prompt,
+    render_retry_note,
+)
 from harness.prompts.dispatch_plan import ParsedDispatchPlan, parse_dispatch_plan
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -119,3 +126,50 @@ def test_compressed_note_part() -> None:
     assert with_note.parts[1].text == COMPRESSED_NOTE
     assert "<<<COMPRESSED\n" in with_note.text
     assert with_note.text.index("COMPRESSED>>>") < with_note.text.index("<<<CHUNK_PROMPT")
+
+
+def test_build_prompt_places_the_retry_part_after_landed_state() -> None:
+    plan = _plan()
+    assert KIND_RETRY == "STAGE_RETRY"
+    bare = build_prompt(
+        plan, chunk=7, stage=3, evidence="E", landed="L", bundle="B", discipline="D"
+    )
+    assert KIND_RETRY not in [part.kind for part in bare.parts]
+    full = build_prompt(
+        plan,
+        chunk=7,
+        stage=3,
+        evidence="E",
+        landed="L",
+        retry="R",
+        bundle="B",
+        discipline="D",
+    )
+    assert [part.kind for part in full.parts] == [
+        "DISCIPLINE",
+        "CHUNK_PROMPT",
+        "EVIDENCE",
+        "LANDED_STATE",
+        "STAGE_RETRY",
+        "FAILURE_BUNDLE",
+    ]
+    assert full.parts[4].text == "R"
+    assert "<<<STAGE_RETRY\nR\nSTAGE_RETRY>>>" in full.text
+
+
+def test_render_retry_note_names_the_attempts() -> None:
+    # Pairwise-distinct numbers and a digit-free detail: every digit in
+    # the note belongs to exactly one argument, so a dropped placeholder
+    # fails its own line.
+    death = AgentDeath(kind=AgentDeathKind.OUTPUT_CAP, detail="finish=length")
+    note = render_retry_note(
+        attempt=1,
+        death=death,
+        next_attempt=2,
+        max_retries=3,
+    )
+    assert str(1) in note
+    assert str(2) in note
+    assert str(3) in note
+    assert death.detail in note
+    assert death.kind.value in note
