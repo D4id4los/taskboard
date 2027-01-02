@@ -562,18 +562,16 @@ def test_status_prs_unknown_row_on_read_failure(
     ]
 
 
-def test_status_queue_section_and_golden(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_status_queue_section(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """Stage-1 chunk-4 plan D17, §8: ``harness status`` includes the
-    ``queue`` JSON section (waiting, ejected, batch summary) and renders
-    both empty-queue ``idle`` and active-batch rows, matching the
-    re-pinned golden."""
-    from harness.dispatch.ledger import connect as ledger_connect
-    from harness.dispatch.ledger import migrate as ledger_migrate
+    ``queue`` JSON section — waiting, ejected, the in-flight batch's
+    summary — for an empty and an active queue, and the summary row
+    renders the active batch (the empty queue's ``idle`` row is the
+    golden `test_status_human_matches_golden` pins byte for byte)."""
     from harness.queue.rows import BatchState, EntryState
     from harness.queue.store import (
         BatchPatch,
+        eject_entry,
         enqueue,
         form_batch,
         mark_landed,
@@ -587,7 +585,7 @@ def test_status_queue_section_and_golden(
         status_summary_rows,
     )
 
-    # 1. Empty queue through CLI: JSON section is empty, human table matches golden.
+    # 1. Empty queue through the CLI: the JSON section is empty.
     empty_dir = tmp_path / "empty"
     empty_dir.mkdir()
     seams_empty = _world(empty_dir, extra_child=_green_status_child())
@@ -600,10 +598,8 @@ def test_status_queue_section_and_golden(
     active_dir.mkdir()
     home = active_dir / "home"
     home.mkdir()
-    ledger = ledger_connect(home / "ledger.db")
-    ledger_migrate(ledger)
-    from harness.clock import FrozenClock
-
+    ledger = connect(home / "ledger.db")
+    migrate(ledger)
     clock = FrozenClock(datetime(2027, 1, 2, 12, 0, 0, tzinfo=UTC))
     e1, _ = enqueue(
         ledger,
@@ -666,8 +662,6 @@ def test_status_queue_section_and_golden(
         target=EntryState.BATCHED,
         clock=clock,
     )
-    from harness.queue.store import eject_entry
-
     eject_entry(ledger, e_ej.pr, reason="conflict", detail="x", clock=clock)
     ledger.close()
 
@@ -702,9 +696,3 @@ def test_status_queue_section_and_golden(
         ),
     )
     assert dict(status_summary_rows(doc_pure))["merge_queue"] == ("2 waiting; batch 7 landing 1/3")
-    # And verify the golden itself shows the idle merge_queue line.
-    golden = (Path(__file__).resolve().parent / "goldens" / "status_summary_table.txt").read_text(
-        encoding="utf-8"
-    )
-    assert "merge_queue" in golden
-    assert "idle" in golden
