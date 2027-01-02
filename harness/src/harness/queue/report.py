@@ -11,8 +11,9 @@ from collections.abc import Mapping
 from dataclasses import asdict
 
 from harness.output import render_table
-from harness.queue.rows import QueueBatch, QueueEntry
+from harness.queue.rows import EntryState, QueueBatch, QueueEntry
 from harness.queue.store import batch_in_flight, ejected_entries, members_of, waiting_entries
+from harness.status import QueueBatchStatus, QueueStatusSection
 
 #: The table's one header row; the CLI renders the same rows. The
 #: queue-specific spelling avoids the worktrees-status name it would
@@ -127,4 +128,26 @@ def status_table(doc: Mapping[str, object]) -> str:
     """The human table over the document — the golden's bytes."""
     return render_table(
         QUEUE_STATUS_HEADERS, queue_status_rows(doc), ascii_mode=False, colour=False
+    )
+
+
+def merge_queue_section(ledger: sqlite3.Connection) -> QueueStatusSection:
+    """The ``queue`` section of ``harness status`` (stage-1 chunk-4 plan
+    D17): the waiting and ejected counts and the in-flight batch's
+    summary — the ledger facts only, read through the store's readers,
+    so the CLI holds none of the arithmetic."""
+    batch = batch_in_flight(ledger)
+    summary: QueueBatchStatus | None = None
+    if batch is not None:
+        members = members_of(ledger, batch.batch_id)
+        summary = QueueBatchStatus(
+            batch_id=batch.batch_id,
+            state=batch.state.value,
+            landed=sum(1 for member in members if member.state is EntryState.LANDED),
+            size=len(members),
+        )
+    return QueueStatusSection(
+        waiting=len(waiting_entries(ledger)),
+        ejected=len(ejected_entries(ledger)),
+        batch=summary,
     )
