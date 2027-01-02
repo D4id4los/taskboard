@@ -217,17 +217,17 @@ def test_main_is_where_batch_expects_table() -> None:
     first = _batch(base_sha=_SHA_B, tips=())
     assert main_is_where_batch_expects(first, 1, MainPosition(sha=_SHA_B, tree="any")) is True
     assert main_is_where_batch_expects(first, 1, MainPosition(sha="c" * 40, tree=_TREE_0)) is False
-    # Position i > 1 is admitted by the TREE of tip i-1: GitHub's
+    # Position i > 1 is admitted by the TREE of position i-1: GitHub's
     # rebase-merge writes new SHAs, so a SHA comparison would refuse
     # every honest landing (plan §7).
-    second = _batch(base_sha=_SHA_B, tips=("tip-1",))
-    assert main_is_where_batch_expects(second, 2, MainPosition(sha="d" * 40, tree="tip-1")) is True
+    second = _batch(base_sha=_SHA_B, tips=("tree-1",))
+    assert main_is_where_batch_expects(second, 2, MainPosition(sha="d" * 40, tree="tree-1")) is True
     assert main_is_where_batch_expects(second, 2, MainPosition(sha="d" * 40, tree="other")) is False
     # A later position reads its OWN predecessor: position 3 the tree of
-    # tip 2, never tip 1's.
-    third = _batch(base_sha=_SHA_B, tips=("tip-1", "tip-2"))
-    assert main_is_where_batch_expects(third, 3, MainPosition(sha="e" * 40, tree="tip-2")) is True
-    assert main_is_where_batch_expects(third, 3, MainPosition(sha="e" * 40, tree="tip-1")) is False
+    # position 2, never position 1's.
+    third = _batch(base_sha=_SHA_B, tips=("tree-1", "tree-2"))
+    assert main_is_where_batch_expects(third, 3, MainPosition(sha="e" * 40, tree="tree-2")) is True
+    assert main_is_where_batch_expects(third, 3, MainPosition(sha="e" * 40, tree="tree-1")) is False
     # An unreadable main position is never "where the batch expects".
     assert main_is_where_batch_expects(first, 1, None) is False
     assert main_is_where_batch_expects(second, 2, None) is False
@@ -239,20 +239,20 @@ def test_main_is_where_batch_expects_table() -> None:
 
 
 def _landable_batch() -> QueueBatch:
-    return _batch(state=BatchState.GREEN, base_sha=_SHA_B, tips=("tip-1",), next_position=2)
+    return _batch(state=BatchState.GREEN, base_sha=_SHA_B, tips=("tree-1",), next_position=2)
 
 
 def test_admit_table() -> None:
     mine = _entry(pr=101, position=2, batch_id=1)
     green = _landable_batch()
     # All three conjuncts hold -> LAND.
-    expect = _snapshot(batch=green, main=MainPosition(sha="e" * 40, tree="tip-1"))
+    expect = _snapshot(batch=green, main=MainPosition(sha="e" * 40, tree="tree-1"))
     assert admit(mine, green, expect) == "LAND"
     assert isinstance(admit(mine, green, expect), str)
     # A landing batch is the live sequence: the next member admits from
     # LANDING (advance_turn moves the batch there after the first turn;
     # the design's D6 sequence then admits member 2).
-    landing = _batch(state=BatchState.LANDING, base_sha=_SHA_B, tips=("tip-1",), next_position=2)
+    landing = _batch(state=BatchState.LANDING, base_sha=_SHA_B, tips=("tree-1",), next_position=2)
     assert admit(mine, landing, expect) == "LAND"
     # The wait reasons, in the design's order.
     assert admit(mine, _batch(state=BatchState.TESTING), expect) == Wait(WaitReason.BATCH_NOT_GREEN)
