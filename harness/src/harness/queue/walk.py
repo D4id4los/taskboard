@@ -9,7 +9,7 @@ transition (design §3).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
@@ -274,6 +274,11 @@ def _shadow_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
         return Proceed()
     evidence, started_at = found
     snapshot = read_snapshot(qseams, evidence_started_at=started_at)
+    # D7 writes no row, so the walk's PR waits only in this decision: it
+    # joins the snapshot's waiting set as the newest, and a lone walk
+    # over an unmoved main decides DIRECT — the count the shadow week
+    # is for (D14).
+    snapshot = replace(snapshot, waiting=(*snapshot.waiting, run.pr))
     batch_id = snapshot.batch.batch_id if snapshot.batch is not None else None
     hypothetical = QueueEntry(
         pr=run.pr,
