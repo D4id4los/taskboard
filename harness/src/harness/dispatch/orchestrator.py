@@ -124,13 +124,14 @@ from harness.prompts.dispatch_plan import (
     parse_dispatch_plan,
 )
 from harness.prompts.templates import load
+from harness.queue.store import get_entry
 from harness.queue.walk import (
     AlreadyMerged,
     Ejected,
     Fail,
     Wait,
     complete_landing,
-    ejection_brief,
+    ejection_fixup,
     queue_step,
 )
 from harness.runner import SubprocessRunner
@@ -1054,29 +1055,41 @@ def _fixup_task(seams: Seams, run: Run) -> Literal["bundle", "rebase"]:
     return "rebase"
 
 
-def _latest_queue_ejection(
-    seams: Seams, run: Run
-) -> tuple[Literal["bundle", "rebase"], str] | None:
-    """When the run's queue entry is currently ``ejected`` for a fixable
-    reason, return ``(task, brief)`` so ``_fixup_round`` takes the
-    queue's evidence directly instead of calling ``_fixup_task`` (D8 —
-    the member PR's own checks are green)."""
-    if run.pr is None:
-        return None
-    from harness.queue.rows import EntryState
-    from harness.queue.store import get_entry
-    from harness.queue.walk import _FIXUP_EJECT_OUTCOMES
+#: The rebase task's dossier (plan §11.5): the fixer's instruction
+#: when the branch conflicts with main and no bundle applies.
+_REBASE_DOSSIER = (
+    "The branch conflicts with main; resolve the rebase"
+    " conflict — the orchestrator pushes the round's commits"
+    " with --force-with-lease after the gates verify clean."
+)
 
-    entry = get_entry(seams.ledger, run.pr)
-    if (
-        entry is None
-        or entry.state is not EntryState.EJECTED
-        or entry.eject_reason not in _FIXUP_EJECT_OUTCOMES
-    ):
-        return None
-    outcome = _FIXUP_EJECT_OUTCOMES[entry.eject_reason]
-    task: Literal["bundle", "rebase"] = "bundle" if outcome == "red" else "rebase"
-    return task, ejection_brief(entry)
+
+def _dossier_text(
+    seams: Seams,
+    run: Run,
+    pr: int,
+    task: Literal["bundle", "rebase"],
+    *,
+    brief: str | None,
+) -> str:
+    """The fixer's dossier for one round: the failure bundle or the
+    rebase sentence, prefixed with the queue ejection's brief when the
+    round follows one (D8)."""
+    if task == "bundle":
+        bundle = pr_bundle(
+            seams.client,
+            seams.runner,
+            seams.script,
+            pr,
+            home=seams.home,
+            store=seams.store,
+            clock=seams.clock,
+            run_id=run.run_id,
+        )
+        base_text = bundle.bundle_path.read_text(encoding="utf-8")
+    else:
+        base_text = _REBASE_DOSSIER
+    return f"{brief}\n\n{base_text}" if brief is not None else base_text
 
 
 def _fixup_round(seams: Seams, run: Run) -> bool:
@@ -1086,55 +1099,21 @@ def _fixup_round(seams: Seams, run: Run) -> bool:
     list): ``--force-with-lease``, always, against the open PR's
     branch. ``True`` when the round pushed clean; a push failure fails
     the run typed (``fixup:<Error>``) and returns False. The bound is
-    checked by the caller."""
-    ejected = _latest_queue_ejection(seams, run)
+    checked by the caller. A round that follows a queue ejection takes
+    the queue's evidence instead of reading the PR's own (green)
+    checks (D8)."""
+    ejected = ejection_fixup(get_entry(seams.ledger, run.pr) if run.pr is not None else None)
     worktree = _worktree_of(run)
     pr = _pr_of(run)
     branch = run.branch
     if branch is None:
         raise Tooling("the run names no branch in a fixup round")
+    brief: str | None = None
     if ejected is not None:
         task, brief = ejected
-        if task == "bundle":
-            bundle = pr_bundle(
-                seams.client,
-                seams.runner,
-                seams.script,
-                pr,
-                home=seams.home,
-                store=seams.store,
-                clock=seams.clock,
-                run_id=run.run_id,
-            )
-            base_text = bundle.bundle_path.read_text(encoding="utf-8")
-            bundle_text = f"{brief}\n\n{base_text}"
-        else:
-            bundle_text = (
-                f"{brief}\n\n"
-                "The branch conflicts with main; resolve the rebase"
-                " conflict — the orchestrator pushes the round's commits"
-                " with --force-with-lease after the gates verify clean."
-            )
     else:
         task = _fixup_task(seams, run)
-        if task == "bundle":
-            bundle = pr_bundle(
-                seams.client,
-                seams.runner,
-                seams.script,
-                pr,
-                home=seams.home,
-                store=seams.store,
-                clock=seams.clock,
-                run_id=run.run_id,
-            )
-            bundle_text = bundle.bundle_path.read_text(encoding="utf-8")
-        else:
-            bundle_text = (
-                "The branch conflicts with main; resolve the rebase"
-                " conflict — the orchestrator pushes the round's commits"
-                " with --force-with-lease after the gates verify clean."
-            )
+    bundle_text = _dossier_text(seams, run, pr, task, brief=brief)
     pull = pull_get(seams.client, pr)
     prompt = _fixup_prompt(bundle_text=bundle_text, pr_url=pull.url or "")
     run = increment_fixup_attempts(seams.ledger, run.run_id)

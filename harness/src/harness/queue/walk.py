@@ -139,6 +139,22 @@ def ejection_brief(entry: QueueEntry) -> str:
     return "\n".join(lines)
 
 
+def ejection_fixup(entry: QueueEntry | None) -> tuple[Literal["bundle", "rebase"], str] | None:
+    """The fixup task and dossier brief for an entry ejected for a
+    fixable reason (D8), else ``None``. The member's own checks are
+    green, so the task never comes from a PR status read:
+    ``red``/``dirty`` take the failure bundle with the ejection's
+    evidence, ``conflict``/``non_linear`` the rebase."""
+    if entry is None or entry.state is not EntryState.EJECTED:
+        return None
+    reason = entry.eject_reason
+    if reason is None or reason not in _FIXUP_EJECT_OUTCOMES:
+        return None
+    outcome = _FIXUP_EJECT_OUTCOMES[reason]
+    task: Literal["bundle", "rebase"] = "bundle" if outcome == "red" else "rebase"
+    return task, ejection_brief(entry)
+
+
 def _classify_ejected(entry: QueueEntry) -> StepOutcome:
     """Classify an ``ejected`` entry per D6/D8."""
     reason = entry.eject_reason or "unknown"
