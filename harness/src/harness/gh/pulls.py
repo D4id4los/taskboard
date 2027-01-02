@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from harness.config import REPOSITORY_SLUG
@@ -219,3 +220,52 @@ def pr_comment_argv(number: int, body_path: Path) -> list[str]:
         "--body-file",
         str(body_path),
     ]
+
+
+_MERGED_PULLS_FIELDS = "number,mergedAt,headRefOid"
+
+
+def merged_pulls_argv(limit: int) -> list[str]:
+    """Recent merges into ``main`` (stage-1 chunk-4 plan D3, §4)."""
+    return [
+        "gh",
+        "pr",
+        "list",
+        "--repo",
+        REPOSITORY_SLUG,
+        "--state",
+        "merged",
+        "--base",
+        "main",
+        "--limit",
+        str(limit),
+        "--json",
+        _MERGED_PULLS_FIELDS,
+    ]
+
+
+def merged_pulls(client: GhClient, *, limit: int = 100) -> tuple[tuple[int, datetime], ...]:
+    """Recent merged pull requests into ``main`` as ``(pr, merged_at)``
+    pairs in wire order (newest first).
+
+    A row without an integer ``number`` or an aware ISO ``mergedAt``
+    raises :class:`Transport` — wire drift is loud, never guessed
+    (stage-1 chunk-4 plan D3). Kept free of ``queue/`` imports so
+    ``queue/facts.py`` maps these pairs onto :class:`MergeEvent`.
+    """
+    rows = rows_of(
+        client.call_json(merged_pulls_argv(limit), write=False),
+        "gh pr list stdout was not a JSON array of objects",
+    )
+    events: list[tuple[int, datetime]] = []
+    for row in rows:
+        number = required_int(row, "number")
+        raw_merged = required_str(row, "mergedAt")
+        try:
+            moment = datetime.fromisoformat(raw_merged)
+        except ValueError as error:
+            raise Transport(f"gh pr row mergedAt is not ISO: {error}") from error
+        if moment.tzinfo is None:
+            raise Transport("gh pr row mergedAt is naive")
+        events.append((number, moment))
+    return tuple(events)
