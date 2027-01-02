@@ -30,7 +30,7 @@ from typing import Literal
 
 from harness.config import QUEUE_BRANCH_PREFIX
 from harness.errors import Refused, Usage
-from harness.gh.client import Transport
+from harness.gh.client import aware_instant
 from harness.gh.pulls import pull_get
 from harness.gh.runs import ci_pull_runs
 from harness.output import render_table
@@ -39,7 +39,7 @@ from harness.queue.decisions import Decision, EnqueueVerdict, decide_entry
 from harness.queue.errors import NoEvidenceRun, NonLinearBranch, QueueBranchRefused
 from harness.queue.facts import evidence_run_of, read_snapshot
 from harness.queue.git import member_is_linear
-from harness.queue.rows import EntryState
+from harness.queue.rows import EntryState, QueueEntry
 from harness.queue.seams import QueueSeams, queue_note
 from harness.queue.store import enqueue
 
@@ -75,18 +75,6 @@ class QueueAddOutcome:
     batch_id: int | None
 
 
-def _evidence_started_at_iso(raw: str | None) -> datetime:
-    if raw is None:
-        raise Transport("evidence run carried no createdAt")
-    try:
-        instant = datetime.fromisoformat(raw)
-    except ValueError as error:
-        raise Transport(f"evidence run createdAt was not ISO: {error}") from error
-    if instant.tzinfo is None:
-        raise Transport("evidence run createdAt was naive")
-    return instant
-
-
 def _plan_of(
     seams: QueueSeams,
     *,
@@ -94,7 +82,6 @@ def _plan_of(
     entry_state: EntryState,
     singleton: bool,
     evidence_started_at: datetime,
-    batch_id: int | None,
     force_batch: bool,
 ) -> PlanKind:
     """Determine the reported plan (``direct`` | ``batch`` | ``waiting``)
@@ -105,8 +92,6 @@ def _plan_of(
         snapshot = read_snapshot(seams)
         return "waiting" if snapshot.batch is not None else "batch"
     snapshot = read_snapshot(seams, evidence_started_at=evidence_started_at)
-    from harness.queue.rows import QueueEntry
-
     probe = QueueEntry(
         pr=pr,
         branch="",
@@ -174,7 +159,7 @@ def queue_add(
             "queue_add", "NoEvidenceRun", {"pr": pr, "head": pull.head_ref_oid}
         )
         raise NoEvidenceRun(pr, pull.head_ref_oid)
-    started_at = _evidence_started_at_iso(evidence.created_at)
+    started_at = aware_instant(evidence.created_at, "createdAt")
 
     entry, verdict = enqueue(
         seams.ledger,
@@ -199,27 +184,14 @@ def queue_add(
         )
         raise AlreadyQueued(verdict, pr, entry.state.value)
 
-    if verdict is EnqueueVerdict.NO_OP and force_batch and entry.state is EntryState.WAITING:
-        # Keep an already-waiting entry's plan honest if --force-batch was passed.
-        plan = _plan_of(
-            seams,
-            pr=entry.pr,
-            entry_state=entry.state,
-            singleton=entry.singleton or force_batch,
-            evidence_started_at=entry.evidence_started_at,
-            batch_id=entry.batch_id,
-            force_batch=force_batch,
-        )
-    else:
-        plan = _plan_of(
-            seams,
-            pr=entry.pr,
-            entry_state=entry.state,
-            singleton=entry.singleton,
-            evidence_started_at=entry.evidence_started_at,
-            batch_id=entry.batch_id,
-            force_batch=force_batch,
-        )
+    plan = _plan_of(
+        seams,
+        pr=entry.pr,
+        entry_state=entry.state,
+        singleton=entry.singleton or force_batch,
+        evidence_started_at=entry.evidence_started_at,
+        force_batch=force_batch,
+    )
 
     verdict_str: VerdictKind = (
         "accepted"

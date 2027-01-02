@@ -18,6 +18,7 @@ from harness.config import REPOSITORY_SLUG
 from harness.gh.client import (
     GhClient,
     Transport,
+    aware_instant,
     optional_str,
     required_int,
     required_str,
@@ -257,15 +258,7 @@ def merged_pulls(client: GhClient, *, limit: int = 100) -> tuple[tuple[int, date
         client.call_json(merged_pulls_argv(limit), write=False),
         "gh pr list stdout was not a JSON array of objects",
     )
-    events: list[tuple[int, datetime]] = []
-    for row in rows:
-        number = required_int(row, "number")
-        raw_merged = required_str(row, "mergedAt")
-        try:
-            moment = datetime.fromisoformat(raw_merged)
-        except ValueError as error:
-            raise Transport(f"gh pr row mergedAt is not ISO: {error}") from error
-        if moment.tzinfo is None:
-            raise Transport("gh pr row mergedAt is naive")
-        events.append((number, moment))
-    return tuple(events)
+    return tuple(
+        (required_int(row, "number"), aware_instant(row.get("mergedAt"), "mergedAt"))
+        for row in rows
+    )

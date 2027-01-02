@@ -20,11 +20,11 @@ from harness.errors import Usage
 from harness.gh.client import Transport
 from harness.queue.advance import advance
 from harness.queue.build import QUEUE_ACTOR
-from harness.queue.decisions import Decision, decide_entry, formation_plan
-from harness.queue.errors import BatchInFlight, MemberNotWaiting
+from harness.queue.decisions import Decision, decide_entry
 from harness.queue.facts import read_snapshot
 from harness.queue.finalize import Done, finalize
 from harness.queue.finalize import FinalizePending as _OutcomePending
+from harness.queue.formation import form_next_batch
 from harness.queue.landing import (
     MISMATCH_NOTE,
     Admission,
@@ -54,11 +54,9 @@ from harness.queue.seams import QueueSeams, queue_note
 from harness.queue.store import (
     batch_in_flight,
     finalize_pending_batches,
-    form_batch,
     get_entry,
     waiting_entries,
 )
-from harness.queue.trees import read_main_position
 
 __all__ = [
     "RUN_HEADERS",
@@ -240,31 +238,8 @@ def _drive_waiting_walk_less(seams: QueueSeams) -> PollOutcome:
         if verdict is Decision.DIRECT:
             return _direct_landing(seams, entry)
         if verdict is Decision.FORM_BATCH:
-            all_waiting = waiting_entries(seams.ledger)
-            plan = formation_plan(all_waiting)
-            by_pr = {item.pr: item for item in all_waiting}
-            chosen = [by_pr[pr] for pr in plan if pr in by_pr]
-            if not chosen:
-                continue
-            main = read_main_position(seams.runner, seams.store, seams.clock, seams.main_checkout)
-            try:
-                batch = form_batch(
-                    seams.ledger,
-                    members=chosen,
-                    base_sha=main.sha,
-                    clock=seams.clock,
-                )
-            except (BatchInFlight, MemberNotWaiting):
-                return Idle()
-            queue_note(
-                seams,
-                {
-                    "action": "build",
-                    "batch_id": batch.batch_id,
-                    "members": [m.pr for m in chosen],
-                },
-            )
-            return Advanced("formed", batch.batch_id)
+            batch = form_next_batch(seams)
+            return Advanced("formed", batch.batch_id) if batch is not None else Idle()
     return Idle()
 
 

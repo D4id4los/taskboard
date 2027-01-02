@@ -19,12 +19,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
 
 from harness.config import REPOSITORY_SLUG
 from harness.gh.client import (
     GhClient,
-    Transport,
+    aware_instant,
     optional_str,
     required_int,
     required_str,
@@ -149,13 +148,7 @@ def ci_pull_runs(client: GhClient, branch: str) -> tuple[CiRun, ...]:
     for row in rows:
         run = CiRun.from_cli_json(row)
         required_str(row, "headSha")
-        created_at = required_str(row, "createdAt")
-        try:
-            instant = datetime.fromisoformat(created_at)
-        except ValueError as error:
-            raise Transport(f"gh run row createdAt is not ISO: {error}") from error
-        if instant.tzinfo is None:
-            raise Transport("gh run row createdAt is naive")
+        aware_instant(row.get("createdAt"), "createdAt")
         runs.append(run)
     return tuple(runs)
 

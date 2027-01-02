@@ -71,12 +71,7 @@ def _client(
 
 
 def _make_seams(
-    tmp_path: Path,
-    *,
-    head: str = _HEAD,
-    branch: str = "feat/walkless",
-    pr: int = 55,
-    runner: SubprocessRunner | None = None,
+    tmp_path: Path, *, runner: SubprocessRunner | None = None
 ) -> tuple[QueueSeams, Path]:
     repo, _remote = make_repo_pair(tmp_path)
     clock = AdvancingClock(datetime(2027, 1, 2, 12, 0, 0, tzinfo=UTC), step=timedelta(seconds=1))
@@ -98,7 +93,6 @@ def _make_seams(
         watch_script=repo / "scripts" / "pr-watch.sh",
         proc_root=tmp_path / "proc",
     )
-    _ = (head, branch, pr)
     return seams, repo
 
 
@@ -216,19 +210,6 @@ def _commit_on_branch(repo: Path, branch: str, filename: str, text: str) -> str:
     return head
 
 
-@pytest.mark.parametrize(
-    ("expected_error", "doc_kwargs", "guard_kwargs"),
-    [
-        (PrNotOpen, {"state": "MERGED"}, {}),
-        (Draft, {}, {"is_draft": True}),
-        (BaseNotMain, {"base": "release"}, {}),
-        (RequiredChecksUnknown, {}, {"contexts": ()}),
-        (ChecksFailing, {"failing": True}, {}),
-        (ChecksPending, {"pending": True}, {}),
-        (MainRed, {}, {"main_run": _RED_MAIN_RUN}),
-        (MergeStateNotClean, {"merge_state": "DIRTY"}, {}),
-    ],
-)
 def _setup_non_linear_branch(repo: Path) -> str:
     base = git_out("rev-parse", "HEAD", cwd=repo)
     git("checkout", "-q", "-b", "feat/nonlinear", base, cwd=repo)
@@ -325,15 +306,9 @@ def test_queue_add_refuses_a_queue_head_branch(tmp_path: Path) -> None:
 
 def test_queue_add_refuses_a_non_linear_branch(tmp_path: Path) -> None:
     seams, repo = _make_seams(tmp_path)
-    _remote = tmp_path / "upstream"
-    _ = _remote
     non_linear_head = _setup_non_linear_branch(repo)
-    # Fetch local feat/nonlinear into origin/main? No: member_is_linear runs
-    # `git -C main rev-list --merges --count origin/main..<head>`.
-    # In make_repo_pair, main's remote is `tmp_path/upstream` (bare repo),
-    # and `origin/main` in repo is already at `base`, while `non_linear_head`
-    # is in `repo`'s object DB — wait: why did `git rev-list --merges --count
-    # origin/main..<head>` exit nonzero? Let's check!
+    # ``member_is_linear`` reads ``origin/main..<head>`` in the main
+    # checkout: the fixture's ``origin/main`` must name the branch point.
     git("update-ref", "refs/remotes/origin/main", git_out("rev-parse", "main", cwd=repo), cwd=repo)
 
     pull_res = _pull_json(pr=55, branch="feat/nonlinear", head=non_linear_head)

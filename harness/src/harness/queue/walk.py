@@ -15,15 +15,17 @@ from typing import TYPE_CHECKING, Literal
 
 from harness.dispatch.ledger import Run, log_run_event
 from harness.errors import Tooling, Usage
-from harness.gh.client import Transport
+from harness.gh.client import aware_instant
 from harness.gh.runs import CiRun, ci_pull_runs
 from harness.logstore import EventKind
+from harness.pr.merge import CI_FIX_LABEL, pr_draft_and_labels
 from harness.queue.advance import advance
-from harness.queue.decisions import Decision, MergeEvent, decide_entry, formation_plan
-from harness.queue.errors import BatchInFlight, MemberNotWaiting, NoEvidenceRun
+from harness.queue.decisions import Decision, MergeEvent, decide_entry
+from harness.queue.errors import NoEvidenceRun
 from harness.queue.facts import evidence_run_of, read_snapshot
 from harness.queue.finalize import Done, finalize
 from harness.queue.finalize import FinalizePending as _FinalizePending
+from harness.queue.formation import form_next_batch
 from harness.queue.landing import (
     Admission,
     Lag,
@@ -40,14 +42,7 @@ from harness.queue.landing import (
 from harness.queue.outcomes import AdvanceOutcome
 from harness.queue.rows import BatchState, EntryState, QueueBatch, QueueEntry
 from harness.queue.seams import QueueSeams
-from harness.queue.store import (
-    enqueue,
-    form_batch,
-    get_batch,
-    get_entry,
-    waiting_entries,
-)
-from harness.queue.trees import read_main_position
+from harness.queue.store import enqueue, get_batch, get_entry
 
 if TYPE_CHECKING:
     from harness.dispatch.orchestrator import Seams as OrchestratorSeams
@@ -91,31 +86,16 @@ StepOutcome = Proceed | AlreadyMerged | Wait | Ejected | Fail
 
 
 #: Ejection reasons that route to ``FIXUP_RUNNING`` (stage-1 chunk-4 plan
-#: D6, D8), mapped to their pure transition outcome.
+#: D6, D8), mapped to their pure transition outcome. Every other reason
+#: — a landing-phase guard, a moved head, a closed PR — fails the run
+#: with ``queue:<reason>``: the walk's own merge would have failed the
+#: same way (D6).
 _FIXUP_EJECT_OUTCOMES: dict[str, Literal["conflict", "red"]] = {
     "conflict": "conflict",
     "non_linear": "conflict",
     "red": "red",
     "dirty": "red",
 }
-
-#: Landing-phase ejection reasons that fail the walk directly (D6): the
-#: walk's own merge would have failed the same way.
-_FATAL_LANDING_REASONS: frozenset[str] = frozenset(
-    {
-        "merge_refused",
-        "Draft",
-        "BaseNotMain",
-        "ChecksPending",
-        "ChecksFailing",
-        "RequiredChecksUnknown",
-    }
-)
-
-#: Ejection/drop reasons where a new head re-activates the entry (D6).
-_REACTIVATE_ON_NEW_HEAD_REASONS: frozenset[str] = frozenset(
-    {"head_moved", "HeadDrifted", "pr_closed"}
-)
 
 
 def ejection_outcome(reason: str) -> Literal["conflict", "red"]:
@@ -197,32 +177,17 @@ def queue_seams_of(seams: OrchestratorSeams) -> QueueSeams:
     )
 
 
-def _evidence_started_at(run: CiRun) -> datetime:
-    """The evidence run's aware ``createdAt`` instant (D2); a missing or
-    naive cell raises :class:`Transport`."""
-    if run.created_at is None:
-        raise Transport("evidence run carried no createdAt")
-    try:
-        instant = datetime.fromisoformat(run.created_at)
-    except ValueError as error:
-        raise Transport(f"evidence run createdAt was not ISO: {error}") from error
-    if instant.tzinfo is None:
-        raise Transport("evidence run createdAt was naive")
-    return instant
-
-
-def _evidence_run_read(seams: OrchestratorSeams, run: Run) -> tuple[CiRun | None, datetime | None]:
-    """Read the PR's CI runs for ``run.branch`` and return the newest
-    qualifying run and its aware start instant, or ``(None, None)`` when
-    none qualifies (D2, D19)."""
-    if run.branch is None:
-        return None, None
-    head = run.verified_sha or ""
-    runs = ci_pull_runs(seams.client, run.branch)
-    evidence = evidence_run_of(runs, head)
+def _evidence_run_of_run(seams: OrchestratorSeams, run: Run) -> tuple[CiRun, datetime] | None:
+    """The PR's newest qualifying evidence run and its aware start (D2),
+    or ``None`` when the run pins no branch or no run qualifies — in
+    shadow that is the ``no_evidence`` NOTE, in enforce a refusal
+    (D5, D19)."""
+    if run.branch is None or run.verified_sha is None:
+        return None
+    evidence = evidence_run_of(ci_pull_runs(seams.client, run.branch), run.verified_sha)
     if evidence is None:
-        return None, None
-    return evidence, _evidence_started_at(evidence)
+        return None
+    return evidence, aware_instant(evidence.created_at, "createdAt")
 
 
 def _log_shadow_decision(
@@ -273,8 +238,8 @@ def _shadow_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
         if existing_kind == "fail":
             return _classify_dropped_or_stale_ejected(existing)
     qseams = queue_seams_of(seams)
-    evidence, started_at = _evidence_run_read(seams, run)
-    if evidence is None or started_at is None:
+    found = _evidence_run_of_run(seams, run)
+    if found is None:
         snapshot = read_snapshot(qseams)
         batch_id = snapshot.batch.batch_id if snapshot.batch is not None else None
         _log_shadow_decision(
@@ -286,6 +251,7 @@ def _shadow_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
             batch_id=batch_id,
         )
         return Proceed()
+    evidence, started_at = found
     snapshot = read_snapshot(qseams, evidence_started_at=started_at)
     batch_id = snapshot.batch.batch_id if snapshot.batch is not None else None
     hypothetical = QueueEntry(
@@ -437,23 +403,10 @@ def _enforce_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
             return Proceed()
         if verdict is Decision.WAIT:
             return Wait("queue_wait")
-        # FORM_BATCH: compute formation plan and form atomically (D6).
-        plan = formation_plan(waiting_entries(seams.ledger))
-        members_by_pr = {e.pr: e for e in waiting_entries(seams.ledger)}
-        chosen = [members_by_pr[pr] for pr in plan if pr in members_by_pr]
-        if not chosen:
-            return Wait("queue_wait")
-        main = read_main_position(seams.runner, seams.store, seams.clock, seams.main_checkout)
-        try:
-            form_batch(
-                seams.ledger,
-                members=chosen,
-                base_sha=main.sha,
-                clock=seams.clock,
-            )
-        except (BatchInFlight, MemberNotWaiting):
-            return Wait("queue_wait")
-        return Wait("batch_formed")
+        # FORM_BATCH (D6): one transaction on main's current base; a lost
+        # race or a member that stopped waiting re-reads on the next poll.
+        formed = form_next_batch(qseams)
+        return Wait("batch_formed") if formed is not None else Wait("queue_wait")
     return Fail(f"queue:unhandled_state:{kind}")
 
 
@@ -463,16 +416,6 @@ def queue_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
     if seams.queue_mode == "shadow":
         return _shadow_step(seams, run)
     return _enforce_step(seams, run)
-
-
-def _resolve_evidence(seams: OrchestratorSeams, run: Run) -> tuple[CiRun, datetime]:
-    """Read the PR's evidence run for ``run.branch`` (D2); an absent
-    qualifying run raises :class:`NoEvidenceRun` (exit 3, nothing
-    written)."""
-    evidence, started_at = _evidence_run_read(seams, run)
-    if evidence is None or started_at is None:
-        raise NoEvidenceRun(run.pr or 0, run.verified_sha or "")
-    return evidence, started_at
 
 
 def ensure_entry(seams: OrchestratorSeams, run: Run) -> QueueEntry | None:
@@ -492,8 +435,8 @@ def ensure_entry(seams: OrchestratorSeams, run: Run) -> QueueEntry | None:
       :class:`NoEvidenceRun` when absent) and calls chunk 1's
       :func:`enqueue`.
     """
-    if run.pr is None:
-        raise ValueError("walk at MERGING carries no PR number")
+    if run.pr is None or run.branch is None or run.verified_sha is None:
+        raise Usage("a walk at MERGING pins its PR, its branch and its verified head")
     existing = get_entry(seams.ledger, run.pr)
     if existing is not None and existing.state in (
         EntryState.WAITING,
@@ -504,18 +447,17 @@ def ensure_entry(seams: OrchestratorSeams, run: Run) -> QueueEntry | None:
     if (
         existing is not None
         and existing.state in (EntryState.EJECTED, EntryState.DROPPED)
-        and existing.head_sha == (run.verified_sha or "")
+        and existing.head_sha == run.verified_sha
     ):
         return existing
     if existing is None:
-        from harness.pr.merge import CI_FIX_LABEL, pr_draft_and_labels
-
         _, labels = pr_draft_and_labels(seams.client, run.pr)
         if CI_FIX_LABEL in labels:
             return None
-    evidence, started_at = _resolve_evidence(seams, run)
-    if run.branch is None or run.verified_sha is None:
-        raise ValueError("walk at MERGING carries no branch or verified_sha")
+    found = _evidence_run_of_run(seams, run)
+    if found is None:
+        raise NoEvidenceRun(run.pr, run.verified_sha)
+    evidence, started_at = found
     entry, _verdict = enqueue(
         seams.ledger,
         pr=run.pr,
