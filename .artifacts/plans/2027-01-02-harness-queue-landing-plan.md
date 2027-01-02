@@ -18,7 +18,9 @@
   (`.artifacts/plans/2027-01-02-harness-queue-core-plan.md` §6–§7 and
   `.artifacts/plans/2027-01-02-harness-queue-build-plan.md`); where the
   landed code differs, the landed names win and this plan is corrected
-  before stage 2 starts.
+  before stage 2 starts. Also #2521's fix (PR #2526): `pr_wait` and
+  `pr_status` take `required: Sequence[str]`, `Green` carries
+  `advisory_failed` (D19 here).
 - **Planned by**: the dispatcher's interactive session (the planner
   route is off — #2514, #2515, #2516).
 - **Rust**: none; the gate is the harness's own.
@@ -298,6 +300,42 @@ the same function (a one-line call, its tests extended).
 events are `pr_merge`'s own (`log_refusal("pr_merge", …)` — the queue
 adds none; design §5 names `queue_add` refusals only).
 
+**D19 — The evidence wait counts the ruleset's required checks**
+(#2521, ruling Q2; landed for the walk by PR #2526). Chunk 2's
+`await_evidence` (`queue/advance.py`) calls `pr_wait` "unchanged" (its
+plan D9) — before #2526 that meant every check decides; since #2526
+`pr_wait` takes `required: Sequence[str]` and an empty value still
+means every check. The queue must not wait for an advisory job (the
+Rust coverage job, ~3 min longer than the tests) nor route a red
+advisory job through the red-batch rule, so this chunk widens that one
+call — the walk's `_watch_required` pattern, re-implemented in the
+queue module (no import from `dispatch.orchestrator`; the queue is
+not the walk): `await_evidence` reads
+`required_contexts(seams.client)` (`harness.gh.rulesets`, the merge
+verb's helper) through a module-private
+`_required_or_all(seams) -> tuple[str, ...]` in `queue/advance.py`;
+a `Transport` from the read is ONE `dispatch.queue` NOTE
+(`action="evidence"`, `required_contexts="unknown"`) and `()` — never
+a park, exactly as in the walk — and the value rides `pr_wait(…,
+required=…)`. A `Green` with a non-empty `advisory_failed` is green:
+the existing evidence NOTE (`action="evidence"`) gains
+`"advisory_failed": list(...)` only on that path (the NOTE's shape is
+otherwise byte-identical to chunk 2's). `Failing` arrives only for a
+required failure (the script's tallies are the required checks'), so
+the outcome table is unchanged. Nothing else in `advance.py` moves.
+Tests (in chunk 2's `tests/test_queue_advance.py`, or the file the
+landed code keeps the evidence tests in — `tests/test_queue_evidence.py`
+if that is where they live): the two ruleset argvs are answered as a
+standing answer on the `InterceptRunner` (`runner.standing(argv,
+result)`, the dispatch world fixture's pattern — one helper in the
+test module, never per test); `test_await_evidence_passes_the_rulesets_required_contexts`
+(both verb children's argv end `--required CI`; no NOTE on a clean
+green), `test_await_evidence_green_with_a_failed_advisory_check_is_green`
+(`Green` evidence outcome; the NOTE carries the names; no red rule),
+`test_await_evidence_unreadable_ruleset_counts_every_check` (no
+`--required` in either argv; the `required_contexts="unknown"` NOTE;
+the outcome unchanged).
+
 ## 4. The git children (`queue/trees.py`; every one a list)
 
 | Purpose | argv | Exit ≠ 0 |
@@ -470,6 +508,12 @@ queue and re-batch on the current \`main\`.` for `aborted`/`split`.
 - `test_run_queue_once_performs_one_poll`.
 - `test_run_queue_sleeps_through_the_sleeper_and_reads_the_injected_clock`.
 
+**D19's evidence-wait tests** (chunk 2's evidence test file, extended;
+the ruleset reads are a standing answer on the intercept runner)
+- `test_await_evidence_passes_the_rulesets_required_contexts`.
+- `test_await_evidence_green_with_a_failed_advisory_check_is_green`.
+- `test_await_evidence_unreadable_ruleset_counts_every_check`.
+
 **`tests/test_queue_cli.py`** (existing file, extended)
 - `test_queue_run_envelope_and_golden` — `out == _GOLDENS /
   "queue_run_table.txt"`; the exit codes of D16.
@@ -484,11 +528,15 @@ queue and re-batch on the current \`main\`.` for `aborted`/`split`.
 4. `feat(harness): queue finalize and its retry (#2507)`
 5. `feat(harness): queue run — the poll, the loop, the exit codes (#2507)`
    (with the golden, same commit)
+6. `feat(harness): queue evidence wait — the ruleset's required contexts (#2507, #2526)`
+   (D19; its own commit — a behaviour change with the tests that
+   witness it)
 
 ## 12. Acceptance mapping (dispatch plan §4 → here)
 
 | Acceptance | Pinned by |
 |---|---|
+| the batch PR's evidence is the ruleset's REQUIRED checks: an advisory job neither holds the wait nor turns a batch red (#2521, D19) | `test_await_evidence_passes_the_rulesets_required_contexts`, `test_await_evidence_green_with_a_failed_advisory_check_is_green`, `test_await_evidence_unreadable_ruleset_counts_every_check` |
 | `pr_merge` called with the member and the recorded head; never the batch PR | `test_land_member_merges_the_member_with_the_head_recorded_at_enqueue`, `test_no_merge_argv_ever_names_the_batch_pr` |
 | the tree check reads trees from fetched refs; unequal → `landing_tree_mismatch`, stop, rest waiting; could-not-check ≠ equal | `tests/test_queue_trees.py`, `test_tree_check_*`, `test_trees_unreadable_parks_without_a_write` |
 | the turn advances only after `landed`; a racing actor's `PrNotOpen(MERGED)` is landed with no second merge | `test_tree_check_equal_marks_landed_and_advances_the_turn`, `test_racing_actor_…` |
