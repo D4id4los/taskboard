@@ -103,6 +103,16 @@ ADMISSION_POLL_SECONDS = 30
 #: The fixup loop's attempt bound (design §13: at most three attempts).
 FIXUP_MAX_ATTEMPTS = 3
 
+#: A stage agent that died a classified death (the output cap, a
+#: provider stream error — #2514, #2518) before writing its report is
+#: re-spawned on the same lane at most this many times per stage and
+#: walk; the count is the walk's own (a `--from` re-entry starts
+#: afresh).
+STAGE_RETRY_MAX = 2
+
+#: The pause before a re-spawn, through the injected sleeper.
+STAGE_RETRY_DELAY_SECONDS = 60
+
 #: The scheduler's child-reap poll interval (stage-1 chunk-9 plan D1):
 #: the wait between polls when a launch is blocked on a completion.
 SCHEDULER_POLL_SECONDS = 30
