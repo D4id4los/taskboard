@@ -14,6 +14,7 @@ from fixtures.sync_rows import full_dump, sync_row
 from harness.cli import Seams, main
 from harness.clock import FrozenClock
 from harness.config import issues_db_path
+from harness.errors import Tooling
 from harness.gh.issues import Issue
 from harness.issues import store as issues_store
 from harness.issues.outbox import enqueue, list_entries
@@ -58,6 +59,38 @@ def _script(runner: FakeRunner, results: list[FakeResult]) -> None:
     ``_scripted`` alone would leave the consumed cursor in place)."""
     runner._scripted = list(results)
     runner._cursor = 0
+
+
+# --- the FakeRunner re-script seam (#2413) ---
+
+
+def test_fake_runner_replay_serves_a_fresh_script_from_a_consumed_runner() -> None:
+    # Consumed is observed through the seam's own ran-dry raise, never
+    # by reading the cursor; the fresh script is then served in order
+    # and runs dry on its own end.
+    runner = FakeRunner([FakeResult(stdout=b"old")])
+    assert runner.run(["1"]).stdout == b"old"
+    with pytest.raises(Tooling):
+        runner.run(["2"])
+    runner.replay([FakeResult(stdout=b"a"), FakeResult(stdout=b"b")])
+    first = runner.run(["3"])
+    second = runner.run(["4"])
+    assert (first.argv, first.stdout) == (("3",), b"a")
+    assert (second.argv, second.stdout) == (("4",), b"b")
+    with pytest.raises(Tooling):
+        runner.run(["5"])
+
+
+def test_fake_runner_replay_keeps_the_call_record() -> None:
+    # The record is the observation (exactly-once pins read it across
+    # phases): re-scripting changes what happens next, never what happened.
+    runner = FakeRunner([FakeResult(stdout=b"1"), FakeResult(stdout=b"2")])
+    runner.run(["one"])
+    runner.run(["two"])
+    runner.replay([FakeResult(stdout=b"3")])
+    runner.run(["three"])
+    assert runner.calls == [["one"], ["two"], ["three"]]
+    assert runner.cwds == [None, None, None]
 
 
 def _items(document: dict[str, object], key: str) -> list[dict[str, object]]:
