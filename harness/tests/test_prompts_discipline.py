@@ -8,6 +8,7 @@ chunk 8's loop consumes it).
 import re
 from pathlib import Path
 
+from harness.dispatch.report_block import ReportBlockError, StageReport, parse_stage_report
 from harness.prompts.discipline import render_discipline
 from harness.prompts.templates import TEMPLATE_DIR, load
 
@@ -79,6 +80,25 @@ def test_discipline_template_carries_the_seven_items() -> None:
 
 def test_render_discipline_returns_the_template_bytes() -> None:
     assert render_discipline() == (TEMPLATE_DIR / "discipline.md").read_text(encoding="utf-8")
+
+
+def test_discipline_report_example_parses_through_the_real_parser() -> None:
+    # The report contract's example is the template's last fenced block,
+    # and the stage-exit parser reads exactly that position of an agent's
+    # final message — so parse the template the way the walk parses a
+    # report. A template that drifts from the parser's types fails here,
+    # not in a landed stage (#2550: `chunk: test-infra-pins`).
+    parsed = parse_stage_report(render_discipline())
+    assert isinstance(parsed, StageReport), (
+        f"{type(parsed).__name__}: {parsed.detail}" if isinstance(parsed, ReportBlockError) else ""
+    )
+    assert (parsed.v, parsed.chunk, parsed.stage, parsed.status) == (1, 1, 2, "done")
+    assert parsed.commits == ("abc1234",)
+    assert [(gate.cmd, gate.exit, gate.passed, gate.failed) for gate in parsed.gates] == [
+        ("uv run pytest . -q -p no:cacheprovider", 0, 120, 0)
+    ]
+    assert parsed.tests_added == ("harness/tests/test_x.py::test_y",)
+    assert parsed.blocker is None
 
 
 def test_fixup_template_carries_its_format_fields() -> None:

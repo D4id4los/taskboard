@@ -81,9 +81,35 @@ set at filing; existing labels only) — this needs no confirmation, and
 ## Report contract
 
 Your LAST message before you stop IS your report, and it ENDS with
-exactly one fenced `yaml` block keyed `harness_stage_report` with the
-fields `v, chunk, stage, status (done | blocked | deferred), commits,
-gates (cmd, exit, passed, failed), tests_added, goldens_touched,
-deviations, out_of_scope (title, body), blocker`. The block is data —
-the parser is tested against the real blocks — so produce it exactly.
+exactly one fenced `yaml` block keyed `harness_stage_report`. The
+block is data: the parser is typed, and one wrong type fails the
+stage as `ReportMalformed` however good the landed work is. `v` is the
+integer `1`; `chunk` and `stage` are NUMBERS — the chunk's and the
+stage's integers as the dispatch prompt names them (`1`, never a name
+like `test-infra-pins`); `status` is `done`, `blocked` or `deferred`;
+`commits` a list of short shas; `gates` a list of rows `{cmd, exit,
+passed, failed}` with integer counts; `tests_added` a list of test
+ids; `goldens_touched` and `deviations` lists of strings;
+`out_of_scope` a list of rows `{title, body}`; `blocker` one string,
+or null. Every field present — the minimal shape:
+
+```yaml
+harness_stage_report:
+  v: 1
+  chunk: 1
+  stage: 2
+  status: done
+  commits: [abc1234]
+  gates:
+    - cmd: "uv run pytest . -q -p no:cacheprovider"
+      exit: 0
+      passed: 120
+      failed: 0
+  tests_added: ["harness/tests/test_x.py::test_y"]
+  goldens_touched: []
+  deviations: []
+  out_of_scope: []
+  blocker: null
+```
+
 [src: docs/agent_dispatch.org §3]

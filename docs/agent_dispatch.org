@@ -258,6 +258,15 @@ most =STAGE_RETRY_MAX= (2) re-spawns per stage per walk, logging one
 without a report or a death whose report block is present still goes
 through verification as before.
 
+*The hand-off block is typed, and the prompt says so (2027-01-02,
+#2550)*: the discipline template's report contract states the block's
+field types and carries a minimal example block, and a test parses
+that example through the real =parse_stage_report= — so the prompt
+cannot drift from the parser. =chunk= and =stage= are the chunk's and
+the stage's NUMBERS; a landed stage once failed as
+=verify:ReportMalformed= for =chunk: test-infra-pins=, the proposal's
+chunk name.
+
 * 4. Resume over redo
 
 A stopped agent that retains context (inactivity, quota) is resumed
