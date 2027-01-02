@@ -9,18 +9,24 @@ stamp is written. No decision lives here — the pure ones are in
 """
 
 import sqlite3
+from collections.abc import Sequence
 from datetime import datetime
 
 from harness.clock import Clock
+from harness.errors import Usage
 from harness.queue.decisions import EnqueueVerdict, enqueue_rule
+from harness.queue.errors import BatchInFlight, MemberNotWaiting, TwoBatchesInFlight
 from harness.queue.rows import (
     _BATCH_COLUMNS,
     _ENTRY_COLUMNS,
+    BATCH_TERMINAL,
+    BatchState,
     EntryState,
     QueueBatch,
     QueueEntry,
     _batch_of,
     _entry_of,
+    _int_cell,
 )
 
 
@@ -127,3 +133,86 @@ def enqueue(
     stored = get_entry(conn, pr)
     assert stored is not None
     return stored, verdict
+
+
+def members_of(conn: sqlite3.Connection, batch_id: int) -> list[QueueEntry]:
+    """The batch's members in position order (plan §6)."""
+    rows = conn.execute(
+        f"SELECT {_ENTRY_COLUMNS} FROM queue_entry WHERE batch_id = ? ORDER BY position",
+        (batch_id,),
+    ).fetchall()
+    return [_entry_of(row) for row in rows]
+
+
+def batch_in_flight(conn: sqlite3.Connection) -> QueueBatch | None:
+    """The one batch outside the terminal states, or ``None``; two is a
+    broken invariant — loud, never guessed (plan §6)."""
+    placeholders = ", ".join("?" * len(BATCH_TERMINAL))
+    rows = conn.execute(
+        f"SELECT {_BATCH_COLUMNS} FROM queue_batch WHERE state NOT IN ({placeholders})",
+        tuple(state.value for state in BATCH_TERMINAL),
+    ).fetchall()
+    if not rows:
+        return None
+    if len(rows) > 1:
+        raise TwoBatchesInFlight()
+    return _batch_of(rows[0])
+
+
+def form_batch(
+    conn: sqlite3.Connection,
+    *,
+    members: Sequence[QueueEntry],
+    base_sha: str,
+    clock: Clock,
+) -> QueueBatch:
+    """One ``BEGIN IMMEDIATE`` transaction (design D10, plan D8): the
+    batch row and every member's assignment commit together or not at
+    all. The id allocates inside the lock; the branch is the id (D8).
+
+    Two claims are this transaction's own. A memberless formation is
+    the caller's misuse — an empty batch would hold the runway forever.
+    And the one-in-flight law (design D8): under the IMMEDIATE lock no
+    other actor forms a batch between the read and the insert, so an
+    actor that finds a batch in flight is refused whole."""
+    if not members:
+        raise Usage("a batch needs at least one member")
+    stamp = clock.now().isoformat()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        in_flight = batch_in_flight(conn)
+        if in_flight is not None:
+            raise BatchInFlight(in_flight.batch_id)
+        row = conn.execute("SELECT COALESCE(MAX(batch_id), 0) + 1 FROM queue_batch").fetchone()
+        assert row is not None
+        batch_id = _int_cell(row[0])
+        branch = f"queue/{batch_id}"
+        conn.execute(
+            "INSERT INTO queue_batch (batch_id, state, base_sha, branch, pr, head_sha, "
+            "tips_json, next_position, next_since, evidence_run_id, note, claimed_by, "
+            "created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, NULL, NULL, '[]', 1, NULL, NULL, NULL, NULL, ?, ?)",
+            (batch_id, BatchState.BUILDING.value, base_sha, branch, stamp, stamp),
+        )
+        for position, member in enumerate(members, start=1):
+            changed = conn.execute(
+                "UPDATE queue_entry SET state = ?, batch_id = ?, position = ?, updated_at = ? "
+                "WHERE pr = ? AND state = ?",
+                (
+                    EntryState.BATCHED.value,
+                    batch_id,
+                    position,
+                    stamp,
+                    member.pr,
+                    EntryState.WAITING.value,
+                ),
+            ).rowcount
+            if changed == 0:
+                raise MemberNotWaiting(member.pr)
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+    built = get_batch(conn, batch_id)
+    assert built is not None
+    return built

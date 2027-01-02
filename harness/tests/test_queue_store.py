@@ -20,10 +20,12 @@ from harness.dispatch.ledger import (
     get_run,
     migrate,
 )
+from harness.errors import Usage
 from harness.queue import store
 from harness.queue.decisions import EnqueueVerdict
-from harness.queue.rows import EntryState, QueueEntry
-from harness.queue.store import enqueue, get_entry
+from harness.queue.errors import BatchInFlight, MemberNotWaiting, TwoBatchesInFlight
+from harness.queue.rows import BatchState, EntryState, QueueEntry
+from harness.queue.store import batch_in_flight, enqueue, form_batch, get_entry, members_of
 
 _NOW = datetime(2027, 1, 2, 9, 0, 0, tzinfo=UTC)
 _CLOCK = FrozenClock(_NOW)
@@ -282,4 +284,120 @@ def test_enqueue_refusal_verdicts_write_nothing(tmp_path: Path) -> None:
     assert verdicts[203] is EnqueueVerdict.REFUSED_SAME_HEAD
     after = {pr: get_entry(conn, pr) for pr in (201, 202, 203)}
     assert after == before  # not one refused row moved
+    conn.close()
+
+
+# --- batch formation (plan §6, §9) ---
+
+
+def test_form_batch_is_one_transaction(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    members = [_enqueue(conn, pr=pr)[0] for pr in (11, 22, 33)]
+    batch = form_batch(conn, members=members, base_sha=_SHA_B, clock=_CLOCK)
+    assert batch.batch_id == 1
+    assert batch.state is BatchState.BUILDING
+    assert batch.branch == "queue/1"  # the branch is the id (plan D8)
+    assert batch.base_sha == _SHA_B
+    assert batch.tips == ()
+    assert batch.next_position == 1
+    assert batch.created_at == _NOW
+    for expected_position, member in enumerate(members, start=1):
+        row = get_entry(conn, member.pr)
+        assert row is not None
+        assert row.state is EntryState.BATCHED
+        assert row.batch_id == batch.batch_id
+        assert row.position == expected_position
+        assert row.updated_at == _NOW
+    # The members read back in position order.
+    assert [entry.pr for entry in members_of(conn, batch.batch_id)] == [11, 22, 33]
+    conn.close()
+
+
+def test_form_batch_allocates_ids_in_order(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    first = form_batch(conn, members=[_enqueue(conn, pr=1)[0]], base_sha=_SHA_B, clock=_CLOCK)
+    # The runway frees only once the first batch ended (design D8); the
+    # id then continues after it.
+    conn.execute("UPDATE queue_batch SET state = 'aborted' WHERE batch_id = ?", (first.batch_id,))
+    second = form_batch(conn, members=[_enqueue(conn, pr=2)[0]], base_sha=_SHA_B, clock=_CLOCK)
+    assert second.batch_id == first.batch_id + 1
+    assert second.branch == "queue/2"
+    conn.close()
+
+
+def test_form_batch_refuses_to_form_an_empty_batch(tmp_path: Path) -> None:
+    # A memberless batch would be in flight forever — every entry would
+    # wait behind it. The caller's misuse is typed, before any statement.
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    with pytest.raises(Usage):
+        form_batch(conn, members=(), base_sha=_SHA_B, clock=_CLOCK)
+    assert batch_in_flight(conn) is None
+    conn.close()
+
+
+def test_form_batch_refuses_while_another_batch_is_in_flight(tmp_path: Path) -> None:
+    # The one-in-flight law (design D8/D10) is the formation's own claim:
+    # two actors that decided FORM_BATCH on the same empty snapshot, with
+    # disjoint plans, must not both succeed. Under the forming
+    # transaction's lock the second finds the first and is refused —
+    # nothing of it stays in the ledger.
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    first = form_batch(conn, members=[_enqueue(conn, pr=11)[0]], base_sha=_SHA_B, clock=_CLOCK)
+    late = _enqueue(conn, pr=22)[0]
+    with pytest.raises(BatchInFlight) as refused:
+        form_batch(conn, members=[late], base_sha=_SHA_B, clock=_CLOCK)
+    assert refused.value.batch_id == first.batch_id
+    assert conn.execute("SELECT COUNT(*) FROM queue_batch").fetchone() == (1,)
+    late_row = get_entry(conn, 22)
+    assert late_row is not None
+    assert late_row.state is EntryState.WAITING
+    conn.close()
+
+
+def test_form_batch_rolls_back_when_a_member_stopped_waiting(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    members = [_enqueue(conn, pr=pr)[0] for pr in (11, 22)]
+    # A second connection moves one member out of waiting before the
+    # forming transaction runs.
+    other = connect(tmp_path / "ledger.db")
+    other.execute("UPDATE queue_entry SET state = 'dropped' WHERE pr = 22")
+    with pytest.raises(MemberNotWaiting) as refused:
+        form_batch(conn, members=members, base_sha=_SHA_B, clock=_CLOCK)
+    assert refused.value.pr == 22
+    # The ledger holds no batch row and no batched entry: the
+    # transaction rolled back whole.
+    remaining_batches = conn.execute("SELECT COUNT(*) FROM queue_batch").fetchone()
+    assert remaining_batches is not None
+    assert remaining_batches[0] == 0
+    for member in members:
+        row = get_entry(conn, member.pr)
+        assert row is not None
+        assert row.state is not EntryState.BATCHED
+    conn.close()
+    other.close()
+
+
+def test_batch_in_flight_is_none_two_is_drift(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    # None: no batch exists.
+    assert batch_in_flight(conn) is None
+    # One: the batch outside the terminal states reads back.
+    members = [_enqueue(conn, pr=pr)[0] for pr in (11, 22)]
+    built = form_batch(conn, members=members, base_sha=_SHA_B, clock=_CLOCK)
+    assert batch_in_flight(conn) == built
+    # Two: the one-in-flight invariant is broken — loud, never guessed.
+    conn.execute(
+        "INSERT INTO queue_batch (batch_id, state, base_sha, branch, pr, head_sha, tips_json, "
+        "next_position, next_since, evidence_run_id, note, claimed_by, created_at, updated_at) "
+        "VALUES (9, 'building', ?, 'queue/9', NULL, NULL, '[]', 1, NULL, NULL, NULL, NULL, ?, ?)",
+        (_SHA_B, _NOW.isoformat(), _NOW.isoformat()),
+    )
+    with pytest.raises(TwoBatchesInFlight):
+        batch_in_flight(conn)
     conn.close()
