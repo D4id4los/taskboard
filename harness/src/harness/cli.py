@@ -186,11 +186,26 @@ from harness.queue.add import (
     queue_add,
 )
 from harness.queue.report import QUEUE_STATUS_HEADERS, queue_status_rows, status_document
+from harness.queue.rows import EntryState
 from harness.queue.runner import RUN_HEADERS, run_queue, run_rows
 from harness.queue.seams import QueueSeams
+from harness.queue.store import (
+    batch_in_flight as queue_batch_in_flight,
+)
+from harness.queue.store import (
+    ejected_entries as queue_ejected_entries,
+)
+from harness.queue.store import (
+    members_of as queue_members_of,
+)
+from harness.queue.store import (
+    waiting_entries as queue_waiting_entries,
+)
 from harness.runner import RealRunner, RunResult, SubprocessRunner
 from harness.sleep import Sleeper, SystemSleeper
 from harness.status import (
+    QueueBatchStatus,
+    QueueStatusSection,
     compose_status_document,
     milestone_progress,
     status_summary_rows,
@@ -2472,6 +2487,24 @@ def _run_status(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
     dispatch_ledger.migrate(ledger)
     try:
         runs = [run for run in dispatch_status(ledger) if run.state not in TERMINAL_STATES]
+        waiting_q = queue_waiting_entries(ledger)
+        ejected_q = queue_ejected_entries(ledger)
+        in_flight_q = queue_batch_in_flight(ledger)
+        batch_summary: QueueBatchStatus | None = None
+        if in_flight_q is not None:
+            members_q = queue_members_of(ledger, in_flight_q.batch_id)
+            landed_q = sum(1 for m in members_q if m.state is EntryState.LANDED)
+            batch_summary = QueueBatchStatus(
+                batch_id=in_flight_q.batch_id,
+                state=in_flight_q.state.value,
+                landed=landed_q,
+                size=len(members_q),
+            )
+        merge_queue = QueueStatusSection(
+            waiting=len(waiting_q),
+            ejected=len(ejected_q),
+            batch=batch_summary,
+        )
     finally:
         ledger.close()
     payload = compose_status_document(
@@ -2482,6 +2515,7 @@ def _run_status(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
         runs=runs,
         prs=_status_prs(seams, runs),
         generated_at=now.isoformat(),
+        merge_queue=merge_queue,
     )
     return VerbOutput(
         json_payload=payload,

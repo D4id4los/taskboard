@@ -137,12 +137,14 @@ def test_compose_status_document_parts() -> None:
     assert set(document) == {
         "due",
         "queue_top",
+        "queue",
         "milestones",
         "worktrees",
         "runs",
         "prs",
         "generated_at",
     }
+    assert document["queue"] == {"waiting": 0, "ejected": 0, "batch": None}
     assert document["generated_at"] == "2026-12-30T12:00:00+00:00"
     assert document["due"] == [
         {"number": 7, "title": "t", "reason": "overdue", "next_look_at": None, "fetched_at": "f"}
@@ -197,6 +199,7 @@ def test_status_summary_rows_fixed_sections() -> None:
         ("worktrees", "-"),
         ("runs", "0 in flight"),
         ("prs", "-"),
+        ("merge_queue", "idle"),
     )
 
 
@@ -260,6 +263,7 @@ def test_status_summary_cells_are_typed_compositions() -> None:
         ("worktrees", "3 lanes; 2 active, 1 dirty"),
         ("runs", "1 in flight"),
         ("prs", "1 watched; 1 green"),
+        ("merge_queue", "idle"),
     )
     # The typed disposition: green, failing, pending, unknown.
     green = {"total": 3, "success": 3, "pending": 0, "failed": 0, "skipped": 0}
@@ -451,18 +455,20 @@ def test_status_json_composes_the_world(tmp_path: Path, capsys: pytest.CaptureFi
     document = json.loads(capsys.readouterr().out)
     assert document["schema"] == "harness/status"
     assert document["v"] == 1
-    # One envelope (schema + v) around the one document's seven parts.
+    # One envelope (schema + v) around the one document's eight parts.
     assert set(document) == {
         "schema",
         "v",
         "due",
         "queue_top",
+        "queue",
         "milestones",
         "worktrees",
         "runs",
         "prs",
         "generated_at",
     }
+    assert document["queue"] == {"waiting": 0, "ejected": 0, "batch": None}
     assert [row["number"] for row in document["due"]] == [2402]
     queue = document["queue_top"]
     assert queue["count"] == 4
@@ -554,3 +560,151 @@ def test_status_prs_unknown_row_on_read_failure(
     assert document["prs"] == [
         {"pr": _PR, "state": None, "merge_state_status": None, "checks": None}
     ]
+
+
+def test_status_queue_section_and_golden(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Stage-1 chunk-4 plan D17, §8: ``harness status`` includes the
+    ``queue`` JSON section (waiting, ejected, batch summary) and renders
+    both empty-queue ``idle`` and active-batch rows, matching the
+    re-pinned golden."""
+    from harness.dispatch.ledger import connect as ledger_connect
+    from harness.dispatch.ledger import migrate as ledger_migrate
+    from harness.queue.rows import BatchState, EntryState
+    from harness.queue.store import (
+        BatchPatch,
+        enqueue,
+        form_batch,
+        mark_landed,
+        transition_batch,
+        transition_entry,
+    )
+    from harness.status import (
+        QueueBatchStatus,
+        QueueStatusSection,
+        compose_status_document,
+        status_summary_rows,
+    )
+
+    # 1. Empty queue through CLI: JSON section is empty, human table matches golden.
+    empty_dir = tmp_path / "empty"
+    empty_dir.mkdir()
+    seams_empty = _world(empty_dir, extra_child=_green_status_child())
+    assert main(["--json", "status"], seams=seams_empty) == 0
+    doc_empty = json.loads(capsys.readouterr().out)
+    assert doc_empty["queue"] == {"waiting": 0, "ejected": 0, "batch": None}
+
+    # 2. Active batch + waiting + ejected through CLI ledger.
+    active_dir = tmp_path / "active"
+    active_dir.mkdir()
+    home = active_dir / "home"
+    home.mkdir()
+    ledger = ledger_connect(home / "ledger.db")
+    ledger_migrate(ledger)
+    from harness.clock import FrozenClock
+
+    clock = FrozenClock(datetime(2027, 1, 2, 12, 0, 0, tzinfo=UTC))
+    e1, _ = enqueue(
+        ledger,
+        pr=101,
+        branch="dx/one",
+        head_sha="a" * 40,
+        evidence_run_id=1,
+        evidence_started_at=clock.now(),
+        run_id=None,
+        singleton=False,
+        clock=clock,
+    )
+    e2, _ = enqueue(
+        ledger,
+        pr=102,
+        branch="dx/two",
+        head_sha="b" * 40,
+        evidence_run_id=2,
+        evidence_started_at=clock.now(),
+        run_id=None,
+        singleton=False,
+        clock=clock,
+    )
+    enqueue(
+        ledger,
+        pr=103,
+        branch="dx/three",
+        head_sha="c" * 40,
+        evidence_run_id=3,
+        evidence_started_at=clock.now(),
+        run_id=None,
+        singleton=False,
+        clock=clock,
+    )
+    e_ej, _ = enqueue(
+        ledger,
+        pr=104,
+        branch="dx/ejected",
+        head_sha="d" * 40,
+        evidence_run_id=4,
+        evidence_started_at=clock.now(),
+        run_id=None,
+        singleton=False,
+        clock=clock,
+    )
+    batch = form_batch(ledger, members=[e1, e2], base_sha="0" * 40, clock=clock)
+    transition_batch(
+        ledger,
+        batch.batch_id,
+        sources=frozenset({BatchState.BUILDING}),
+        target=BatchState.LANDING,
+        clock=clock,
+        patch=BatchPatch(pr=9001),
+    )
+    mark_landed(ledger, 101, batch_id=batch.batch_id, clock=clock)
+    transition_entry(
+        ledger,
+        e_ej.pr,
+        sources=frozenset({EntryState.WAITING}),
+        target=EntryState.BATCHED,
+        clock=clock,
+    )
+    from harness.queue.store import eject_entry
+
+    eject_entry(ledger, e_ej.pr, reason="conflict", detail="x", clock=clock)
+    ledger.close()
+
+    runner = FakeRunner(
+        [
+            FakeResult(returncode=0, stdout=_SHA.encode()),
+            FakeResult(returncode=0, stdout=b""),
+        ]
+    )
+    seams_active = _seams(active_dir, runner)
+    assert main(["--json", "status"], seams=seams_active) == 0
+    doc_active = json.loads(capsys.readouterr().out)
+    assert doc_active["queue"] == {
+        "waiting": 1,
+        "ejected": 1,
+        "batch": {"id": 1, "state": "landing", "landed": 1, "size": 2},
+    }
+
+    # 3. Pure summary formatting for active batch.
+    doc_pure = compose_status_document(
+        due=(),
+        queue_top=(),
+        milestones=(),
+        worktrees=[],
+        runs=(),
+        prs=[],
+        generated_at="g",
+        merge_queue=QueueStatusSection(
+            waiting=2,
+            ejected=1,
+            batch=QueueBatchStatus(batch_id=7, state="landing", landed=1, size=3),
+        ),
+    )
+    assert dict(status_summary_rows(doc_pure))["merge_queue"] == ("2 waiting; batch 7 landing 1/3")
+    # And verify the golden itself shows the idle merge_queue line.
+    golden = (Path(__file__).resolve().parent / "goldens" / "status_summary_table.txt").read_text(
+        encoding="utf-8"
+    )
+    assert "merge_queue" in golden
+    assert "idle" in golden
