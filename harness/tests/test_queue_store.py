@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from harness.clock import FrozenClock
+from harness.config import QUEUE_PARK_ABORT_AT
 from harness.dispatch.ledger import (
     _MIGRATIONS,
     connect,
@@ -22,20 +23,36 @@ from harness.dispatch.ledger import (
 )
 from harness.errors import Usage
 from harness.queue import store
-from harness.queue.decisions import EnqueueVerdict
+from harness.queue.decisions import (
+    EnqueueVerdict,
+    ParkOutcome,
+    RedOutcome,
+    park_rule,
+    red_batch_rule,
+)
 from harness.queue.errors import BatchInFlight, MemberNotWaiting, TwoBatchesInFlight
 from harness.queue.rows import BatchState, EntryState, QueueBatch, QueueEntry
 from harness.queue.store import (
     BatchPatch,
     EntryPatch,
+    abort_batch,
+    advance_turn,
     batch_in_flight,
     claim_build,
+    eject_entry,
+    eject_red_singleton,
     enqueue,
+    finalize_batch,
+    finalize_pending_batches,
     form_batch,
     get_batch,
     get_entry,
+    mark_landed,
     members_of,
+    record_park,
     release_claim,
+    set_finalize_pending,
+    split_batch,
     transition_batch,
     transition_entry,
 )
@@ -533,3 +550,286 @@ def test_two_connections_racing_claim_build_change_one_row(tmp_path: Path) -> No
     assert cleared.claimed_by is None
     conn.close()
     other.close()
+
+
+# --- the composed transactions (plan §6, §9): parks, split, eject,
+# --- abort, the turn, finalize ---
+
+
+def _testing_batch(conn: sqlite3.Connection, prs: tuple[int, ...] = (11, 22)) -> QueueBatch:
+    members = [_enqueue(conn, pr=pr)[0] for pr in prs]
+    batch = form_batch(conn, members=members, base_sha=_SHA_B, clock=_CLOCK)
+    assert transition_batch(
+        conn,
+        batch.batch_id,
+        sources=frozenset({BatchState.BUILDING}),
+        target=BatchState.TESTING,
+        clock=_CLOCK,
+    )
+    return batch
+
+
+def test_record_park_counts_then_aborts_at_three(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _testing_batch(conn)
+    # First and second park only count on every member (design §5).
+    assert record_park(conn, batch.batch_id, clock=_CLOCK) is ParkOutcome.COUNT
+    members = members_of(conn, batch.batch_id)
+    assert [member.attempts for member in members] == [1, 1]
+    assert record_park(conn, batch.batch_id, clock=_CLOCK) is ParkOutcome.COUNT
+    assert [member.attempts for member in members_of(conn, batch.batch_id)] == [2, 2]
+    row = get_batch(conn, batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.TESTING
+    # The third park aborts the batch and returns its members to
+    # waiting — marks kept, attempts kept, the count never resets (D9).
+    assert record_park(conn, batch.batch_id, clock=_CLOCK) is ParkOutcome.ABORT
+    aborted = get_batch(conn, batch.batch_id)
+    assert aborted is not None
+    assert aborted.state is BatchState.ABORTED
+    assert aborted.note == "parked_three_times"
+    for member in members_of(conn, batch.batch_id):
+        assert member.state is EntryState.WAITING
+        assert member.attempts == 3
+        assert member.batch_id is None
+        assert member.position is None
+    # An aborted batch parks nothing further: no member is batched, so
+    # nothing moved and the outcome says so.
+    assert record_park(conn, batch.batch_id, clock=_CLOCK) is None
+    row = conn.execute("SELECT COUNT(*) FROM queue_entry WHERE attempts = 4").fetchone()
+    assert row is not None
+    assert row[0] == 0
+    conn.close()
+
+
+def test_record_park_on_a_batch_that_left_testing_moves_nothing(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _testing_batch(conn)
+    assert transition_batch(
+        conn,
+        batch.batch_id,
+        sources=frozenset({BatchState.TESTING}),
+        target=BatchState.GREEN,
+        clock=_CLOCK,
+    )
+    # A stale poll result arrives after the evidence turned green: the
+    # park is not recorded on the members and the outcome is "nothing
+    # moved" — never a count the batch did not take.
+    assert record_park(conn, batch.batch_id, clock=_CLOCK) is None
+    assert [member.attempts for member in members_of(conn, batch.batch_id)] == [0, 0]
+    row = get_batch(conn, batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.GREEN
+    conn.close()
+
+
+def test_split_batch_returns_members_as_singletons(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _testing_batch(conn)
+    returned = split_batch(conn, batch.batch_id, clock=_CLOCK)
+    assert returned == (11, 22)  # position order
+    row = get_batch(conn, batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.SPLIT
+    for member in members_of(conn, batch.batch_id):
+        assert member.state is EntryState.WAITING
+        assert member.singleton is True  # the split marks them (design D7)
+        assert member.batch_id is None
+    conn.close()
+
+
+def test_split_batch_drops_the_members_the_mapping_names(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _testing_batch(conn)
+    returned = split_batch(
+        conn, batch.batch_id, clock=_CLOCK, dropped={22: "head moved while queued"}
+    )
+    assert returned == (11,)  # only the waiting one returns
+    dropped = get_entry(conn, 22)
+    assert dropped is not None
+    assert dropped.state is EntryState.DROPPED
+    assert dropped.eject_detail == "head moved while queued"
+    kept = get_entry(conn, 11)
+    assert kept is not None
+    assert kept.state is EntryState.WAITING
+    assert kept.singleton is True
+    conn.close()
+
+
+def test_eject_red_singleton_ejects_and_aborts_the_batch(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _testing_batch(conn, prs=(33,))
+    changed = eject_red_singleton(
+        conn, batch.batch_id, reason="red", detail="test x failed", clock=_CLOCK
+    )
+    assert changed is True
+    member = get_entry(conn, 33)
+    assert member is not None
+    assert member.state is EntryState.EJECTED
+    assert member.eject_reason == "red"
+    assert member.eject_detail == "test x failed"
+    row = get_batch(conn, batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.ABORTED
+    assert row.note == "ejected:33"  # plan D10's note
+    conn.close()
+
+
+def test_abort_batch_returns_only_members_behind_after_position(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _testing_batch(conn, prs=(11, 22, 33))
+    # The stop-and-requeue rule (design D6/§7): the members behind the
+    # mismatched position were tested with it and re-batch.
+    returned = abort_batch(
+        conn, batch.batch_id, note="tree_mismatch", clock=_CLOCK, after_position=2
+    )
+    assert returned == (33,)
+    # At or behind the landing front: untouched, assignment included.
+    for pr, position in ((11, 1), (22, 2)):
+        ahead = get_entry(conn, pr)
+        assert ahead is not None
+        assert ahead.state is EntryState.BATCHED
+        assert ahead.position == position
+    behind = get_entry(conn, 33)
+    assert behind is not None
+    assert behind.state is EntryState.WAITING
+    assert behind.batch_id is None
+    row = get_batch(conn, batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.ABORTED
+    assert row.note == "tree_mismatch"
+    conn.close()
+
+
+def test_abort_batch_returns_every_member_without_after_position(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _testing_batch(conn, prs=(11, 22))
+    returned = abort_batch(conn, batch.batch_id, note="queue abort", clock=_CLOCK)
+    assert returned == (11, 22)
+    for member in members_of(conn, batch.batch_id):
+        assert member.state is EntryState.WAITING
+    conn.close()
+
+
+def test_advance_turn_requires_the_expected_position(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _testing_batch(conn, prs=(11, 22, 33))
+    assert transition_batch(
+        conn,
+        batch.batch_id,
+        sources=frozenset({BatchState.TESTING}),
+        target=BatchState.GREEN,
+        clock=_CLOCK,
+    )
+    # Not the batch's turn: the guard refuses.
+    assert advance_turn(conn, batch.batch_id, expected_position=2, clock=_CLOCK) is False
+    row = get_batch(conn, batch.batch_id)
+    assert row is not None
+    assert row.next_position == 1
+    # The first turn advances and stamps when the turn began.
+    assert advance_turn(conn, batch.batch_id, expected_position=1, clock=_CLOCK) is True
+    row = get_batch(conn, batch.batch_id)
+    assert row is not None
+    assert row.next_position == 2
+    assert row.state is BatchState.LANDING
+    assert row.next_since == _NOW
+    conn.close()
+
+
+def test_mark_landed_requires_the_batch_id(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _testing_batch(conn, prs=(11,))
+    # A wrong batch id changes nothing.
+    assert mark_landed(conn, 11, batch_id=999, clock=_CLOCK) is False
+    assert mark_landed(conn, 11, batch_id=batch.batch_id, clock=_CLOCK) is True
+    member = get_entry(conn, 11)
+    assert member is not None
+    assert member.state is EntryState.LANDED
+    conn.close()
+
+
+def test_finalize_pending_then_finalize(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _testing_batch(conn, prs=(11,))
+    assert transition_batch(
+        conn,
+        batch.batch_id,
+        sources=frozenset({BatchState.TESTING}),
+        target=BatchState.GREEN,
+        clock=_CLOCK,
+    )
+    # The finalize PR's close failed: mark it pending; the reader lists it.
+    assert set_finalize_pending(conn, batch.batch_id, clock=_CLOCK) is True
+    pending = finalize_pending_batches(conn)
+    assert [row.batch_id for row in pending] == [batch.batch_id]
+    # finalize clears the note and the reader no longer lists it.
+    assert finalize_batch(conn, batch.batch_id, clock=_CLOCK) is True
+    assert finalize_pending_batches(conn) == []
+    row = get_batch(conn, batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.LANDED
+    assert row.note is None
+    # A second finalize of a landed, note-less batch changes nothing.
+    assert finalize_batch(conn, batch.batch_id, clock=_CLOCK) is False
+    conn.close()
+
+
+def _waiting(pr: int) -> QueueEntry:
+    """A minimal waiting row; red_batch_rule reads only the count."""
+    return QueueEntry(
+        pr=pr,
+        branch="b",
+        head_sha="h",
+        evidence_run_id=1,
+        evidence_started_at=_NOW,
+        state=EntryState.WAITING,
+        batch_id=None,
+        position=None,
+        run_id=None,
+        attempts=0,
+        singleton=False,
+        eject_reason=None,
+        eject_detail=None,
+        enqueued_at=_NOW,
+        updated_at=_NOW,
+    )
+
+
+def test_red_batch_rule_and_park_rule_tables() -> None:
+    # The split rule (design D7): a red batch of one ejects, more split.
+    assert red_batch_rule([_waiting(1)]) is RedOutcome.EJECT
+    assert red_batch_rule([_waiting(1), _waiting(2)]) is RedOutcome.SPLIT
+    with pytest.raises(Usage):
+        red_batch_rule(())
+    # The park rule: the abort bound is QUEUE_PARK_ABORT_AT.
+    assert park_rule(0) is ParkOutcome.COUNT
+    assert park_rule(1) is ParkOutcome.COUNT
+    assert park_rule(2) is ParkOutcome.ABORT
+    assert park_rule(QUEUE_PARK_ABORT_AT - 1) is ParkOutcome.ABORT
+    with pytest.raises(Usage):
+        park_rule(-1)
+
+
+def test_eject_entry_reports_its_change(tmp_path: Path) -> None:
+    # The ejection setter of plan §6's table: batched -> ejected with
+    # its evidence; a waiting row is a wrong source and changes nothing.
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    _testing_batch(conn, prs=(11,))
+    assert eject_entry(conn, 11, reason="conflict", detail="pick failed", clock=_CLOCK) is True
+    ejected = get_entry(conn, 11)
+    assert ejected is not None
+    assert ejected.state is EntryState.EJECTED
+    assert ejected.eject_reason == "conflict"
+    assert ejected.eject_detail == "pick failed"
+    conn.close()
