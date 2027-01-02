@@ -66,7 +66,10 @@ class QueueEntry:
 
 @dataclass(frozen=True)
 class QueueBatch:
-    """One ``queue_batch`` row; column order follows the DDL."""
+    """One ``queue_batch`` row; column order follows the DDL. ``tips``
+    holds TREE ids — ``HEAD^{tree}`` at each position, in order (plan
+    D17) — never commit SHAs: GitHub's rebase-merge writes new SHAs,
+    so only a tree can match ``main`` after a landing."""
 
     batch_id: int
     state: BatchState

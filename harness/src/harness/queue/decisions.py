@@ -179,7 +179,8 @@ def main_is_where_batch_expects(
     """D6 step 1's position check (plan §7): position 1 compares the
     base SHA; a later position compares the TREE of the previous tip —
     GitHub's rebase-merge writes new SHAs, so a SHA comparison there
-    would refuse every honest landing."""
+    would refuse every honest landing. ``batch.tips`` holds TREE ids
+    (plan D17): the builder records ``HEAD^{tree}`` per position."""
     if main is None:
         return False
     if position == 1:
