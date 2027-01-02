@@ -499,9 +499,9 @@ def ensure_entry(seams: OrchestratorSeams, run: Run) -> QueueEntry | None:
     ):
         return existing
     if existing is None:
-        from harness.pr.merge import CI_FIX_LABEL, _draft_and_labels_of
+        from harness.pr.merge import CI_FIX_LABEL, pr_draft_and_labels
 
-        _, labels = _draft_and_labels_of(seams.client, run.pr)
+        _, labels = pr_draft_and_labels(seams.client, run.pr)
         if CI_FIX_LABEL in labels:
             return None
     evidence, started_at = _resolve_evidence(seams, run)

@@ -173,6 +173,18 @@ from harness.pr.watch import (
 from harness.prompts.assemble import build_prompt
 from harness.prompts.dispatch_plan import ParsedDispatchPlan, parse_dispatch_plan
 from harness.queue.abort import abort_queue_batch
+from harness.queue.add import (
+    ADD_HEADERS as QUEUE_ADD_HEADERS,
+)
+from harness.queue.add import (
+    add_document as queue_add_document,
+)
+from harness.queue.add import (
+    add_rows as queue_add_rows,
+)
+from harness.queue.add import (
+    queue_add,
+)
 from harness.queue.report import QUEUE_STATUS_HEADERS, queue_status_rows, status_document
 from harness.queue.runner import RUN_HEADERS, run_queue, run_rows
 from harness.queue.seams import QueueSeams
@@ -2599,7 +2611,36 @@ def _run_queue_run(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
     )
 
 
+def _run_queue_add(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    """``queue add <pr> [--force-batch]`` (stage-1 chunk-4 plan D14):
+    validate through pr_merge's guards + linearity + evidence, enqueue
+    without a walk, and report the plan."""
+    pr = _required_int(flags, "pr")
+    force_batch = bool(flags.get("force_batch"))
+    home = harness_home(seams.env)
+    ledger = dispatch_ledger.connect(home / dispatch_ledger.LEDGER_DB_NAME)
+    with closing(ledger):
+        dispatch_ledger.migrate(ledger)
+        outcome = queue_add(_queue_seams(seams, ledger), pr, force_batch=force_batch)
+    document = queue_add_document(outcome)
+    return VerbOutput(
+        json_payload=document,
+        headers=QUEUE_ADD_HEADERS,
+        rows=queue_add_rows(document),
+    )
+
+
 VERBS_QUEUE: dict[tuple[str, str], VerbSpec] = {
+    ("queue", "add"): VerbSpec(
+        noun="queue",
+        verb="add",
+        schema="harness/queue/add",
+        flags=(
+            FlagSpec(name="--force-batch", dest="force_batch", default=False, action="store_true"),
+        ),
+        run=_run_queue_add,
+        positionals=(PositionalSpec(name="pr", type=int),),
+    ),
     ("queue", "status"): VerbSpec(
         noun="queue",
         verb="status",
