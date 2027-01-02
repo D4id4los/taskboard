@@ -68,7 +68,11 @@ incident — the incident narratives live in
   stage ships at all: after a stage's local facts verify, the
   orchestrator itself pushes the branch and opens the PR through the
   =pr open= path, so a stage agent's scope ends at its report even in
-  the last stage.
+  the last stage. The walks enqueue themselves at =merging= (the queue
+  step); when =harness queue status= shows walk-less entries waiting,
+  the dispatcher runs =harness queue run= in the background, and judges
+  an ejection as it judges a red watch (the fixup round, bounded at
+  three).
 - *No actions on other repositories (2026-11-30, #778)*: every outbound
   GitHub action — PRs, issues, comments, forks, stars — stays strictly
   inside =D4id4los/taskboard=; see =AGENTS.md= §8 for the full rule.
@@ -395,7 +399,8 @@ rules it produced live in §2 and §3.
 
 The mechanical duties this file assigns to the dispatcher — the
 admission caps and staggers (§2), the CI watch and the merge on
-green, the teardown and the at-merge closures (§2), stage-exit
+green, the queue step before every merge (the merge queue, #2500 phase
+5), the teardown and the at-merge closures (§2), stage-exit
 verification and resume-over-redo (§3, §4) — run as =harness
 dispatch= commands from the =harness/= package (pipeline-harness
 chunks 8-9). What stays human: the acceptance gates before

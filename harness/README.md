@@ -186,6 +186,21 @@ An unknown main-CI verdict (no completed run, an unreadable listing)
 is the parkable transport class — could-not-check is never conflated
 with green and never typed as a refusal.
 
+## The merge queue
+
+Under the non-strict ruleset a pull request merges on its own green
+when nothing has merged into `main` since its evidence run; otherwise
+it waits for a batch branch `queue/<n>` whose green run tests the
+combination, and lands as its member — tested == landed, without
+re-running a PR because another PR merged. The walk's `merging` state
+runs the queue step; `harness queue status` shows the queue;
+`harness queue add <pr> [--force-batch]` enters a PR the harness did
+not dispatch; `harness queue run [--once]` drives walk-less entries
+(0 drained · 2 parked · 1 an entry was ejected · 3 aborted);
+`harness queue abort <batch>` stops a batch. `QUEUE_MODE`
+(`harness/src/harness/config.py`) is the operator's switch: `shadow`
+logs every decision and merges as before; `enforce` acts on it.
+
 ## The commit verbs (chunk 6)
 
 The commit-message and commit-diff lints (design §11) over the
