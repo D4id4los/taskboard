@@ -186,3 +186,19 @@ def pull_checks(client: GhClient, number: int) -> tuple[Check, ...]:
         "gh pr checks stdout was not a JSON array of objects",
     )
     return tuple(Check.from_cli_json(row) for row in rows)
+
+
+def pr_close_argv(number: int) -> list[str]:
+    """The close carrier's argv (stage-1 chunk-2 plan D13): the batch
+    PR's close deletes its branch, and a comment never rides argv (the
+    package's rule) — this chunk closes comment-less, the finalize
+    comment is chunk 3's template."""
+    return [
+        "gh",
+        "pr",
+        "close",
+        str(number),
+        "--repo",
+        REPOSITORY_SLUG,
+        "--delete-branch",
+    ]
