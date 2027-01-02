@@ -37,15 +37,19 @@ from harness.queue.landing import (
     Ejected,
     Lag,
     Landed,
+    Mismatch,
     Parked,
     RedWait,
     Unconfirmed,
     admit_for_landing,
+    after_landing,
+    finish_stop,
     land_member,
 )
 from harness.queue.rows import BatchState, EntryState, QueueBatch, QueueEntry
 from harness.queue.seams import QueueSeams
 from harness.queue.store import enqueue, form_batch, get_batch, get_entry, members_of
+from harness.queue.trees import fetch_main_argv
 from harness.runner import FakeResult
 
 _NOW = FrozenClock(datetime(2027, 1, 2, 9, 0, 0, tzinfo=UTC))
@@ -320,7 +324,9 @@ def test_main_moved_at_position_one_marks_the_batch_stale(tmp_path: Path) -> Non
 
 def test_main_moved_after_a_landed_prefix_stops_and_requeues(tmp_path: Path) -> None:
     """D13 at position 2: a landed prefix and a broken tree match — the
-    batch aborts and the members behind the prefix return to waiting."""
+    batch aborts, the members behind the prefix return to waiting, and
+    the dead batch's PR is retired (never merged): a new batch gets a
+    new PR, this one must not stay open."""
     world = _World(tmp_path)
     world.ledger.execute("UPDATE queue_entry SET state = 'landed' WHERE pr = 101")
     world._green(next_position=2, next_since=None)
@@ -328,6 +334,7 @@ def test_main_moved_after_a_landed_prefix_stops_and_requeues(tmp_path: Path) -> 
         "UPDATE queue_batch SET tips_json = ? WHERE batch_id = ?",
         (json.dumps(["0" * 40, "1" * 40]), world.batch.batch_id),
     )
+    world._script_retire()
     admission = admit_for_landing(world.seams, world.batch.batch_id)
     assert admission.kind == "requeued"
     row = get_batch(world.ledger, world.batch.batch_id)
@@ -341,6 +348,11 @@ def test_main_moved_after_a_landed_prefix_stops_and_requeues(tmp_path: Path) -> 
         member = get_entry(world.ledger, pr)
         assert member is not None
         assert member.state is EntryState.WAITING
+    closes = [c for c in world.runner.calls if c[:3] == ["gh", "pr", "close"]]
+    assert closes == [
+        ["gh", "pr", "close", "55", "--repo", "D4id4los/taskboard", "--delete-branch"]
+    ]
+    _assert_no_batch_merge(world.runner.calls)
 
 
 # --- the member merge (D7) and the outcome table (§7) ---
@@ -373,6 +385,237 @@ def test_land_member_merges_the_member_with_the_head_recorded_at_enqueue(
     actions = [str(note.get("action")) for note in _note_actions(world.ledger)]
     assert actions[0] == "land"
     assert "landed" in actions
+
+
+# --- the tree check, the turn, the stops (D2, D11; plan §11 step 3) ---
+
+
+def test_tree_check_equal_marks_landed_and_advances_the_turn(tmp_path: Path) -> None:
+    """A batch of one lands through the same protocol: position 1 is
+    admitted against the base SHA, and the post-landing check compares
+    TREES read from the fetched refs."""
+    world = _World(tmp_path, prs=(201,))
+    world._script_merge_attempt(201)
+    world._script_confirm_merged()
+    entry = members_of(world.ledger, world.batch.batch_id)[0]
+    assert entry.position is not None
+    outcome = land_member(world.seams, world.batch, entry, proxy=False)
+    assert isinstance(outcome, Landed)
+    fetches = [c for c in world.runner.calls if c[:2] == ["git", "-C"] and "fetch" in c]
+    assert fetches == [
+        [
+            "git",
+            "-C",
+            str(world.main.resolve()),
+            "fetch",
+            "--quiet",
+            "origin",
+            "+refs/heads/main:refs/remotes/origin/main",
+        ]
+    ]
+    landed = get_entry(world.ledger, 201)
+    assert landed is not None
+    assert landed.state is EntryState.LANDED
+    row = get_batch(world.ledger, world.batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.LANDING
+    assert row.next_position == 2  # past the one member: finalize is due next
+    _assert_no_batch_merge(world.runner.calls)
+
+
+def test_tree_check_mismatch_marks_the_member_landed_and_stops_the_sequence(
+    tmp_path: Path,
+) -> None:
+    """D11: the member's PR did merge but ``main``'s tree differs from
+    the tree the batch tested — the member counts as landed (its walk's
+    finish flow must run), the sequence stops, the members behind it
+    return to waiting, and the batch PR is retired."""
+    world = _World(tmp_path, prs=(101, 102))
+    # The recorded tree is stale — main moved under the landing.
+    world.ledger.execute(
+        "UPDATE queue_batch SET tips_json = ? WHERE batch_id = ?",
+        (json.dumps(["0" * 40]), world.batch.batch_id),
+    )
+    refreshed = get_batch(world.ledger, world.batch.batch_id)
+    assert refreshed is not None
+    world.batch = refreshed
+    world._script_merge_attempt(101)
+    world._script_confirm_merged()
+    world._script_retire()
+    entry = members_of(world.ledger, world.batch.batch_id)[0]
+    assert entry.position is not None
+    outcome = land_member(world.seams, world.batch, entry, proxy=False)
+    assert isinstance(outcome, Mismatch)
+    landed = get_entry(world.ledger, 101)
+    assert landed is not None
+    assert landed.state is EntryState.LANDED
+    row = get_batch(world.ledger, world.batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.ABORTED
+    assert row.note == "landing_tree_mismatch"
+    behind = get_entry(world.ledger, 102)
+    assert behind is not None
+    assert behind.state is EntryState.WAITING
+    actions = [str(note.get("action")) for note in _note_actions(world.ledger)]
+    assert "tree_mismatch" in actions
+    closes = [c for c in world.runner.calls if c[:3] == ["gh", "pr", "close"]]
+    assert len(closes) == 1
+    _assert_no_batch_merge(world.runner.calls)
+    # The sequence stopped: the member behind it is never admitted from
+    # this batch again.
+    again = admit_for_landing(world.seams, world.batch.batch_id)
+    assert again.kind == "wait"
+    assert again.wait is not None
+    assert again.wait.reason is WaitReason.BATCH_NOT_GREEN
+
+
+def test_trees_unreadable_parks_without_a_write(tmp_path: Path) -> None:
+    """P3: a failed fetch is could-not-check — never equal. The landing
+    parks with the ledger untouched; the next actor completes it through
+    the racing-actor path."""
+    world = _World(tmp_path, prs=(201,))
+    world._script_merge_attempt(201)
+    world._script_confirm_merged()
+    world.runner.standing(
+        fetch_main_argv(world.main.resolve()),
+        FakeResult(returncode=128, stdout=b"", stderr=b"fetch boom"),
+    )
+    entry = members_of(world.ledger, world.batch.batch_id)[0]
+    assert entry.position is not None
+    outcome = land_member(world.seams, world.batch, entry, proxy=False)
+    assert isinstance(outcome, Parked)
+    member = get_entry(world.ledger, 201)
+    assert member is not None
+    assert member.state is EntryState.BATCHED  # no write
+    row = get_batch(world.ledger, world.batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.GREEN  # no write
+    assert row.next_position == 1
+
+
+def test_racing_actor_pr_not_open_merged_records_landed_with_one_merge_argv(
+    tmp_path: Path,
+) -> None:
+    """A second actor meeting ``PrNotOpen(MERGED)`` verifies and records
+    — it never issues its own merge argv."""
+    world = _World(tmp_path, prs=(201,))
+    world._script_merge_attempt(201, status_state="MERGED", with_merge=False)
+    entry = members_of(world.ledger, world.batch.batch_id)[0]
+    assert entry.position is not None
+    outcome = land_member(world.seams, world.batch, entry, proxy=False)
+    assert isinstance(outcome, Landed)
+    assert not [c for c in world.runner.calls if c[:3] == ["gh", "pr", "merge"]]
+    landed = get_entry(world.ledger, 201)
+    assert landed is not None
+    assert landed.state is EntryState.LANDED
+    row = get_batch(world.ledger, world.batch.batch_id)
+    assert row is not None
+    assert row.next_position == 2
+
+
+# --- idempotency and crash recovery (D12; design §9) ---
+
+
+def test_step_twice_is_a_no_op(tmp_path: Path) -> None:
+    world = _World(tmp_path)
+    world._script_merge_attempt(101)
+    world._script_confirm_merged()
+    entry = members_of(world.ledger, world.batch.batch_id)[0]
+    assert entry.position is not None
+    first = land_member(world.seams, world.batch, entry, proxy=False)
+    assert isinstance(first, Landed)
+    # The second admission names the NEXT member, never the landed one.
+    second = admit_for_landing(world.seams, world.batch.batch_id)
+    assert second.kind == "land"
+    assert second.entry is not None
+    assert second.entry.pr == 102
+
+
+def test_crash_after_the_merge_is_completed_by_the_next_actor(tmp_path: Path) -> None:
+    """An actor died after the merge landed but before any ledger write:
+    the next actor's landing meets ``PrNotOpen(MERGED)`` and completes
+    the step."""
+    world = _World(tmp_path, prs=(201,))
+    world._script_merge_attempt(201, status_state="MERGED", with_merge=False)
+    admission = admit_for_landing(world.seams, world.batch.batch_id)
+    assert admission.kind == "land"
+    assert admission.entry is not None
+    outcome = land_member(world.seams, world.batch, admission.entry, proxy=admission.proxy)
+    assert isinstance(outcome, Landed)
+    landed = get_entry(world.ledger, 201)
+    assert landed is not None
+    assert landed.state is EntryState.LANDED
+    row = get_batch(world.ledger, world.batch.batch_id)
+    assert row is not None
+    assert row.next_position == 2
+
+
+def test_crash_after_mark_landed_is_completed_by_the_next_actor(tmp_path: Path) -> None:
+    """An actor died between ``mark_landed`` and ``advance_turn``: the
+    admission returns ``already_landed`` and ``after_landing`` — called
+    directly, never a second merge — completes the turn."""
+    world = _World(tmp_path, prs=(201,))
+    world.ledger.execute("UPDATE queue_entry SET state = 'landed' WHERE pr = 201")
+    admission = admit_for_landing(world.seams, world.batch.batch_id)
+    assert admission.kind == "already_landed"
+    assert admission.entry is not None
+    outcome = after_landing(world.seams, world.batch, admission.entry)
+    assert isinstance(outcome, Landed)
+    assert not [c for c in world.runner.calls if c[:3] == ["gh", "pr", "merge"]]
+    row = get_batch(world.ledger, world.batch.batch_id)
+    assert row is not None
+    assert row.next_position == 2
+
+
+def test_crash_after_the_turn_advanced_is_completed_by_the_next_actor(
+    tmp_path: Path,
+) -> None:
+    """Every member landed and the turn moved past the last position:
+    the admission says finalize is due (D12's third shape)."""
+    world = _World(tmp_path, prs=(201,))
+    world.ledger.execute("UPDATE queue_entry SET state = 'landed' WHERE pr = 201")
+    world._green(next_position=2)
+    admission = admit_for_landing(world.seams, world.batch.batch_id)
+    assert admission.kind == "finalize_due"
+
+
+def test_crash_after_the_ejection_is_completed_by_the_next_actor(tmp_path: Path) -> None:
+    """An actor died between ``eject_entry`` and the stop's abort: the
+    ejected member still sits at the turn of a live batch. The next
+    actor's admission says the stop is due and completes it — the landed
+    prefix stays, the members behind return to waiting, the batch PR is
+    retired once — and nothing is ejected a second time."""
+    world = _World(tmp_path, prs=(101, 102, 103))
+    world.ledger.execute("UPDATE queue_entry SET state = 'landed' WHERE pr = 101")
+    world._green(next_position=2)
+    world.ledger.execute(
+        "UPDATE queue_entry SET state = 'ejected', eject_reason = 'head_moved', "
+        "eject_detail = '{}' WHERE pr = 102"
+    )
+    world._script_retire()
+    admission = admit_for_landing(world.seams, world.batch.batch_id)
+    assert admission.kind == "stop_due"
+    assert admission.entry is not None
+    assert admission.entry.pr == 102
+    outcome = finish_stop(world.seams, world.batch, admission.entry)
+    assert isinstance(outcome, Ejected)
+    assert outcome.reason == "head_moved"
+    assert outcome.pr == 102
+    row = get_batch(world.ledger, world.batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.ABORTED
+    assert row.note == "ejected:102"
+    states = {}
+    for pr in (101, 102, 103):
+        member = get_entry(world.ledger, pr)
+        assert member is not None
+        states[pr] = member.state
+    assert states == {101: EntryState.LANDED, 102: EntryState.EJECTED, 103: EntryState.WAITING}
+    closes = [c for c in world.runner.calls if c[:3] == ["gh", "pr", "close"]]
+    assert closes == [
+        ["gh", "pr", "close", "55", "--repo", "D4id4los/taskboard", "--delete-branch"]
+    ]
+    assert not [c for c in world.runner.calls if c[:3] == ["gh", "pr", "merge"]]
 
 
 def test_landing_refusals_eject_the_member_and_stop(tmp_path: Path) -> None:
@@ -425,6 +668,38 @@ def test_landing_refusals_eject_the_member_and_stop(tmp_path: Path) -> None:
         assert again.kind == "wait", reason
         assert again.wait is not None, reason
         assert again.wait.reason is WaitReason.BATCH_NOT_GREEN, reason
+
+
+def test_landing_ejection_behind_a_landed_prefix_keeps_the_prefix(tmp_path: Path) -> None:
+    """A landing-phase ejection at position 2 of 3: the landed prefix
+    stays landed, only the members behind the ejected one return to
+    waiting, and the batch PR is retired once (plan §12's 2-of-3
+    fixture)."""
+    world = _World(tmp_path, prs=(101, 102, 103))
+    world.ledger.execute("UPDATE queue_entry SET state = 'landed' WHERE pr = 101")
+    world._green(next_position=2)
+    world._script_merge_attempt(102, head="b" * 40, with_merge=False)
+    world._script_retire()
+    entry = members_of(world.ledger, world.batch.batch_id)[1]
+    assert entry.pr == 102
+    assert entry.position == 2
+    outcome = land_member(world.seams, world.batch, entry, proxy=False)
+    assert isinstance(outcome, Ejected)
+    assert outcome.reason == "head_moved"
+    assert outcome.pr == 102
+    states = {}
+    for pr in (101, 102, 103):
+        member = get_entry(world.ledger, pr)
+        assert member is not None
+        states[pr] = member.state
+    assert states == {101: EntryState.LANDED, 102: EntryState.EJECTED, 103: EntryState.WAITING}
+    row = get_batch(world.ledger, world.batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.ABORTED
+    assert row.note == "ejected:102"
+    closes = [c for c in world.runner.calls if c[:3] == ["gh", "pr", "close"]]
+    assert len(closes) == 1
+    _assert_no_batch_merge(world.runner.calls)
 
 
 def test_merge_refused_ejects_the_member_and_stops(tmp_path: Path) -> None:
