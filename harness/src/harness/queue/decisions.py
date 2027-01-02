@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from harness.config import MAX_BATCH
+from harness.config import MAX_BATCH, QUEUE_PARK_ABORT_AT
 from harness.errors import Usage
 from harness.queue.rows import BatchState, EntryState, QueueBatch, QueueEntry
 
@@ -52,6 +52,44 @@ class Decision(enum.StrEnum):
     DIRECT = "direct"
     FORM_BATCH = "form_batch"
     WAIT = "wait"
+
+
+class RedOutcome(enum.StrEnum):
+    """What a red batch does (design plan D7): a batch of one has a
+    culprit by definition; more than one member splits."""
+
+    SPLIT = "split"
+    EJECT = "eject"
+
+
+class ParkOutcome(enum.StrEnum):
+    """What a park of a batch in ``testing`` does (design plan §5):
+    count on every member, or abort at the bound."""
+
+    COUNT = "count"
+    ABORT = "abort"
+
+
+def red_batch_rule(members: Sequence[QueueEntry]) -> RedOutcome:
+    """The red-batch rule (design plan D7): exactly one member is the
+    culprit — eject it; more than one split into singletons. An empty
+    sequence is the caller's misuse."""
+    if not members:
+        raise Usage("a red batch with no members")
+    if len(members) == 1:
+        return RedOutcome.EJECT
+    return RedOutcome.SPLIT
+
+
+def park_rule(attempts_before: int) -> ParkOutcome:
+    """The parked-wait rule (design plan §5): the park that reaches
+    ``QUEUE_PARK_ABORT_AT`` aborts the batch, every earlier one only
+    counts. A negative count is the caller's misuse."""
+    if attempts_before < 0:
+        raise Usage("a park count cannot be negative")
+    if attempts_before + 1 >= QUEUE_PARK_ABORT_AT:
+        return ParkOutcome.ABORT
+    return ParkOutcome.COUNT
 
 
 class WaitReason(enum.StrEnum):

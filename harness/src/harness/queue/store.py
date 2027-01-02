@@ -10,13 +10,18 @@ stamp is written. No decision lives here — the pure ones are in
 
 import json
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
 from harness.clock import Clock
 from harness.errors import Usage
-from harness.queue.decisions import EnqueueVerdict, enqueue_rule
+from harness.queue.decisions import (
+    EnqueueVerdict,
+    ParkOutcome,
+    enqueue_rule,
+    park_rule,
+)
 from harness.queue.errors import BatchInFlight, MemberNotWaiting, TwoBatchesInFlight
 from harness.queue.rows import (
     _BATCH_COLUMNS,
@@ -370,3 +375,346 @@ def release_claim(conn: sqlite3.Connection, batch_id: int, *, actor: str, clock:
         (clock.now().isoformat(), batch_id, actor),
     ).rowcount
     return changed > 0
+
+
+# --- the composed transactions (plan §6): each BEGIN IMMEDIATE ...
+# --- COMMIT; a first statement that changes no row rolls back and
+# --- reports "nothing moved". ---
+
+
+def _begin(conn: sqlite3.Connection) -> None:
+    conn.execute("BEGIN IMMEDIATE")
+
+
+def record_park(conn: sqlite3.Connection, batch_id: int, *, clock: Clock) -> ParkOutcome | None:
+    """One park of a batch in ``testing`` (design §5): the count rises
+    on every member; the park that reaches ``QUEUE_PARK_ABORT_AT`` (the
+    pure ``park_rule``) aborts the batch in the same transaction and
+    returns its members to waiting — marks kept, counts kept (a
+    member's count is never reset by a split or an abort, plan D9).
+
+    ``None`` means nothing moved: no member was batched, or the batch
+    had already left ``testing`` when the park arrived. The caller
+    re-reads; a park the batch did not take is never reported as one."""
+    stamp = clock.now().isoformat()
+    _begin(conn)
+    try:
+        # The claim is the design's own condition: a park is a fact about
+        # a batch in testing, so the count rises only while it is.
+        counted = conn.execute(
+            "UPDATE queue_entry SET attempts = attempts + 1, updated_at = ? "
+            "WHERE batch_id = ? AND state = ? "
+            "AND EXISTS (SELECT 1 FROM queue_batch WHERE batch_id = ? AND state = ?)",
+            (stamp, batch_id, EntryState.BATCHED.value, batch_id, BatchState.TESTING.value),
+        ).rowcount
+        if counted == 0:
+            conn.execute("ROLLBACK")
+            return None
+        members = members_of(conn, batch_id)
+        # The read-back counts this park; park_rule speaks of the count
+        # before it.
+        if not any(park_rule(member.attempts - 1) is ParkOutcome.ABORT for member in members):
+            conn.execute("COMMIT")
+            return ParkOutcome.COUNT
+        aborted = conn.execute(
+            "UPDATE queue_batch SET state = ?, note = ?, updated_at = ? "
+            "WHERE batch_id = ? AND state = ?",
+            (
+                BatchState.ABORTED.value,
+                "parked_three_times",
+                stamp,
+                batch_id,
+                BatchState.TESTING.value,
+            ),
+        ).rowcount
+        if aborted == 0:
+            # Unreachable under the IMMEDIATE lock — the increment's
+            # EXISTS found the batch in testing — but counts that rose
+            # without their abort would strand the members, so the
+            # transaction is not trusted past its rowcount.
+            conn.execute("ROLLBACK")
+            return None
+        for member in members:
+            conn.execute(
+                "UPDATE queue_entry SET state = ?, batch_id = NULL, position = NULL, "
+                "updated_at = ? WHERE pr = ? AND state = ?",
+                (
+                    EntryState.WAITING.value,
+                    stamp,
+                    member.pr,
+                    EntryState.BATCHED.value,
+                ),
+            )
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+    return ParkOutcome.ABORT
+
+
+def split_batch(
+    conn: sqlite3.Connection,
+    batch_id: int,
+    *,
+    clock: Clock,
+    dropped: Mapping[int, str] = {},
+) -> tuple[int, ...]:
+    """The red batch's split (design D7): the batch ends ``split``; the
+    members the mapping names drop with their detail, every other one
+    returns to waiting marked singleton. Returns the waiting PRs in
+    position order."""
+    stamp = clock.now().isoformat()
+    _begin(conn)
+    try:
+        split = conn.execute(
+            "UPDATE queue_batch SET state = ?, updated_at = ? WHERE batch_id = ? AND state = ?",
+            (BatchState.SPLIT.value, stamp, batch_id, BatchState.TESTING.value),
+        ).rowcount
+        if split == 0:
+            conn.execute("ROLLBACK")
+            return ()
+        members = members_of(conn, batch_id)
+        returned: list[int] = []
+        for member in members:
+            if member.pr in dropped:
+                conn.execute(
+                    "UPDATE queue_entry SET state = ?, eject_detail = ?, updated_at = ? "
+                    "WHERE pr = ? AND state = ?",
+                    (
+                        EntryState.DROPPED.value,
+                        dropped[member.pr],
+                        stamp,
+                        member.pr,
+                        EntryState.BATCHED.value,
+                    ),
+                )
+                continue
+            moved = conn.execute(
+                "UPDATE queue_entry SET state = ?, singleton = 1, batch_id = NULL, "
+                "position = NULL, updated_at = ? WHERE pr = ? AND state = ?",
+                (EntryState.WAITING.value, stamp, member.pr, EntryState.BATCHED.value),
+            ).rowcount
+            if moved:
+                returned.append(member.pr)
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+    return tuple(returned)
+
+
+def eject_red_singleton(
+    conn: sqlite3.Connection,
+    batch_id: int,
+    *,
+    reason: str,
+    detail: str,
+    clock: Clock,
+) -> bool:
+    """A red batch of one (design D7, plan D10): the member ejects with
+    its evidence and the batch ends ``aborted`` with the ``ejected:<pr>``
+    note — nothing waits after an ejection. True when both statements
+    changed their rows."""
+    stamp = clock.now().isoformat()
+    _begin(conn)
+    try:
+        members = members_of(conn, batch_id)
+        if len(members) != 1:
+            conn.execute("ROLLBACK")
+            return False
+        ejected = conn.execute(
+            "UPDATE queue_entry SET state = ?, eject_reason = ?, eject_detail = ?, "
+            "updated_at = ? WHERE pr = ? AND state = ?",
+            (
+                EntryState.EJECTED.value,
+                reason,
+                detail,
+                stamp,
+                members[0].pr,
+                EntryState.BATCHED.value,
+            ),
+        ).rowcount
+        aborted = conn.execute(
+            "UPDATE queue_batch SET state = ?, note = ?, updated_at = ? "
+            "WHERE batch_id = ? AND state = ?",
+            (
+                BatchState.ABORTED.value,
+                f"ejected:{members[0].pr}",
+                stamp,
+                batch_id,
+                BatchState.TESTING.value,
+            ),
+        ).rowcount
+        if ejected == 0 or aborted == 0:
+            conn.execute("ROLLBACK")
+            return False
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+    return True
+
+
+def abort_batch(
+    conn: sqlite3.Connection,
+    batch_id: int,
+    *,
+    note: str,
+    clock: Clock,
+    after_position: int | None = None,
+) -> tuple[int, ...]:
+    """Abort from any non-terminal state (design §5's due-step table);
+    the members beyond ``after_position`` (all of them when ``None``)
+    return to waiting with their marks kept — the stop-and-requeue rule
+    of design D6/§7. Returns the waiting PRs."""
+    stamp = clock.now().isoformat()
+    sources = frozenset(BatchState) - BATCH_TERMINAL
+    placeholders = ", ".join("?" * len(sources))
+    _begin(conn)
+    try:
+        aborted = conn.execute(
+            f"UPDATE queue_batch SET state = ?, note = ?, updated_at = ? "
+            f"WHERE batch_id = ? AND state IN ({placeholders})",
+            (
+                BatchState.ABORTED.value,
+                note,
+                stamp,
+                batch_id,
+                *(state.value for state in sources),
+            ),
+        ).rowcount
+        if aborted == 0:
+            conn.execute("ROLLBACK")
+            return ()
+        members = members_of(conn, batch_id)
+        returned: list[int] = []
+        for member in members:
+            # All members return unless a cutoff names a position they
+            # sit at or before (a None position has not landed yet).
+            if (
+                after_position is not None
+                and member.position is not None
+                and member.position <= after_position
+            ):
+                continue
+            moved = conn.execute(
+                "UPDATE queue_entry SET state = ?, batch_id = NULL, position = NULL, "
+                "updated_at = ? WHERE pr = ? AND state = ?",
+                (EntryState.WAITING.value, stamp, member.pr, EntryState.BATCHED.value),
+            ).rowcount
+            if moved:
+                returned.append(member.pr)
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+    return tuple(returned)
+
+
+def mark_landed(conn: sqlite3.Connection, pr: int, *, batch_id: int, clock: Clock) -> bool:
+    """The member's landing (design D3): the entry moves to ``landed``
+    only while it is still a member of this batch. The batch assignment
+    stays — the turn bookkeeping reads it."""
+    changed = conn.execute(
+        "UPDATE queue_entry SET state = ?, updated_at = ? "
+        "WHERE pr = ? AND state = ? AND batch_id = ?",
+        (
+            EntryState.LANDED.value,
+            clock.now().isoformat(),
+            pr,
+            EntryState.BATCHED.value,
+            batch_id,
+        ),
+    ).rowcount
+    return changed > 0
+
+
+def advance_turn(
+    conn: sqlite3.Connection, batch_id: int, *, expected_position: int, clock: Clock
+) -> bool:
+    """The turn (design D6): from ``green`` or ``landing``, the
+    ``next_position`` counter advances only when it still names the
+    expected position — the turn is claimed by the conditional UPDATE,
+    never by a read-then-write."""
+    stamp = clock.now().isoformat()
+    changed = conn.execute(
+        "UPDATE queue_batch SET state = ?, next_position = next_position + 1, "
+        "next_since = ?, updated_at = ? WHERE batch_id = ? AND next_position = ? "
+        "AND state IN (?, ?)",
+        (
+            BatchState.LANDING.value,
+            stamp,
+            stamp,
+            batch_id,
+            expected_position,
+            BatchState.GREEN.value,
+            BatchState.LANDING.value,
+        ),
+    ).rowcount
+    return changed > 0
+
+
+def eject_entry(
+    conn: sqlite3.Connection, pr: int, *, reason: str, detail: str, clock: Clock
+) -> bool:
+    """A member's ejection with its evidence (design D4's conflict
+    row, D6's turn refusal): the entry moves ``batched -> ejected``."""
+    return transition_entry(
+        conn,
+        pr,
+        sources=frozenset({EntryState.BATCHED}),
+        target=EntryState.EJECTED,
+        clock=clock,
+        patch=EntryPatch(eject_reason=reason, eject_detail=detail),
+    )
+
+
+def set_finalize_pending(conn: sqlite3.Connection, batch_id: int, *, clock: Clock) -> bool:
+    """The batch PR's close could not happen (design §7): the landed
+    sequence notes ``finalize_pending`` for the next ``queue run``."""
+    return transition_batch(
+        conn,
+        batch_id,
+        sources=frozenset({BatchState.GREEN, BatchState.LANDING}),
+        target=BatchState.LANDED,
+        clock=clock,
+        patch=BatchPatch(note="finalize_pending"),
+    )
+
+
+def finalize_batch(conn: sqlite3.Connection, batch_id: int, *, clock: Clock) -> bool:
+    """The finalize (design D6's after-the-last-member step): a
+    ``green``/``landing`` batch ends ``landed`` with the note cleared;
+    a ``finalize_pending`` batch clears its note. A landed, note-less
+    batch is already finished — False."""
+    stamp = clock.now().isoformat()
+    direct = conn.execute(
+        "UPDATE queue_batch SET state = ?, note = NULL, updated_at = ? "
+        "WHERE batch_id = ? AND state IN (?, ?)",
+        (
+            BatchState.LANDED.value,
+            stamp,
+            batch_id,
+            BatchState.GREEN.value,
+            BatchState.LANDING.value,
+        ),
+    ).rowcount
+    if direct > 0:
+        return True
+    pending = conn.execute(
+        "UPDATE queue_batch SET note = NULL, updated_at = ? "
+        "WHERE batch_id = ? AND state = ? AND note = ?",
+        (stamp, batch_id, BatchState.LANDED.value, "finalize_pending"),
+    ).rowcount
+    return pending > 0
+
+
+def finalize_pending_batches(conn: sqlite3.Connection) -> list[QueueBatch]:
+    """The landed batches still carrying ``finalize_pending``, oldest
+    first (plan §6) — ``queue run`` retries their closes."""
+    rows = conn.execute(
+        f"SELECT {_BATCH_COLUMNS} FROM queue_batch WHERE state = ? AND note = ? "
+        "ORDER BY created_at, batch_id",
+        (BatchState.LANDED.value, "finalize_pending"),
+    ).fetchall()
+    return [_batch_of(row) for row in rows]
