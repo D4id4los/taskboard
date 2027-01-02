@@ -67,21 +67,23 @@ def _make_run(conn: sqlite3.Connection) -> Run:
 
 
 def test_migrate_creates_current_schema(conn: sqlite3.Connection) -> None:
-    # v2 since chunk 9 (#2391): migration 2 added the run's compressed
-    # column — the drift-gate pin moves with the measured truth.
+    # v3 since the merge queue's chunk 1 (#2505): migration 3 added the
+    # queue_entry and queue_batch tables — the drift-gate pin moves with
+    # the measured truth.
     row = conn.execute("SELECT version FROM schema_version").fetchone()
     assert row is not None
-    assert row[0] == SCHEMA_VERSION == 2
+    assert row[0] == SCHEMA_VERSION == 3
     tables = {
         name
         for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
     }
-    assert {"schema_version", "run", "stage_run", "event"} <= tables
+    assert {"schema_version", "run", "stage_run", "event", "queue_entry", "queue_batch"} <= tables
 
 
 def test_migration_2_adds_compressed_column(tmp_path: Path) -> None:
-    # The v1 -> v2 path (stage-1 chunk-9 plan D8): a v1 file migrates
-    # forward and the new column reads its default; the flag round-trips.
+    # The v1 -> v2 -> v3 path (stage-1 chunk-9 plan D8): a v1 file
+    # migrates forward and the new column reads its default; the flag
+    # round-trips.
     conn = connect(tmp_path / "ledger.db")
     conn.execute("BEGIN IMMEDIATE")
     for statement in _MIGRATIONS[0][1]:
@@ -89,7 +91,7 @@ def test_migration_2_adds_compressed_column(tmp_path: Path) -> None:
     conn.execute("DELETE FROM schema_version")
     conn.execute("INSERT INTO schema_version (version) VALUES (1)")
     conn.execute("COMMIT")
-    assert migrate(conn) == 2
+    assert migrate(conn) == 3
     run = get_or_create_run(conn, plan_path="p", plan_sha256="sha", chunk_id=9, clock=_CLOCK)
     assert run.compressed is False
     updated = update_run(conn, run.run_id, compressed=True)

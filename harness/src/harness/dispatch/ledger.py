@@ -35,7 +35,7 @@ from harness.logstore import Event, EventKind, EventStore, append, make_event
 from harness.worktrees.leases import identity_for
 
 #: The ledger's schema version (the issues store's versioning idiom).
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 #: The ledger file under the harness home.
 LEDGER_DB_NAME = "ledger.db"
@@ -108,6 +108,43 @@ _MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
     (
         2,
         ("ALTER TABLE run ADD COLUMN compressed INTEGER NOT NULL DEFAULT 0",),
+    ),
+    # The merge queue's chunk 1 (#2505): the queue_entry and queue_batch
+    # tables of the design plan's §5, verbatim, plus three indices —
+    # the store's row mappers (harness/queue/rows.py) validate every
+    # enum and timestamp cell, so no CHECK constraint. A v2 file
+    # migrates forward with its rows intact; nothing existing is
+    # dropped or rewritten (the migrate law: one entry, additive only).
+    (
+        3,
+        (
+            """
+            CREATE TABLE IF NOT EXISTS queue_entry (
+              pr INTEGER PRIMARY KEY, branch TEXT NOT NULL, head_sha TEXT NOT NULL,
+              evidence_run_id INTEGER NOT NULL, evidence_started_at TEXT NOT NULL,
+              state TEXT NOT NULL,             -- waiting | batched | landed | ejected | dropped
+              batch_id INTEGER, position INTEGER,
+              run_id TEXT,                     -- the owning walk, or NULL for a walk-less entry
+              attempts INTEGER NOT NULL DEFAULT 0, singleton INTEGER NOT NULL DEFAULT 0,
+              eject_reason TEXT, eject_detail TEXT,
+              enqueued_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS queue_batch (
+              batch_id INTEGER PRIMARY KEY, state TEXT NOT NULL,
+              -- building | testing | green | landing | split | landed | aborted
+              base_sha TEXT NOT NULL, branch TEXT NOT NULL, pr INTEGER, head_sha TEXT,
+              tips_json TEXT NOT NULL,         -- position -> T_i, in order
+              next_position INTEGER NOT NULL DEFAULT 1, next_since TEXT,
+              evidence_run_id INTEGER, note TEXT, claimed_by TEXT,
+              created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_queue_entry_state ON queue_entry(state)",
+            "CREATE INDEX IF NOT EXISTS idx_queue_entry_batch ON queue_entry(batch_id, position)",
+            "CREATE INDEX IF NOT EXISTS idx_queue_batch_state ON queue_batch(state)",
+        ),
     ),
 )
 
