@@ -3,7 +3,8 @@
 # 2026-12-12, #1832/#1834).
 #
 # Checks, over .artifacts/templates/stage-digests/*.md:
-#   1. every digest stays within the size cap (3.5 kB);
+#   1. every digest stays within the size cap (4.5 kB; raised from 3.5 kB
+#      2027-01-02 for the execution protocols, #2518);
 #   2. every `[src: <file> §<n>]` citation names an existing file at the
 #      repo root whose top-level section `<n>` exists (AGENTS.md uses
 #      `## n. Title` headings; the .org files use `* n. Title`);
@@ -23,7 +24,7 @@ set -euo pipefail
 
 DIGEST_DIR_REL=".artifacts/templates/stage-digests"
 AGENTS_DIR_REL=".zcode/agents"
-DIGEST_CAP_BYTES=3584      # 3.5 kB per digest
+DIGEST_CAP_BYTES=4608      # 4.5 kB per digest (3.5 kB until 2027-01-02, #2518)
 AGENT_BODY_CAP_BYTES=400   # one-line pointer + short preamble
 
 ROOT=""

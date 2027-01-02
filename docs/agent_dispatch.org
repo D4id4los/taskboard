@@ -391,7 +391,8 @@ rules it produced live in §2 and §3.
   =AGENTS.md= remain the law the citations resolve to.
 - =scripts/stage-digest-check.sh=: the digests' drift gate — every
   citation must resolve to an existing top-level section, both size
-  caps hold, and it runs in the pre-commit hook and one CI step
+  caps hold (4.5 kB per digest since 2027-01-02, #2518), and it runs
+  in the pre-commit hook and one CI step
   (#1834: provided it does not lengthen the CI full run; it is a few
   grep/awk calls, no build).
 
@@ -420,3 +421,53 @@ included (its duties have harness verbs — =pr wait=, =pr merge=,
 =dispatch finish=, the =issue= verbs), and a stage's out-of-scope
 findings ride the hand-off block's =out_of_scope=, which the pipeline
 files search-first with the full label set.
+
+* 11. Stage-agent execution protocols (2027-01-02, #2518)
+
+Seven stage agents in one dispatch night ended their turns empty: a
+request spent ~32k tokens on reasoning, hit the output cap
+(=finish: "length"=), emitted nothing, and opencode exited 0 — the
+walk recorded =verify:ReportMissing= and failed the run. It happened
+on two models of one family and on the =high= and the =medium=
+reasoning variants alike: the variant is not the lever (#2519 made it
+a local setting; the next implementer died the same way). The trigger
+is the read→write transition — an agent that has read a large package
+tries to plan the whole write in one deliberation, or to settle a
+question the plan left open (merge-queue chunk 4: the fixture impact of
+a new child process on the existing tests). Three stage-2 deaths in one
+chunk before the protocols below; one in three chunks after, at exactly
+such an open question. The cap itself is opencode's (=OUTPUT_TOKEN_MAX
+= 32 000=, =packages/opencode/src/provider/transform.ts= at v1.18.32),
+not the model's (z.ai's GLM models allow 128k output tokens); the
+harness's output-cap setting is the lever over it. The rules live
+here; the digests carry the short forms (§9).
+
+- *Execution protocol (stage 2)*: read the plan and the files it
+  names once, then write at once; one tool call per turn; files are
+  written in ≤~150-line pieces (create, then append); the smallest
+  commit first; a commit after every green step. Never hold a whole
+  module in one request — an open question goes to a scratch note
+  under =/var/tmp= and the hand-off block, never into a longer
+  deliberation.
+- *Review protocol (stage 3)*: file by file — read one file, note the
+  findings in a scratch list, move on; never the whole diff in one
+  request; one fix per turn, each commit still standalone; the report
+  is written at once when the pass is done, with or without findings —
+  a turn that ends without a tool call or the report is the failure
+  this protocol avoids.
+- *Reading budget (stage 1)*: a planner reads in slices — the sources
+  of the section it is writing, not the whole reading list (≈185k
+  tokens before the first write was observed, #2516, and the provider
+  stopped answering inside opencode's timeouts, #2515) — and writes
+  each plan section right after its sources; the outline stub comes
+  first (§6).
+- *No open fixture question*: a chunk that adds child processes, =gh=
+  reads or events to an existing code path names, in its plan, how the
+  existing tests keep their scripts (a standing answer on the
+  intercept runner, or one fixture helper) — never the implementer's
+  decision.
+- *What the harness owes*: a dead stage is re-entered by the walk, not
+  judged by hand — the bounded stage retry with its death
+  classification (#2514) is a harness chunk of its own; until it
+  lands, the dispatcher re-enters with =dispatch run --from <state>=
+  (§4), keeping the lane's commits.

@@ -24,6 +24,13 @@ Rules:
   established by reading. [src: AGENTS.md §10]
 - No coverage trio locally; CI's Code Coverage job is the oracle.
   [src: docs/agent_dispatch.org §2]
+- Reading budget (#2516, #2518): read in slices — the sources of the
+  section you are writing, never the whole reading list — and write
+  each section right after its sources; never hold two large files in
+  one request. Leave no fixture question open: a chunk that adds child
+  processes, gh reads or events to an existing path names how the
+  existing tests keep their scripts (a standing answer or one fixture
+  helper). [src: docs/agent_dispatch.org §11]
 - Record reality: every claim about current behaviour carries a
   `file:line` citation you have actually read. Never invent an operator
   ruling; open user-visible decisions become numbered questions for the

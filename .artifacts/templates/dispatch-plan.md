@@ -163,6 +163,18 @@ observable activity, so long silent commands kill working agents.
    (`.artifacts/reports/2026-11-17-oom-incident-concurrency-learning-report.md`);
    full law: `docs/agent_dispatch.org` §2.
 
+**Execution protocol** *(binding for every chunk — added 2027-01-02
+from the merge-queue round, #2518; full law: `docs/agent_dispatch.org`
+§11)*: a stage agent that deliberates a whole write in one request
+ends its turn empty (its reasoning runs to the output cap). The plan's
+chunk spec therefore carries: the RED→GREEN steps as commit-sized
+pieces (one file area, ≤~150 lines per write); the reading slices for
+each section the planner writes; and, for any new child process, `gh`
+read or event on an existing path, the fixture-impact decision — how
+the existing tests keep their scripts, never the implementer's
+question. Stage prompts restate the protocol (an agent that must find
+it in another file will not carry it).
+
 0. **Every stage, every agent**: out-of-scope findings reach the
    tracker the moment they are discovered, without asking (AGENTS
    §7 standing authorization): interactive sessions open
@@ -285,6 +297,11 @@ chunk — pick per chunk kind):
 - **Acceptance**: <the checklist stage 3 reviews against: behaviours
   pinned by which tests/journeys, gates green, the exact diff shape,
   the bookkeeping edits.>
+- **Fixture impact** <only when the chunk adds child processes, `gh`
+  reads, events or new exits to an existing path>: <how the existing
+  tests keep their scripts — a standing answer on the intercept runner
+  or one fixture helper; decided here, never by the implementer
+  (`docs/agent_dispatch.org` §11).>
 
 **Prompt 1.1 (planning):**
 
