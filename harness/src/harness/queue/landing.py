@@ -47,6 +47,7 @@ from harness.queue.store import (
     mark_landed,
     members_of,
     transition_batch,
+    transition_entry,
 )
 from harness.queue.trees import expected_tree, landing_tree_matches, read_main_position
 
@@ -286,6 +287,25 @@ def _stop_ejected(
     then the sequence stops after it."""
     eject_entry(seams.ledger, entry.pr, reason=reason, detail=detail, clock=seams.clock)
     return finish_stop(seams, batch, entry)
+
+
+def record_direct_landed(seams: QueueSeams, entry: QueueEntry) -> Landed:
+    """A directly-landed member leaves ``waiting`` for ``landed`` through
+    one conditional UPDATE (design D1, P4). Whoever sees the merged PR
+    first records it — the walk after its own merge, or ``queue run``
+    after its direct landing — and a second actor changes nothing. Until
+    it is recorded the entry counts as company for every later lone
+    entry, which would then form a batch instead of landing directly."""
+    moved = transition_entry(
+        seams.ledger,
+        entry.pr,
+        sources=frozenset({EntryState.WAITING}),
+        target=EntryState.LANDED,
+        clock=seams.clock,
+    )
+    if moved:
+        queue_note(seams, {"action": "landed", "batch_id": None, "pr": entry.pr, "direct": True})
+    return Landed()
 
 
 def land_member(
