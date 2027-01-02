@@ -3,7 +3,14 @@ the ledger's refusal idiom — a subclass of ``Refused`` or ``Tooling``,
 never a string. Caller bugs raise ``harness.errors.Usage`` directly.
 """
 
+from typing import TYPE_CHECKING
+
 from harness.errors import Refused, Tooling
+
+if TYPE_CHECKING:
+    # A type-only import: rows.py imports this module's drift error, so
+    # a runtime import would close a cycle.
+    from harness.queue.rows import BatchState
 
 
 class QueueRowDrift(Tooling):
@@ -46,3 +53,28 @@ class BatchInFlight(Refused):
 
     def detail(self) -> dict[str, object]:
         return {"batch_id": self.batch_id}
+
+
+class NoSuchBatch(Refused):
+    """``queue abort`` named a batch the ledger does not know (plan
+    D13). ``batch_id`` names the miss."""
+
+    def __init__(self, batch_id: int) -> None:
+        super().__init__("NoSuchBatch")
+        self.batch_id = batch_id
+
+    def detail(self) -> dict[str, object]:
+        return {"batch_id": self.batch_id}
+
+
+class BatchNotInFlight(Refused):
+    """The named batch is already terminal — nothing to abort (plan
+    D13). ``state`` names the terminal state it sits in."""
+
+    def __init__(self, batch_id: int, state: "BatchState") -> None:
+        super().__init__("BatchNotInFlight")
+        self.batch_id = batch_id
+        self.state = state
+
+    def detail(self) -> dict[str, object]:
+        return {"batch_id": self.batch_id, "state": self.state.value}
