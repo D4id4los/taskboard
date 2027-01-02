@@ -32,6 +32,7 @@ from harness.queue.landing import (
     admit_for_landing,
     after_landing,
     land_member,
+    record_direct_landed,
 )
 from harness.queue.landing import (
     Parked as _LandingParked,
@@ -385,21 +386,29 @@ def _batched_step(seams: OrchestratorSeams, run: Run, entry: QueueEntry) -> Step
 
 
 def complete_landing(seams: OrchestratorSeams, run: Run) -> None:
-    """Post-merge completion step at the top of the ``MERGED`` arm (D11):
-    when the run's entry is still ``batched``, run chunk 3's
-    ``after_landing`` (tree check, ``landed``, advance turn, finalize if
-    last). ``TreeUnreadable`` / ``Transport`` propagates so the
-    ``MERGED`` arm parks cleanly; ``Mismatch`` logs a NOTE and returns so
-    the finish flow proceeds."""
+    """Post-merge completion step at the top of the ``MERGED`` arm (D11).
+    A ``batched`` entry runs chunk 3's ``after_landing`` (tree check,
+    ``landed``, advance turn, finalize if last). A ``waiting`` entry is
+    this walk's own DIRECT landing: it is recorded ``landed`` here, or it
+    would keep counting as company for every later lone entry (D1).
+    ``TreeUnreadable`` / ``Transport`` propagates so the ``MERGED`` arm
+    parks cleanly; ``Mismatch`` logs a NOTE and returns so the finish
+    flow proceeds."""
     if run.pr is None:
         return
     entry = get_entry(seams.ledger, run.pr)
-    if entry is None or entry.state is not EntryState.BATCHED or entry.batch_id is None:
+    if entry is None:
+        return
+    qseams = queue_seams_of(seams)
+    if entry.state is EntryState.WAITING:
+        record_direct_landed(qseams, entry)
+        return
+    if entry.state is not EntryState.BATCHED or entry.batch_id is None:
         return
     batch = get_batch(seams.ledger, entry.batch_id)
     if batch is None:
         return
-    after_landing(queue_seams_of(seams), batch, entry)
+    after_landing(qseams, batch, entry)
 
 
 def _enforce_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:

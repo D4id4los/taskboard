@@ -53,6 +53,7 @@ from harness.queue.landing import (
     after_landing,
     finish_stop,
     land_member,
+    record_direct_landed,
 )
 from harness.queue.outcomes import (
     Aborted as AdvanceAborted,
@@ -251,7 +252,7 @@ def _direct_landing(seams: QueueSeams, entry: QueueEntry) -> PollOutcome:
         )
     except PrNotOpen as closed:
         if closed.state == "MERGED":
-            return _record_direct_landed(seams, fresh)
+            return record_direct_landed(seams, fresh)
         return _eject_direct(seams, fresh, reason="pr_closed", detail=closed.state)
     except HeadDrifted as drifted:
         return _eject_direct(seams, fresh, reason="head_moved", detail=str(drifted.detail()))
@@ -285,22 +286,7 @@ def _direct_landing(seams: QueueSeams, entry: QueueEntry) -> PollOutcome:
         return Parked()
     if not merged.merged:
         return _eject_direct(seams, fresh, reason="pr_closed", detail="CLOSED")
-    return _record_direct_landed(seams, fresh)
-
-
-def _record_direct_landed(seams: QueueSeams, entry: QueueEntry) -> PollOutcome:
-    """Transition a direct-landed walk-less entry from ``waiting`` to
-    ``landed`` via one conditional UPDATE (P4)."""
-    moved = transition_entry(
-        seams.ledger,
-        entry.pr,
-        sources=frozenset({EntryState.WAITING}),
-        target=EntryState.LANDED,
-        clock=seams.clock,
-    )
-    if moved:
-        queue_note(seams, {"action": "landed", "batch_id": None, "pr": entry.pr, "direct": True})
-    return Landed()
+    return record_direct_landed(seams, fresh)
 
 
 def _eject_direct(seams: QueueSeams, entry: QueueEntry, *, reason: str, detail: str) -> PollOutcome:

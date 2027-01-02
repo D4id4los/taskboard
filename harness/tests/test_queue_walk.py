@@ -36,10 +36,19 @@ from harness.gh.pulls import merged_pulls_argv, pull_get_argv
 from harness.gh.runs import ci_pull_runs_argv
 from harness.logstore import EventKind, show_events
 from harness.pr.merge import merge_argv, pr_draft_argv
+from harness.queue.decisions import Decision, decide_entry
 from harness.queue.errors import NoEvidenceRun
+from harness.queue.facts import read_snapshot
 from harness.queue.rows import BatchState, EntryState
-from harness.queue.store import batch_in_flight, eject_entry, enqueue, get_entry, transition_entry
-from harness.queue.walk import ensure_entry
+from harness.queue.store import (
+    batch_in_flight,
+    eject_entry,
+    enqueue,
+    get_entry,
+    transition_entry,
+    waiting_entries,
+)
+from harness.queue.walk import ensure_entry, queue_seams_of
 from harness.runner import FakeResult
 from harness.sleep import Sleeper
 
@@ -424,8 +433,51 @@ def test_enforce_direct_proceeds_to_the_merge(tmp_path: Path) -> None:
     assert len([argv for argv in world.runner.calls if argv == merge_argv(ISSUE)]) == 1
     entry = get_entry(world.ledger, ISSUE)
     assert entry is not None
-    assert entry.state is EntryState.WAITING
+    assert entry.state is EntryState.LANDED
     assert entry.evidence_run_id == 7200
+    assert waiting_entries(world.ledger) == []
+
+
+def test_a_direct_landing_leaves_the_next_lone_entry_alone(tmp_path: Path) -> None:
+    """D1: the directly-landed entry leaves the waiting set, so the next
+    entry whose evidence run postdates that merge is alone again and
+    decides DIRECT — not FORM_BATCH on the ghost of the last landing."""
+    world = make_world(tmp_path)
+    _script_evidence_run(world, database_id=7200, created_at="2026-12-30T11:00:00Z")
+    _script_pr_labels(world, ())
+    world.runner.standing(
+        merged_pulls_argv(100),
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps(
+                [{"number": 90, "mergedAt": "2026-12-30T10:00:00Z", "headRefOid": "a" * 40}]
+            ).encode(),
+        ),
+    )
+    _ship_and_merge_children(world, script_labels=False)
+    assert (
+        run_dispatch(
+            _enforce(world), RunSpec(plan_path=world.plan_path, chunk=9, no_merge=False)
+        ).state
+        is RunState.DONE
+    )
+
+    later, _ = enqueue(
+        world.ledger,
+        pr=1002,
+        branch="dx/later",
+        head_sha="c" * 40,
+        evidence_run_id=7300,
+        evidence_started_at=datetime(2026, 12, 30, 12, 0, 0, tzinfo=UTC),
+        run_id="later-run",
+        singleton=False,
+        clock=world.clock,
+    )
+    snapshot = read_snapshot(
+        queue_seams_of(world.seams), evidence_started_at=later.evidence_started_at
+    )
+    assert snapshot.waiting == (1002,)
+    assert decide_entry(later, snapshot) is Decision.DIRECT
 
 
 def test_enforce_wait_never_reaches_merge_and_parks_queue_wait(tmp_path: Path) -> None:
