@@ -8,8 +8,10 @@ stamp is written. No decision lives here — the pure ones are in
 :mod:`harness.queue.decisions`.
 """
 
+import json
 import sqlite3
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 
 from harness.clock import Clock
@@ -216,3 +218,155 @@ def form_batch(
     built = get_batch(conn, batch_id)
     assert built is not None
     return built
+
+
+# --- the claim-style transition primitives (plan §6, D7) ---
+
+
+@dataclass(frozen=True)
+class BatchPatch:
+    """The fields a batch transition may set; ``None`` leaves a field
+    unchanged, ``clear_claim`` nulls ``claimed_by`` (plan §6)."""
+
+    pr: int | None = None
+    head_sha: str | None = None
+    tips: tuple[str, ...] | None = None
+    evidence_run_id: int | None = None
+    note: str | None = None
+    next_since: datetime | None = None
+    claimed_by: str | None = None
+    clear_claim: bool = False
+
+
+@dataclass(frozen=True)
+class EntryPatch:
+    """The fields an entry transition may set; ``leave_batch`` clears
+    the batch assignment pair (plan §6)."""
+
+    head_sha: str | None = None
+    evidence_run_id: int | None = None
+    evidence_started_at: datetime | None = None
+    run_id: str | None = None
+    attempts: int | None = None
+    singleton: bool | None = None
+    eject_reason: str | None = None
+    eject_detail: str | None = None
+    leave_batch: bool = False
+
+
+#: The frozen no-op patches as argument defaults (frozen dataclasses
+#: are immutable, so one shared instance serves every call).
+_NO_BATCH_PATCH: BatchPatch = BatchPatch()
+_NO_ENTRY_PATCH: EntryPatch = EntryPatch()
+
+
+def _assignments(fields: Sequence[tuple[str, object]]) -> tuple[str, list[object]]:
+    """The SET clause and its parameters; ``updated_at`` is appended by
+    the caller. Order follows the fields' sequence."""
+    assignments = [f"{name} = ?" for name, _ in fields]
+    parameters = [value for _, value in fields]
+    return ", ".join(assignments), parameters
+
+
+def transition_batch(
+    conn: sqlite3.Connection,
+    batch_id: int,
+    *,
+    sources: frozenset[BatchState],
+    target: BatchState,
+    clock: Clock,
+    patch: BatchPatch = _NO_BATCH_PATCH,
+) -> bool:
+    """One conditional ``UPDATE``: the row moves only from one of the
+    source states (the condition lives in the WHERE clause — no
+    read-then-write, D7). False means "not mine"; the caller re-reads."""
+    if not sources:
+        raise Usage("a batch transition with no source states")
+    fields: list[tuple[str, object]] = [("state", target.value)]
+    if patch.pr is not None:
+        fields.append(("pr", patch.pr))
+    if patch.head_sha is not None:
+        fields.append(("head_sha", patch.head_sha))
+    if patch.tips is not None:
+        fields.append(("tips_json", json.dumps(list(patch.tips))))
+    if patch.evidence_run_id is not None:
+        fields.append(("evidence_run_id", patch.evidence_run_id))
+    if patch.note is not None:
+        fields.append(("note", patch.note))
+    if patch.next_since is not None:
+        fields.append(("next_since", patch.next_since.isoformat()))
+    if patch.clear_claim:
+        fields.append(("claimed_by", None))
+    elif patch.claimed_by is not None:
+        fields.append(("claimed_by", patch.claimed_by))
+    fields.append(("updated_at", clock.now().isoformat()))
+    set_clause, parameters = _assignments(fields)
+    placeholders = ", ".join("?" * len(sources))
+    changed = conn.execute(
+        f"UPDATE queue_batch SET {set_clause} WHERE batch_id = ? AND state IN ({placeholders})",
+        (*parameters, batch_id, *(state.value for state in sources)),
+    ).rowcount
+    return changed > 0
+
+
+def transition_entry(
+    conn: sqlite3.Connection,
+    pr: int,
+    *,
+    sources: frozenset[EntryState],
+    target: EntryState,
+    clock: Clock,
+    patch: EntryPatch = _NO_ENTRY_PATCH,
+) -> bool:
+    """The entry-side primitive; same conditional-UPDATE law."""
+    if not sources:
+        raise Usage("an entry transition with no source states")
+    fields: list[tuple[str, object]] = [("state", target.value)]
+    if patch.head_sha is not None:
+        fields.append(("head_sha", patch.head_sha))
+    if patch.evidence_run_id is not None:
+        fields.append(("evidence_run_id", patch.evidence_run_id))
+    if patch.evidence_started_at is not None:
+        fields.append(("evidence_started_at", patch.evidence_started_at.isoformat()))
+    if patch.run_id is not None:
+        fields.append(("run_id", patch.run_id))
+    if patch.attempts is not None:
+        fields.append(("attempts", patch.attempts))
+    if patch.singleton is not None:
+        fields.append(("singleton", 1 if patch.singleton else 0))
+    if patch.eject_reason is not None:
+        fields.append(("eject_reason", patch.eject_reason))
+    if patch.eject_detail is not None:
+        fields.append(("eject_detail", patch.eject_detail))
+    if patch.leave_batch:
+        fields.append(("batch_id", None))
+        fields.append(("position", None))
+    fields.append(("updated_at", clock.now().isoformat()))
+    set_clause, parameters = _assignments(fields)
+    placeholders = ", ".join("?" * len(sources))
+    changed = conn.execute(
+        f"UPDATE queue_entry SET {set_clause} WHERE pr = ? AND state IN ({placeholders})",
+        (*parameters, pr, *(state.value for state in sources)),
+    ).rowcount
+    return changed > 0
+
+
+def claim_build(conn: sqlite3.Connection, batch_id: int, *, actor: str, clock: Clock) -> bool:
+    """The build claim (design §5's due-step table): a claim that
+    matches no row means another actor builds."""
+    changed = conn.execute(
+        "UPDATE queue_batch SET claimed_by = ?, updated_at = ? "
+        "WHERE batch_id = ? AND state = ? AND claimed_by IS NULL",
+        (actor, clock.now().isoformat(), batch_id, BatchState.BUILDING.value),
+    ).rowcount
+    return changed > 0
+
+
+def release_claim(conn: sqlite3.Connection, batch_id: int, *, actor: str, clock: Clock) -> bool:
+    """Release the actor's own claim; another actor's claim is untouchable."""
+    changed = conn.execute(
+        "UPDATE queue_batch SET claimed_by = NULL, updated_at = ? "
+        "WHERE batch_id = ? AND claimed_by = ?",
+        (clock.now().isoformat(), batch_id, actor),
+    ).rowcount
+    return changed > 0

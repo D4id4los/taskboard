@@ -24,8 +24,21 @@ from harness.errors import Usage
 from harness.queue import store
 from harness.queue.decisions import EnqueueVerdict
 from harness.queue.errors import BatchInFlight, MemberNotWaiting, TwoBatchesInFlight
-from harness.queue.rows import BatchState, EntryState, QueueEntry
-from harness.queue.store import batch_in_flight, enqueue, form_batch, get_entry, members_of
+from harness.queue.rows import BatchState, EntryState, QueueBatch, QueueEntry
+from harness.queue.store import (
+    BatchPatch,
+    EntryPatch,
+    batch_in_flight,
+    claim_build,
+    enqueue,
+    form_batch,
+    get_batch,
+    get_entry,
+    members_of,
+    release_claim,
+    transition_batch,
+    transition_entry,
+)
 
 _NOW = datetime(2027, 1, 2, 9, 0, 0, tzinfo=UTC)
 _CLOCK = FrozenClock(_NOW)
@@ -401,3 +414,122 @@ def test_batch_in_flight_is_none_two_is_drift(tmp_path: Path) -> None:
     with pytest.raises(TwoBatchesInFlight):
         batch_in_flight(conn)
     conn.close()
+
+
+# --- the claim-style transition primitives (plan §6, D7) ---
+
+
+def _batch_fixture(conn: sqlite3.Connection) -> QueueBatch:
+    members = [_enqueue(conn, pr=pr)[0] for pr in (11, 22)]
+    return form_batch(conn, members=members, base_sha=_SHA_B, clock=_CLOCK)
+
+
+def test_transition_refuses_a_wrong_source_state(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _batch_fixture(conn)
+    # building -> landed is not a due-step row: the conditional UPDATE
+    # matches no row and the caller re-reads (plan D5).
+    changed = transition_batch(
+        conn,
+        batch.batch_id,
+        sources=frozenset({BatchState.TESTING}),
+        target=BatchState.LANDED,
+        clock=_CLOCK,
+    )
+    assert changed is False
+    row = get_batch(conn, batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.BUILDING  # unchanged
+    # The fixture's members are batched, so a transition from WAITING
+    # is the wrong-source case: it matches nothing and changes nothing.
+    entry_changed = transition_entry(
+        conn,
+        11,
+        sources=frozenset({EntryState.WAITING}),
+        target=EntryState.LANDED,
+        clock=_CLOCK,
+    )
+    assert entry_changed is False
+    still = get_entry(conn, 11)
+    assert still is not None
+    assert still.state is EntryState.BATCHED
+    conn.close()
+
+
+def test_transition_with_empty_sources_is_usage(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _batch_fixture(conn)
+    with pytest.raises(Usage):
+        transition_batch(
+            conn, batch.batch_id, sources=frozenset(), target=BatchState.TESTING, clock=_CLOCK
+        )
+    with pytest.raises(Usage):
+        transition_entry(conn, 11, sources=frozenset(), target=EntryState.LANDED, clock=_CLOCK)
+    conn.close()
+
+
+def test_transition_patch_round_trips(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _batch_fixture(conn)
+    # The build's outcome row: building -> testing with the PR, the
+    # head and the per-position tips recorded.
+    changed = transition_batch(
+        conn,
+        batch.batch_id,
+        sources=frozenset({BatchState.BUILDING}),
+        target=BatchState.TESTING,
+        clock=_CLOCK,
+        patch=BatchPatch(pr=55, head_sha=_SHA_A, tips=("t1", "t2"), evidence_run_id=99),
+    )
+    assert changed is True
+    row = get_batch(conn, batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.TESTING
+    assert row.pr == 55
+    assert row.head_sha == _SHA_A
+    assert row.tips == ("t1", "t2")
+    assert row.evidence_run_id == 99
+    assert row.updated_at == _NOW
+    # The entry-side patch: leave_batch clears the assignment pair.
+    moved = transition_entry(
+        conn,
+        11,
+        sources=frozenset({EntryState.BATCHED}),
+        target=EntryState.LANDED,
+        clock=_CLOCK,
+        patch=EntryPatch(leave_batch=True),
+    )
+    assert moved is True
+    landed = get_entry(conn, 11)
+    assert landed is not None
+    assert landed.state is EntryState.LANDED
+    assert landed.batch_id is None
+    assert landed.position is None
+    conn.close()
+
+
+def test_two_connections_racing_claim_build_change_one_row(tmp_path: Path) -> None:
+    # The claim law (design §5's due-step table): a claim that matches
+    # no row means another actor builds. A real file under tmp_path,
+    # two connections — the loser's claim and release change nothing.
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    batch = _batch_fixture(conn)
+    other = connect(tmp_path / "ledger.db")
+    winner = claim_build(conn, batch.batch_id, actor="walk-a", clock=_CLOCK)
+    loser = claim_build(other, batch.batch_id, actor="walk-b", clock=_CLOCK)
+    assert winner is True
+    assert loser is False
+    assert release_claim(other, batch.batch_id, actor="walk-b", clock=_CLOCK) is False
+    row = get_batch(conn, batch.batch_id)
+    assert row is not None
+    assert row.claimed_by == "walk-a"  # the loser changed nothing
+    assert release_claim(conn, batch.batch_id, actor="walk-a", clock=_CLOCK) is True
+    cleared = get_batch(conn, batch.batch_id)
+    assert cleared is not None
+    assert cleared.claimed_by is None
+    conn.close()
+    other.close()
