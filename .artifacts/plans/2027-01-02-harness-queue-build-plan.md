@@ -21,11 +21,34 @@
   route is off — #2514, #2515, #2516).
 - **Rust**: none; the gate is the harness's own.
 
+## 0. Execution protocol (binding for stages 2 and 3; #2518)
+
+Stage agents on this chain died at the transition from reading to
+writing (a request whose reasoning ran to the provider's output cap,
+`--variant high` and `medium` alike); the protocol below — proven on
+chunk 1's implementer — keeps every request small:
+
+1. **Read, then write at once.** After reading §2–§10 once, start
+   commit 1 of §11 immediately. The plan *is* the deliberation.
+2. **Small steps, one tool call per turn.** Write a file in pieces of
+   at most ~150 lines; never compose a whole module inside one request.
+3. **Commit after every green step**, before any longer command.
+4. If a turn ends without a tool call, the next turn starts with the
+   next concrete write.
+
+**Stage 3 (the reviewer) works the same way** (#2518 hit a reviewer
+too): review file by file — read one file, note the findings in a
+scratch list under `/var/tmp`, move on; never hold the whole diff in
+one deliberation. When the per-file pass is done, fix the findings one
+at a time (amend/reword, each commit still standalone), re-run the
+gates, and write the report at once. A turn that ends without a tool
+call is the failure this protocol avoids.
+
 ## 1. Scope
 
 **Lands**: the build of a batch branch in a scratch worktree (cherry-pick
 in landing order, drift and non-linearity refusals, conflict ejection,
-per-position tips, the rebuild onto a newer `main`); the batch pull
+the per-position trees, the rebuild onto a newer `main`); the batch pull
 request through `pr_open`; the guarded teardown of the scratch lane; the
 evidence wait on the batch PR with `pr_wait` unchanged and its outcome
 table; `advance` for `building` and `testing`; `harness queue status`;
@@ -142,8 +165,9 @@ origin/main..<head>` printing a positive integer. The design places this
 refusal at enqueue (chunk 4); the build repeats it as the belt.
 
 **D5 — The pick and its conflict.** For each remaining member in
-position order: `git -C <scratch> cherry-pick origin/main..<head>`; tip
-`git -C <scratch> rev-parse HEAD` recorded as `T_i`. A nonzero exit of
+position order: `git -C <scratch> cherry-pick origin/main..<head>`; the
+position's TREE `git -C <scratch> rev-parse HEAD^{tree}` recorded as
+`tips[i-1]` (D17). A nonzero exit of
 any kind is a conflict for this member: `git -C <scratch> cherry-pick
 --abort`, verify `HEAD ==` the pre-pick tip (else `Tooling`, the
 `_abort_to_pre_state` law), the entry → `ejected` (`"conflict"`), the
@@ -220,7 +244,18 @@ exit 3: `NoSuchBatch`, `BatchNotInFlight`. Success exit 0.
 **D15 — Two actors, one build.** The loser's `claim_build` returns
 `False` before it creates anything.
 
-**D16 — No members left after the drops** (every member drifted or was
+**D17 — `tips` hold TREE ids, not commit SHAs.** Chunk 1's
+`main_is_where_batch_expects` compares `main.tree` with `tips[i-2]` —
+the design's `tree(T_{i-1})` (GitHub's rebase-merge writes new SHAs, so
+only a tree can match). Its plan said "branch tip" and its test
+fixtures name the values `tip-1`, which reads as a commit; this chunk,
+the first consumer, makes the contract explicit: the builder records
+`HEAD^{tree}`, and the docstrings of `QueueBatch.tips` and
+`main_is_where_batch_expects` plus the fixture values in
+`tests/test_queue_decisions.py` say `tree` (a clarification of chunk 1
+riding its first consumer; no behaviour changes).
+
+**D18 — No members left after the drops** (every member drifted or was
 non-linear): the batch is aborted with `note "no_members"`, no branch,
 no PR.
 
@@ -233,14 +268,15 @@ no PR.
 | count merge commits | `git -C <main> rev-list --merges --count origin/main..<head>` | `Tooling` |
 | pick a member | `git -C <scratch> cherry-pick origin/main..<head>` | conflict (D5) |
 | abort the pick | `git -C <scratch> cherry-pick --abort` | `Tooling` |
-| read a tip | `git -C <scratch> rev-parse HEAD` | `Tooling` |
+| read a position's tree | `git -C <scratch> rev-parse HEAD^{tree}` | `Tooling` |
+| read the branch head | `git -C <scratch> rev-parse HEAD` | `Tooling` |
 | rebuild reset | `git -C <scratch> reset --hard origin/main` | `Tooling` |
 | delete the local branch | `git -C <main> branch -D queue/<n>` | `Tooling` |
 
 `fetch_member_head(runner, store, clock, main, pr) -> str`,
 `member_is_linear(runner, main, head) -> bool` (a non-integer stdout is
 `Tooling`), `pick_member(runner, store, clock, scratch, *, base, head,
-pre_tip) -> PickOutcome` (`Picked(tip)` | `Conflict`), `reset_to(
+pre_tip) -> PickOutcome` (`Picked(tip, tree)` | `Conflict`), `reset_to(
 runner, store, clock, scratch, base) -> str`. The builders are pure:
 `fetch_argv`, `rev_parse_argv`, `merges_count_argv`, `cherry_pick_argv`,
 `cherry_pick_abort_argv`, `branch_delete_argv`.
@@ -260,7 +296,7 @@ before the first write).
    `base_sha`; the lane was created at it).
 4. For each member in position order: fetch the head (D2); drifted →
    drop (D3) and continue; non-linear → eject (D4) and continue; pick
-   (D5); conflict → eject and continue; else record `(pr, T_i)`.
+   (D5); conflict → eject and continue; else record `(pr, tree_i)`.
 5. No member left → release the lease, teardown, `abort_batch(note=
    "no_members")` → `Aborted`.
 6. Push and open: first build → `pr_open` (pushes `-u`); rebuild →
@@ -285,14 +321,14 @@ merge queue. Its green run is the evidence that these pull requests
 land together; the members then merge one by one through `harness pr
 merge` and this pull request is closed at finalize — never merged.
 
-| position | pull request | head | tip on this branch |
+| position | pull request | head | tree at this position |
 |---|---|---|---|
 {member_rows}
 ```
 
 `render_batch_body(*, branch, base_sha, members: Sequence[tuple[int,
 str, str]]) -> str` (mechanical substitution, the `render_pr_body`
-idiom). Member rows: `| 1 | #2505 | `<head>` | `<tip>` |`.
+idiom). Member rows: `| 1 | #2505 | `<head>` | `<tree>` |`.
 
 ## 7. The evidence wait and its outcome table
 
@@ -346,8 +382,8 @@ attempt — the next actor's poll performs the step.
 - `test_fetch_member_head_reads_the_private_ref` — the upstream carries
   `refs/pull/7/head`; the SHA equals the pushed tip.
 - `test_member_is_linear_accepts_a_linear_branch`, `test_member_is_linear_refuses_a_merge_commit`.
-- `test_pick_member_records_the_tip_in_order` — two members, tips `T_1`,
-  `T_2`; `git log --oneline origin/main..T_2` lists member 1's commits
+- `test_pick_member_records_the_tip_in_order` — two members, trees `tree_1`,
+  `tree_2` (each `HEAD^{tree}` after its pick); `git log --oneline origin/main..T_2` lists member 1's commits
   then member 2's.
 - `test_pick_member_conflict_restores_the_pre_pick_tip` — a member
   touching the same line; `Conflict`; `rev-parse HEAD == pre_tip`.
