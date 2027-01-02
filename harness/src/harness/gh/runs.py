@@ -19,15 +19,50 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 
 from harness.config import REPOSITORY_SLUG
-from harness.gh.client import GhClient, optional_str, required_int, required_str, rows_of
+from harness.gh.client import (
+    GhClient,
+    Transport,
+    optional_str,
+    required_int,
+    required_str,
+    rows_of,
+)
 
 #: The run-list read's field set — the verdict script's exact fields.
 _CI_RUNS_FIELDS = "databaseId,status,conclusion"
 
 #: The run-list look-back depth — the verdict script's ``--limit``.
 _CI_RUNS_LIMIT = 10
+
+#: The pull-request run-list read's field set and look-back depth
+#: (stage-1 chunk-4 plan D2, §4).
+_CI_PULL_RUNS_FIELDS = "databaseId,headSha,status,conclusion,createdAt,event,headBranch"
+_CI_PULL_RUNS_LIMIT = 20
+
+
+def ci_pull_runs_argv(branch: str) -> list[str]:
+    """The pull-request CI run-list read for one head branch
+    (stage-1 chunk-4 plan D2, §4)."""
+    return [
+        "gh",
+        "run",
+        "list",
+        "--repo",
+        REPOSITORY_SLUG,
+        "--workflow",
+        "ci.yml",
+        "--event",
+        "pull_request",
+        "--branch",
+        branch,
+        "--limit",
+        str(_CI_PULL_RUNS_LIMIT),
+        "--json",
+        _CI_PULL_RUNS_FIELDS,
+    ]
 
 
 def ci_main_runs_argv() -> list[str]:
@@ -53,22 +88,35 @@ def ci_main_runs_argv() -> list[str]:
 
 @dataclass(frozen=True)
 class CiRun:
-    """One ``gh run list`` row (the verdict script's field set)."""
+    """One ``gh run list`` row.
+
+    The main-push read populates ``database_id``, ``status`` and
+    ``conclusion``; the pull-request read also populates ``head_sha``,
+    ``created_at``, ``event`` and ``head_branch``.
+    """
 
     database_id: int
     status: str
     conclusion: str | None = None
+    head_sha: str | None = None
+    created_at: str | None = None
+    event: str | None = None
+    head_branch: str | None = None
 
     @classmethod
     def from_cli_json(cls, row: Mapping[str, object]) -> CiRun:
         """``databaseId`` and ``status`` required (loud Transport on
-        wire drift, D2.15's law); the conclusion is lenient — an
-        in-progress run legitimately carries none (the measured wire,
-        the verdict script's self-test rows)."""
+        wire drift, D2.15's law); the conclusion and optional pull-run
+        fields are lenient — an in-progress run legitimately carries no
+        conclusion."""
         return cls(
             database_id=required_int(row, "databaseId"),
             status=required_str(row, "status"),
             conclusion=optional_str(row, "conclusion"),
+            head_sha=optional_str(row, "headSha"),
+            created_at=optional_str(row, "createdAt"),
+            event=optional_str(row, "event"),
+            head_branch=optional_str(row, "headBranch"),
         )
 
 
@@ -82,6 +130,34 @@ def ci_main_push_runs(client: GhClient) -> tuple[CiRun, ...]:
         "gh run list stdout was not a JSON array of objects",
     )
     return tuple(CiRun.from_cli_json(row) for row in rows)
+
+
+def ci_pull_runs(client: GhClient, branch: str) -> tuple[CiRun, ...]:
+    """The CI workflow's ``pull_request``-event runs for ``branch``,
+    newest first (stage-1 chunk-4 plan D2).
+
+    ``databaseId``, ``headSha``, ``status``, and an aware ISO
+    ``createdAt`` are required on every row — wire drift or a naive
+    timestamp raises :class:`Transport`, never an empty list or a
+    silent skip.
+    """
+    rows = rows_of(
+        client.call_json(ci_pull_runs_argv(branch), write=False),
+        "gh run list stdout was not a JSON array of objects",
+    )
+    runs: list[CiRun] = []
+    for row in rows:
+        run = CiRun.from_cli_json(row)
+        required_str(row, "headSha")
+        created_at = required_str(row, "createdAt")
+        try:
+            instant = datetime.fromisoformat(created_at)
+        except ValueError as error:
+            raise Transport(f"gh run row createdAt is not ISO: {error}") from error
+        if instant.tzinfo is None:
+            raise Transport("gh run row createdAt is naive")
+        runs.append(run)
+    return tuple(runs)
 
 
 # --- the pure verdict (the guard's input; no client, no IO) ---
