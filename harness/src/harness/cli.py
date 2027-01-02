@@ -172,6 +172,7 @@ from harness.pr.watch import (
 )
 from harness.prompts.assemble import build_prompt
 from harness.prompts.dispatch_plan import ParsedDispatchPlan, parse_dispatch_plan
+from harness.queue.report import QUEUE_STATUS_HEADERS, queue_status_rows, status_document
 from harness.runner import RealRunner, RunResult, SubprocessRunner
 from harness.sleep import Sleeper, SystemSleeper
 from harness.status import (
@@ -2516,6 +2517,34 @@ VERBS_STATUS: dict[tuple[str, str], VerbSpec] = {
     ),
 }
 
+# --- chunk-2 merge-queue verb wiring (stage-1 chunk-2 plan §6, D12):
+# --- the ledger opened and migrated per verb, the document built by
+# --- report.py, rendered here; the report never refuses (exit 0). ---
+
+
+def _run_queue_status(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    home = harness_home(seams.env)
+    ledger = dispatch_ledger.connect(home / dispatch_ledger.LEDGER_DB_NAME)
+    with closing(ledger):
+        dispatch_ledger.migrate(ledger)
+        document = status_document(ledger)
+    return VerbOutput(
+        json_payload=document,
+        headers=QUEUE_STATUS_HEADERS,
+        rows=queue_status_rows(document),
+    )
+
+
+VERBS_QUEUE: dict[tuple[str, str], VerbSpec] = {
+    ("queue", "status"): VerbSpec(
+        noun="queue",
+        verb="status",
+        schema="harness/queue/status",
+        flags=(),
+        run=_run_queue_status,
+    ),
+}
+
 # --- chunk-4 worktree/cache/gates verb wiring: construct the seams,
 # --- call the library verbs, map the typed results to a VerbOutput
 # --- (D17's exit codes live here; the library stays contract-free). ---
@@ -3052,6 +3081,7 @@ VERBS: dict[tuple[str, str], VerbSpec] = {
     **VERBS_DISPATCH,
     **VERBS_USAGE,
     **VERBS_STATUS,
+    **VERBS_QUEUE,
 }
 
 

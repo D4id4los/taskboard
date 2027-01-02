@@ -162,6 +162,18 @@ def waiting_entries(conn: sqlite3.Connection) -> list[QueueEntry]:
     return [_entry_of(row) for row in rows]
 
 
+def ejected_entries(conn: sqlite3.Connection) -> list[QueueEntry]:
+    """The ejected and dropped entries, newest first (the ``queue
+    status`` projection, chunk-2 plan D12): ``updated_at`` descending,
+    the PR number breaking a tie."""
+    rows = conn.execute(
+        f"SELECT {_ENTRY_COLUMNS} FROM queue_entry WHERE state IN (?, ?) "
+        "ORDER BY updated_at DESC, pr DESC",
+        (EntryState.EJECTED.value, EntryState.DROPPED.value),
+    ).fetchall()
+    return [_entry_of(row) for row in rows]
+
+
 def batch_in_flight(conn: sqlite3.Connection) -> QueueBatch | None:
     """The one batch outside the terminal states, or ``None``; two is a
     broken invariant — loud, never guessed (plan §6)."""
