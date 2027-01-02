@@ -20,23 +20,24 @@ from fixtures.dispatch_world import ISSUE, World, make_world
 from fixtures.gh_json import cli_json
 from fixtures.git_repo import git
 
-from harness.config import QUEUE_MODE
+from harness.config import QUEUE_MODE, QUEUE_POLL_LIMIT, QUEUE_POLL_SECONDS
 from harness.dispatch.ledger import (
     Run,
     RunState,
     force_state,
     get_or_create_run,
+    get_run,
     update_run,
 )
 from harness.dispatch.orchestrator import RunSpec, Seams, Verdict, run_dispatch
 from harness.errors import ExitCode
-from harness.gh.pulls import merged_pulls_argv
+from harness.gh.pulls import merged_pulls_argv, pull_get_argv
 from harness.gh.runs import ci_pull_runs_argv
 from harness.logstore import EventKind, show_events
 from harness.pr.merge import merge_argv, pr_draft_argv
 from harness.queue.errors import NoEvidenceRun
-from harness.queue.rows import EntryState
-from harness.queue.store import eject_entry, enqueue, get_entry, transition_entry
+from harness.queue.rows import BatchState, EntryState
+from harness.queue.store import batch_in_flight, eject_entry, enqueue, get_entry, transition_entry
 from harness.queue.walk import ensure_entry
 from harness.runner import FakeResult
 
@@ -118,13 +119,10 @@ def _enforce(world: World) -> Seams:
     return replace(world.seams, queue_mode="enforce")
 
 
-def _ship_and_merge_children(world: World) -> None:
+def _ship_and_merge_children(world: World, *, script_labels: bool = True) -> None:
     """Full walk children from ``run_dispatch(..., no_merge=False)``
     through ``DONE``."""
     merge_sha = "m" * 40
-    # The default playbooks commit plan (stage 1) and harness change
-    # (stage 2); _ship pushes the branch itself, and verify_stage reads
-    # the pushed ref after _ship pushes.
     world.script_gh(
         FakeResult(returncode=0, stdout=b"[]"),  # pr_open ExistingPr check
         FakeResult(returncode=0),  # gh pr create
@@ -133,15 +131,23 @@ def _ship_and_merge_children(world: World) -> None:
             stdout=json.dumps([{"number": ISSUE, "url": f"https://x/pr/{ISSUE}"}]).encode(),
         ),  # pr_open read-back
     )
-    world.script_pull()  # verify_pr_facts pull (lazy against worktree HEAD)
+    world.script_pull()  # verify_pr_facts pull
     world.script_gh(
         FakeResult(
             returncode=0, stdout=json.dumps({"body": f"Closes #{ISSUE}"}).encode()
         ),  # verify_pr_facts body
-        FakeResult(returncode=0, stdout=world.pull_row(ISSUE, "0" * 40)),  # _record_pr_facts
-        FakeResult(
-            returncode=0, stdout=json.dumps({"isDraft": False, "labels": []}).encode()
-        ),  # _merge draft/labels
+    )
+    world.script_pull()  # _record_pr_facts
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    world.script_merge_children(merge_sha)
+    if script_labels:
+        world.script_gh(
+            FakeResult(
+                returncode=0, stdout=json.dumps({"isDraft": False, "labels": []}).encode()
+            ),  # _merge draft/labels
+        )
+    world.script_gh(
         FakeResult(returncode=0, stdout=json.dumps([world.green_main_run()]).encode()),  # main CI
         FakeResult(returncode=0),  # gh pr merge
         FakeResult(
@@ -152,12 +158,34 @@ def _ship_and_merge_children(world: World) -> None:
             returncode=0,
             stdout=json.dumps({"state": "MERGED", "mergeCommit": {"oid": merge_sha}}).encode(),
         ),  # _finish_flow confirmation
-        FakeResult(returncode=0, stdout=world.pull_row(ISSUE, "0" * 40)),  # _finish_flow pull_get
+    )
+    world.script_pull()  # _finish_flow pull_get
+    world.script_gh(
         FakeResult(returncode=0, stdout=json.dumps({"body": ""}).encode()),  # run_closures body
     )
+
+
+def _ship_only_children(world: World) -> None:
+    """Children from ``run_dispatch`` up to the ``MERGING`` arm (no merge
+    children — used when ``MERGING`` waits or forms a batch instead of
+    merging)."""
+    world.script_gh(
+        FakeResult(returncode=0, stdout=b"[]"),  # pr_open ExistingPr check
+        FakeResult(returncode=0),  # gh pr create
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps([{"number": ISSUE, "url": f"https://x/pr/{ISSUE}"}]).encode(),
+        ),  # pr_open read-back
+    )
+    world.script_pull()  # verify_pr_facts pull
+    world.script_gh(
+        FakeResult(
+            returncode=0, stdout=json.dumps({"body": f"Closes #{ISSUE}"}).encode()
+        ),  # verify_pr_facts body
+    )
+    world.script_pull()  # _record_pr_facts
     world.script_reconcile_uptodate()
     world.script_watch_green()
-    world.script_merge_children(merge_sha)
 
 
 def test_ensure_entry_enqueues_once_with_the_walk_as_owner(tmp_path: Path) -> None:
@@ -330,3 +358,122 @@ def test_shadow_no_evidence_logs_note_and_merges(tmp_path: Path) -> None:
     assert len(notes) == 1
     assert notes[0]["decision"] == "no_evidence"
     assert notes[0]["evidence_run"] is None
+
+
+def _park_url_standing(world: World) -> None:
+    world.runner.standing(
+        pull_get_argv(ISSUE),
+        FakeResult(returncode=0, stdout=world.pull_row(ISSUE, "0" * 40)),
+    )
+
+
+def test_enforce_direct_proceeds_to_the_merge(tmp_path: Path) -> None:
+    """D6, D10: in enforce mode a lone waiting entry with nothing merged
+    since its evidence run started proceeds directly to ``_merge``."""
+    world = make_world(tmp_path)
+    _script_evidence_run(world, database_id=7200, created_at="2026-12-30T11:00:00Z")
+    _script_pr_labels(world, ())
+    # Merged BEFORE evidence run started -> nothing merged since -> DIRECT.
+    world.runner.standing(
+        merged_pulls_argv(100),
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps(
+                [{"number": 90, "mergedAt": "2026-12-30T10:00:00Z", "headRefOid": "a" * 40}]
+            ).encode(),
+        ),
+    )
+    _ship_and_merge_children(world, script_labels=False)
+
+    outcome = run_dispatch(
+        _enforce(world), RunSpec(plan_path=world.plan_path, chunk=9, no_merge=False)
+    )
+    assert outcome.state is RunState.DONE
+    assert outcome.verdict is Verdict.COMPLETED
+    assert len([argv for argv in world.runner.calls if argv == merge_argv(ISSUE)]) == 1
+    entry = get_entry(world.ledger, ISSUE)
+    assert entry is not None
+    assert entry.state is EntryState.WAITING
+    assert entry.evidence_run_id == 7200
+
+
+def test_enforce_wait_never_reaches_merge_and_parks_queue_wait(tmp_path: Path) -> None:
+    """D6, D10: in enforce mode when a batch is already in flight, a new
+    entry waits (never reaches ``_merge``), sleeps QUEUE_POLL_SECONDS
+    QUEUE_POLL_LIMIT times, and parks with reason ``queue_wait`` (exit 2,
+    row unchanged at MERGING)."""
+    world = make_world(tmp_path)
+    _script_evidence_run(world, database_id=7201, created_at="2026-12-30T11:00:00Z")
+    _script_pr_labels(world, ())
+    _park_url_standing(world)
+    _ship_only_children(world)
+    # Pre-populate an in-flight batch for another PR so decide_entry -> WAIT.
+    other_head = "b" * 40
+    other, _ = enqueue(
+        world.ledger,
+        pr=1001,
+        branch="dx/other",
+        head_sha=other_head,
+        evidence_run_id=7100,
+        evidence_started_at=datetime(2026, 12, 30, 10, 0, 0, tzinfo=UTC),
+        run_id="other-run",
+        singleton=False,
+        clock=world.clock,
+    )
+    from harness.queue.store import form_batch
+
+    form_batch(world.ledger, members=[other], base_sha=other_head, clock=world.clock)
+
+    outcome = run_dispatch(
+        _enforce(world), RunSpec(plan_path=world.plan_path, chunk=9, no_merge=False)
+    )
+    assert outcome.state is RunState.MERGING
+    assert outcome.verdict is Verdict.PENDING
+    assert [argv for argv in world.runner.calls if argv == merge_argv(ISSUE)] == []
+    assert world.sleeper.requested == [QUEUE_POLL_SECONDS] * QUEUE_POLL_LIMIT
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.state is RunState.MERGING
+    park_notes = [
+        event.data
+        for event in show_events(world.home)
+        if event.kind is EventKind.NOTE
+        and event.data.get("verb") == "dispatch.park"
+        and event.data.get("reason") == "queue_wait"
+    ]
+    assert len(park_notes) == 1
+    assert park_notes[0]["attempts"] == QUEUE_POLL_LIMIT
+
+
+def test_enforce_forms_the_batch_and_waits(tmp_path: Path) -> None:
+    """D6, D10: when main moved after the evidence run started, enforce
+    mode forms a batch atomically and returns Wait('batch_formed')."""
+    world = make_world(tmp_path)
+    _script_evidence_run(world, database_id=7202, created_at="2026-12-30T11:00:00Z")
+    _script_pr_labels(world, ())
+    # Main moved AFTER evidence run started -> decide_entry -> FORM_BATCH.
+    world.runner.standing(
+        merged_pulls_argv(100),
+        FakeResult(
+            returncode=0,
+            stdout=json.dumps(
+                [{"number": 91, "mergedAt": "2026-12-30T11:15:00Z", "headRefOid": "a" * 40}]
+            ).encode(),
+        ),
+    )
+
+    from harness.queue.walk import Wait, queue_step
+
+    run = _run_at_merging(world)
+    step = queue_step(_enforce(world), run)
+    assert isinstance(step, Wait)
+    assert step.reason == "batch_formed"
+    assert [argv for argv in world.runner.calls if argv == merge_argv(ISSUE)] == []
+    entry = get_entry(world.ledger, ISSUE)
+    assert entry is not None
+    assert entry.state is EntryState.BATCHED
+    assert entry.batch_id == 1
+    batch = batch_in_flight(world.ledger)
+    assert batch is not None
+    assert batch.batch_id == 1
+    assert batch.state is BatchState.BUILDING

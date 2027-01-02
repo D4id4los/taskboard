@@ -50,7 +50,14 @@ from typing import Literal
 
 from harness.cache.target_dir import resolve_slug
 from harness.clock import Clock
-from harness.config import ABORT_GRACE_SECONDS, FIXUP_MAX_ATTEMPTS, QUEUE_MODE, roster_for
+from harness.config import (
+    ABORT_GRACE_SECONDS,
+    FIXUP_MAX_ATTEMPTS,
+    QUEUE_MODE,
+    QUEUE_POLL_LIMIT,
+    QUEUE_POLL_SECONDS,
+    roster_for,
+)
 from harness.dispatch.admission import (
     AdmissionTimeout,
     MemInfoUnreadable,
@@ -120,6 +127,7 @@ from harness.prompts.templates import load
 from harness.queue.walk import (
     AlreadyMerged,
     Fail,
+    Wait,
     queue_step,
 )
 from harness.runner import SubprocessRunner
@@ -1319,6 +1327,7 @@ def _drive(
     walk end (terminal or the --no-merge park)."""
     conflict_lag = 0
     main_red_polls = 0
+    queue_polls = 0
     while True:
         run = _require_row(seams, run_id)
         state = run.state
@@ -1483,9 +1492,11 @@ def _drive(
             except Transport:
                 return _park_transport(seams, run_id, touch="queue", attempts=_PARK_ATTEMPTS)
             if isinstance(step, Fail):
+                queue_polls = 0
                 _fail(seams, run_id, step.reason)
                 continue
             if isinstance(step, AlreadyMerged):
+                queue_polls = 0
                 apply_transition(
                     seams.ledger,
                     store=seams.store,
@@ -1494,6 +1505,22 @@ def _drive(
                     event=DispatchEvent(DispatchEventKind.MERGE_CONFIRMED),
                 )
                 continue
+            if isinstance(step, Wait):
+                if seams.queue_mode == "enforce":
+                    queue_polls += 1
+                    seams.sleeper.sleep(QUEUE_POLL_SECONDS)
+                    if queue_polls >= QUEUE_POLL_LIMIT:
+                        return _park_transport(
+                            seams,
+                            run_id,
+                            touch="queue",
+                            attempts=queue_polls,
+                            reason="queue_wait",
+                        )
+                    continue
+                queue_polls = 0
+            else:
+                queue_polls = 0
             try:
                 _merge(seams, run)
             except MainRed as red:
