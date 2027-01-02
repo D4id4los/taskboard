@@ -99,10 +99,16 @@ dependency.
 8. `compose_status_document(…)` (`status.py:116-146`) and
    `status_summary_rows` (`:172-`) build `harness status`; the golden
    is `tests/goldens/status_summary_table.txt` (`tests/test_cli.py`).
-9. Chunk 3's doors: `admit_for_landing(seams, batch_id) -> Admission`
-   (`Land(entry, proxy)` | `Wait` | `Stale` | `Requeued` |
-   `AlreadyLanded(entry)` | `FinalizeDue`), `land_member(seams, batch,
-   entry, *, proxy)`, `after_landing(seams, batch, entry)`; chunk 2's
+9. Chunk 3's doors (as landed, §14): `admit_for_landing(seams, batch_id)
+   -> Admission` — ONE kind-tagged record, not a union:
+   `kind ∈ {"land", "wait", "stale", "requeued", "already_landed",
+   "finalize_due", "stop_due"}` with the optional fields `entry`,
+   `proxy`, `wait: Wait | None`, `batch` (the per-kind contract is
+   §14's table; `Wait(reason)` carries a `WaitReason`). The plan's
+   shorthand below — `Land(entry, proxy)`, `Wait`, `Stale`, `Requeued`,
+   `AlreadyLanded(entry)`, `FinalizeDue` — names these kinds.
+   `land_member(seams, batch, entry, *, proxy)`,
+   `after_landing(seams, batch, entry)`; chunk 2's
    `advance(seams, batch_id)`; chunk 1's `enqueue`, `form_batch`,
    `formation_plan`, `decide_entry`, `get_entry`, `batch_in_flight`,
    `waiting_entries`, `members_of`, `QueueSnapshot`, `MergeEvent`.
@@ -177,7 +183,7 @@ StepOutcome`:
 | none (a `ci-fix` PR) | `Proceed` | `Proceed` |
 | `waiting` | `read_snapshot`; `decide_entry`: `DIRECT` → `Proceed`; `FORM_BATCH` → `formation_plan` + `form_batch` (when no batch is in flight; `MemberNotWaiting`/a formed batch → re-read, `Wait`) → `Wait("batch_formed")`; `WAIT` → `Wait("queue_wait")` | the decision over a hypothetical entry (no row is written, D7) → NOTE → `Proceed` |
 | `batched`, batch `building`/`testing` | `advance(seams, batch_id)`; then `Wait("evidence")` — `advance`'s own `Transport` parks | NOTE → `Proceed` |
-| `batched`, batch `green`/`landing` | `admit_for_landing`: `Land(entry)` for THIS run's entry → `Proceed`; `Land(other, proxy=True)` → `land_member(…)` (the walk is the proxy actor) then `Wait`; `Wait` → `Wait(reason)`; `Stale`/`Requeued` → `Wait("requeued")`; `AlreadyLanded(this)` → `complete_landing` → `AlreadyMerged`; `FinalizeDue` → chunk 3's finalize → `Wait` | NOTE → `Proceed` |
+| `batched`, batch `green`/`landing` | `admit_for_landing` (§14's record): `kind == "land"` with `entry.pr == run.pr` → `Proceed`; `kind == "land"` for another member → `land_member(…, proxy=admission.proxy)` (the walk is the proxy actor; a `proxy` that is False is NOT this walk's turn — no landing, see §14) then `Wait`; `kind == "wait"` → `Wait(admission.wait.reason)`; `stale`/`requeued` → `Wait("requeued")`; `already_landed` with this run's entry → `complete_landing` → `AlreadyMerged` (another member's → `Wait("stop_due")`, the runner completes it); `finalize_due` → chunk 3's `finalize(seams, admission.batch)` → `Wait`; `stop_due` → `Wait("stop_due")` (the runner completes the stop) | NOTE → `Proceed` |
 | `landed` | `AlreadyMerged` | `AlreadyMerged` |
 | `ejected` with a build/evidence reason (`conflict`, `non_linear`, `red`, `dirty`) | `Ejected(outcome, reason)` (D8) | `Ejected` |
 | `ejected` with a landing-phase reason (`merge_refused`, `draft`, `base_not_main`, `checks_pending`, `checks_failing`, `required_checks_unknown`) | `Fail("queue:<reason>")` — the walk's own merge would have failed the same way | `Fail` |
@@ -486,4 +492,69 @@ queue_mode=…)`; the queue's `gh` reads scripted like the merge's)
 ## 13. Out of scope
 
 The flip to `enforce`; culprit attribution; parallel singleton runways;
-joining an in-flight batch; stacked PRs through the queue (design §15).
+joining an in-flight batch; stacked PRs through the queue (design §15);
+turning `Admission` into a union (#2536 — a refactor of landed code,
+its own chunk if the operator wants it).
+
+## 14. Verification against the landed chunk 3 (2027-01-02, before stage 2)
+
+Chunk 3 landed as PR #2537 (lane head `bf8f3cd92`, tree identical to
+`main`). Every name this plan borrows exists as written —
+`admit_for_landing`, `land_member`, `after_landing`, `finalize`,
+`fetch_queue_refs`, `read_main_position`, `landing_tree_matches`,
+`expected_tree`, `run_once(seams, *, actor) -> PollOutcome`,
+`run_queue(seams, *, once, actor) -> RunOutcome`, `RunExit`,
+`render_finalize_comment`, `TURN_SECONDS` (`config.py:148`),
+`QUEUE_POLL_SECONDS`/`QUEUE_POLL_LIMIT` (`:140`, `:144`), `QUEUE_MODE`
+(`:158`) — with ONE difference from chunk 3's plan that this plan had
+inherited: `Admission` is a single kind-tagged record, not a union of
+dataclasses (#2536). The landed shape wins:
+
+| `kind` | fields set | meaning for the walk |
+|---|---|---|
+| `land` | `entry`, `proxy`, `batch` | the turn holder is `entry`; `proxy` says any actor may land it (D5's `proxy_rule`: a walk-less entry, or a turn older than `TURN_SECONDS`) |
+| `wait` | `wait`, `batch` | `wait.reason` is the typed refusal (`BATCH_NOT_GREEN`, `NOT_MY_TURN`, `MAIN_MOVED`, `MAIN_UNKNOWN`) |
+| `stale`, `requeued` | `batch` | D13's two `main_moved` shapes: the entry is back in `waiting` (a new batch forms) — `Wait("requeued")` |
+| `already_landed` | `entry`, `batch` | the entry at `next_position` is `landed` and the turn was not advanced: a crash between `mark_landed` and `advance_turn` |
+| `finalize_due` | `batch` | no entry at `next_position`: the last member landed, finalize is due |
+| `stop_due` | `entry`, `batch` | the entry at `next_position` is `ejected`: a crash between the ejection and the stop's abort |
+
+Narrow on `kind` and read only the fields the row names (mypy narrows
+`Optional` through a local `assert admission.entry is not None` or an
+early `continue` — the runner's own spelling in `queue/runner.py`
+`_from_admission` is the model). **`land` is this walk's turn only when
+`admission.entry.pr == run.pr`**; a `land` verdict for another member
+reaches this walk only as a proxy (the turn older than `TURN_SECONDS`,
+D5): the walk lands it through `land_member(…, proxy=True)` and waits;
+a `proxy` that is False for another member's entry is not this walk's
+call — `Wait("not_my_turn")`, never a landing. `PollOutcome`'s members
+(`Advanced | Landed | Mismatch | Ejected | Aborted | Finalized |
+FinalizePending | Lag | RedWait | Unconfirmed | Parked | Idle`) are the
+runner's vocabulary; this chunk's `StepOutcome` keeps its own names and
+translates at the `run_once`/`admit_for_landing` doors only.
+
+**Chunk 3's own §15 (stage-3 amendments, landed with PR #2537) is
+binding here** — read it first; the five that touch this chunk:
+
+- `pr_merge` *returns* `MergeOutcome(merged=False)` when the
+  confirmation watch reads the member PR `CLOSED` (nothing is raised).
+  The walk's `MERGING` arm keeps failing the run as `merge_unconfirmed`
+  for that fact; the queue's ejection row is the same fact read by the
+  landing actor. Do not "fix" either side into the other's shape.
+- `stop_due` is completed by the public `finish_stop(seams, batch,
+  entry)` — the runner routes it; the walk only waits for it.
+- Every stop finalizes the dead batch through `finalize_stopped(…)`
+  and the shared `close_batch_pr` (`queue/retire.py`): a failed close
+  marks `finalize_pending` and the next poll retries. `queue abort`
+  comments on the PR through the same function (D17's last sentence).
+- The first turn's clock starts at green (`_mark_green` stamps
+  `next_since`), so a walk-driven first member IS proxy-due once the
+  turn is older than `TURN_SECONDS` — D5's proxy rule below applies to
+  it; a dead walk no longer stalls the batch.
+- `run_once`'s polls are terminal (drained — only with nothing in
+  flight —, ejected, aborted, an unconfirmed merge parked), progress,
+  or a wait of four classes (`lag`, `red`, `check`, `held`), each
+  counting toward `QUEUE_POLL_LIMIT`; `--once` maps a wait to `parked`
+  exit 2; `Ejected` carries the member's `pr`; a tree mismatch reports
+  `aborted` exit 3 with reason `landing_tree_mismatch`. D15 below
+  extends the idle branch of that loop and must keep these classes.
