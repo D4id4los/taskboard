@@ -2029,7 +2029,14 @@ def _dispatch_seams(
     ledger = dispatch_ledger.connect(home / dispatch_ledger.LEDGER_DB_NAME)
     dispatch_ledger.migrate(ledger)
     client = GhClient(runner=seams.runner, clock=seams.clock, sleeper=seams.sleeper, store=store)
-    agent_runner = OpencodeRunner(spawner=PopenSpawner(), home=home, store=store, clock=seams.clock)
+    provider_config = load_provider_config(seams.env)
+    agent_runner = OpencodeRunner(
+        spawner=PopenSpawner(),
+        home=home,
+        store=store,
+        clock=seams.clock,
+        settings=provider_config.opencode,
+    )
     issues_conn = issues_store.connect(issues_db_path(seams.env))
     issues_store.migrate(issues_conn)
     orchestrator = OrchestratorSeams(
@@ -2048,7 +2055,7 @@ def _dispatch_seams(
         script=script_path(seams.runner, "pr-watch.sh"),
         target_env={},
         issues_conn=issues_conn,
-        roster_variants=dict(load_provider_config(seams.env).roster_variants),
+        roster_variants=dict(provider_config.roster_variants),
     )
     return orchestrator, ledger, issues_conn
 

@@ -326,6 +326,38 @@ the operator's ruling), and a kind the roster does not know is
 `ConfigInvalid` at load (#2518: a model whose `high` bursts end turns
 empty is lowered locally, not by editing the ruling).
 
+Its optional `[opencode]` table is the stage runner's two provider-side
+levers (2027-01-02, #2514/#2515/#2518), each unset by default — opencode
+runs its own defaults and the child's environment overlay is empty:
+
+```toml
+[opencode]
+output_token_max = 65536          # OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX
+header_timeout_seconds = 900      # OPENCODE_CONFIG_CONTENT: headerTimeout
+chunk_timeout_seconds = 900       # OPENCODE_CONFIG_CONTENT: chunkTimeout
+```
+
+- `output_token_max` — opencode clamps every model's output to its own
+  hard-coded 32 000 tokens whatever the catalog says
+  (`OUTPUT_TOKEN_MAX`, `packages/opencode/src/provider/transform.ts` at
+  1.18.32), and a stage agent whose interleaved reasoning reaches the
+  clamp ends its turn with `finish: "length"` and no text (the #2518
+  death). A higher value gives the reasoning room (z.ai's GLM models
+  allow 128k); the cost is that a runaway deliberation then runs longer
+  instead of failing fast — experiment with the value, the deaths are
+  counted in `harness log show` (`agent.exit`/`verify:ReportMissing`).
+- `header_timeout_seconds` / `chunk_timeout_seconds` — opencode waits
+  300 s for the response headers and 300 s between stream chunks; a
+  planner whose context reached ~185k tokens stopped getting a first
+  byte inside that (#2515). The harness passes them as the spawn's own
+  provider's options (the `<provider>/<model>` of the roster entry), in
+  milliseconds, through `OPENCODE_CONFIG_CONTENT` (opencode's inline
+  config, merged after every file). The flip side: a truly stuck request
+  blocks for the configured time instead of five minutes.
+
+Unknown keys, non-integers and values below the floors (1 000 tokens,
+1 s) are `ConfigInvalid` at load, exit 5.
+
 - `llm probe` — the capability evidence: one row per backend × model ×
   rung with the exact request body (HTTP rungs) or the exact argv
   (runner rows), the observed status, extractability, usage fields and

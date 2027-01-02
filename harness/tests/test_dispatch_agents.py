@@ -15,6 +15,8 @@ import pytest
 from harness.clock import FrozenClock
 from harness.config import PROMPT_MAX_BYTES
 from harness.dispatch.agents import (
+    OPENCODE_CONFIG_CONTENT_ENV,
+    OPENCODE_OUTPUT_TOKEN_MAX_ENV,
     AgentExit,
     AgentRunner,
     FakeSpawner,
@@ -23,6 +25,7 @@ from harness.dispatch.agents import (
     RunnerUnconfigured,
     ZcodeRunner,
     load_zcode_config,
+    opencode_env_overrides,
     opencode_spawn_argv,
     parse_opencode_events,
     parse_zcode_document,
@@ -30,6 +33,7 @@ from harness.dispatch.agents import (
 )
 from harness.errors import Usage
 from harness.llm.client import TokenUsage
+from harness.llm.providers import OpencodeSettings
 from harness.logstore import EventKind, EventStore, show_events
 
 _NOW = FrozenClock(datetime(2026, 12, 30, 12, 0, 0, tzinfo=UTC))
@@ -331,3 +335,70 @@ def test_resume_carries_session_and_landed_state(tmp_path: Path) -> None:
     assert zargv[zargv.index("--resume") + 1] == "sess_abc"
     zenv = dict(zspawner.calls[-1].env_overrides)
     assert zenv["ZCODE_DATA_BASE_DIR"] == str(load_zcode_config(tmp_path).data_dir)
+
+
+# --- the opencode env overlay (the [opencode] settings, #2514/#2515/#2518) ---
+
+
+def test_opencode_env_overrides_empty_when_nothing_is_configured() -> None:
+    assert opencode_env_overrides(OpencodeSettings(), _MODEL) == {}
+
+
+def test_opencode_env_overrides_carry_the_output_cap_alone() -> None:
+    overrides = opencode_env_overrides(OpencodeSettings(output_token_max=65536), _MODEL)
+    assert overrides == {OPENCODE_OUTPUT_TOKEN_MAX_ENV: "65536"}
+
+
+def test_opencode_env_overrides_carry_the_timeouts_for_the_spawns_provider() -> None:
+    # The inline config names the spawn's own provider and the
+    # milliseconds opencode reads; one timeout set leaves the other to
+    # opencode's default (the key is absent, never null).
+    both = opencode_env_overrides(
+        OpencodeSettings(header_timeout_seconds=900, chunk_timeout_seconds=1800), _MODEL
+    )
+    assert both == {
+        OPENCODE_CONFIG_CONTENT_ENV: json.dumps(
+            {
+                "provider": {
+                    "zai-coding-plan": {
+                        "options": {"headerTimeout": 900_000, "chunkTimeout": 1_800_000}
+                    }
+                }
+            },
+            sort_keys=True,
+        )
+    }
+    header_only = opencode_env_overrides(
+        OpencodeSettings(header_timeout_seconds=900), "other-provider/other-model"
+    )
+    assert json.loads(header_only[OPENCODE_CONFIG_CONTENT_ENV]) == {
+        "provider": {"other-provider": {"options": {"headerTimeout": 900_000}}}
+    }
+
+
+def test_opencode_runner_spawn_and_resume_carry_the_overlay(tmp_path: Path) -> None:
+    spawner = FakeSpawner(
+        [ProcessResult(returncode=0, stdout=b""), ProcessResult(returncode=0, stdout=b"")]
+    )
+    runner = OpencodeRunner(
+        spawner=spawner,
+        home=tmp_path,
+        store=EventStore(home=tmp_path),
+        clock=_NOW,
+        settings=OpencodeSettings(output_token_max=65536, header_timeout_seconds=900),
+    )
+    _spawn(runner)
+    _resume(runner, "ses_resume", "continue")
+    assert len(spawner.calls) == 2
+    for call in spawner.calls:
+        overrides = dict(call.env_overrides)
+        assert overrides[OPENCODE_OUTPUT_TOKEN_MAX_ENV] == "65536"
+        assert json.loads(overrides[OPENCODE_CONFIG_CONTENT_ENV]) == {
+            "provider": {"zai-coding-plan": {"options": {"headerTimeout": 900_000}}}
+        }
+
+
+def test_opencode_runner_without_settings_spawns_with_an_empty_overlay(tmp_path: Path) -> None:
+    spawner = FakeSpawner([ProcessResult(returncode=0, stdout=b"")])
+    _spawn(_opencode_runner(tmp_path, spawner))
+    assert spawner.calls[0].env_overrides == {}

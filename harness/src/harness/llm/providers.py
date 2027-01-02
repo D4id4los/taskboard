@@ -32,6 +32,11 @@ The provider file is ``<harness_home>/config.toml`` (never committed;
     [roster]                                # a stage kind's reasoning variant,
     implementer = "medium"                  # overridden on this machine only (#2518)
 
+    [opencode]                              # the stage runner's child environment
+    output_token_max = 65536                # OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX
+    header_timeout_seconds = 900            # OPENCODE_CONFIG_CONTENT: headerTimeout
+    chunk_timeout_seconds = 900             # OPENCODE_CONFIG_CONTENT: chunkTimeout
+
 An absent file means every backend is unconfigured. ``version != 1`` is
 :class:`ConfigUnsupported`; a malformed table is :class:`ConfigInvalid`.
 A Coding Plan endpoint is refused at load (D6), so a misconfigured file
@@ -45,6 +50,16 @@ specs (:func:`runner_default_spec`); a corrected spelling is a
 overrides a stage kind's reasoning variant for this machine — the
 committed roster (:data:`harness.config.ROSTER`, the operator's ruling)
 stays the default and keeps the model and the agent file (#2518).
+The ``[opencode]`` table is the stage runner's two provider-side levers
+(#2514, #2515, #2518), each optional and unset by default: the output
+cap — opencode clamps every model's output to its own
+``OUTPUT_TOKEN_MAX = 32_000`` regardless of the catalog's limit
+(``packages/opencode/src/provider/transform.ts`` at 1.18.32), and a
+request whose interleaved reasoning reaches it ends with
+``finish: "length"`` and no text — and the provider timeouts (opencode's
+default 300 s to the headers and between chunks; a large-context
+planner stopped getting a first byte inside them). The settings ride the
+child's environment (:mod:`harness.dispatch.agents`), never a code edit.
 """
 
 import tomllib
@@ -150,14 +165,26 @@ class HttpProviderConfig:
 
 
 @dataclass(frozen=True)
+class OpencodeSettings:
+    """The ``[opencode]`` table: the stage runner's child-environment
+    levers, each ``None`` = opencode's own default (no override)."""
+
+    output_token_max: int | None = None
+    header_timeout_seconds: int | None = None
+    chunk_timeout_seconds: int | None = None
+
+
+@dataclass(frozen=True)
 class ProviderConfig:
     """The whole provider file: the http table (or ``None``), the
-    runner tables keyed by their runner name, and the roster table (a
-    stage kind's overridden reasoning variant)."""
+    runner tables keyed by their runner name, the roster table (a
+    stage kind's overridden reasoning variant), and the opencode
+    settings."""
 
     http: HttpProviderConfig | None = None
     runners: Mapping[str, RunnerSpec] = field(default_factory=dict)
     roster_variants: Mapping[str, str] = field(default_factory=dict)
+    opencode: OpencodeSettings = field(default_factory=OpencodeSettings)
 
 
 def _invalid(table: str, why: str) -> ConfigInvalid:
@@ -249,6 +276,37 @@ def _roster_table(value: object) -> dict[str, str]:
     return variants
 
 
+#: The ``[opencode]`` keys and their floors (a whole second, a thousand
+#: tokens): a setting below its floor is a typo, refused at load.
+_OPENCODE_KEYS: Mapping[str, int] = {
+    "output_token_max": 1000,
+    "header_timeout_seconds": 1,
+    "chunk_timeout_seconds": 1,
+}
+
+
+def _opencode_table(value: object) -> OpencodeSettings:
+    """The ``[opencode]`` table: known keys only, positive integers at
+    or above each key's floor (a bool is not an integer here)."""
+    if value is None:
+        return OpencodeSettings()
+    if not isinstance(value, dict):
+        raise _invalid("opencode", "not a table")
+    unknown = sorted(set(value) - set(_OPENCODE_KEYS))
+    if unknown:
+        raise _invalid("opencode", f"unknown keys: {', '.join(unknown)}")
+    settings: dict[str, int | None] = {}
+    for key, floor in _OPENCODE_KEYS.items():
+        number = value.get(key)
+        if number is None:
+            settings[key] = None
+            continue
+        if isinstance(number, bool) or not isinstance(number, int) or number < floor:
+            raise _invalid("opencode", f"{key} must be an integer >= {floor}")
+        settings[key] = number
+    return OpencodeSettings(**settings)
+
+
 def _runner_spec(name: str, value: object) -> RunnerSpec:
     if not isinstance(value, dict):
         raise _invalid(f"runner.{name}", "not a table")
@@ -315,6 +373,7 @@ def load_provider_config(
         http=_http_table(raw.get("http")),
         runners=_runner_tables(raw.get("runner")),
         roster_variants=_roster_table(raw.get("roster")),
+        opencode=_opencode_table(raw.get("opencode")),
     )
 
 

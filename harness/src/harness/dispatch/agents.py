@@ -18,6 +18,16 @@ D12 (the zcode env overlay vs §16's inherit-unchanged law): the four
 overlay keys ARE the tool's own isolation contract — the headless CLI
 reads its model credentials from the data dir — not credential
 scrubbing; the whitelist scrub remains chunk 11's cutover.
+
+The opencode overlay (2027-01-02, #2514/#2515/#2518): the ``[opencode]``
+settings of the provider file ride the child's environment — the
+output cap opencode clamps every model to (its own 32 000, whatever the
+catalog says; a reasoning burst that reaches it ends the turn empty)
+and the provider timeouts (300 s by default; a large-context planner
+stopped getting a first byte inside them). Two documented opencode
+knobs, nothing else: ``OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX`` and
+``OPENCODE_CONFIG_CONTENT`` (an inline JSON merged last). Unset, the
+overlay is empty and opencode runs its own defaults.
 """
 
 from __future__ import annotations
@@ -35,12 +45,23 @@ from harness.clock import Clock
 from harness.config import PROMPT_MAX_BYTES
 from harness.errors import Refused, Usage
 from harness.llm.client import TokenUsage, usage_document
+from harness.llm.providers import OpencodeSettings
 from harness.llm.runner_backend import _token_usage_of_aliases
 from harness.logstore import EventKind, EventStore, append, make_event
 from harness.worktrees.leases import ProcessIdentity, identity_for
 
 #: The zcode env overlay keys (D12): the tool's own data-dir contract.
 ELECTRON_RUN_AS_NODE = "1"
+
+#: The opencode env overlay keys (opencode 1.18.32): the output cap's
+#: override (``outputTokenMax = G("OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX")``
+#: feeding ``maxOutputTokens(model, outputTokenMax)`` — the cap a
+#: request's reasoning + output must fit) and the inline config merged
+#: after every file ("inject inline JSON as a final local-scope merge"),
+#: where the provider options ``headerTimeout``/``chunkTimeout`` (ms)
+#: live.
+OPENCODE_OUTPUT_TOKEN_MAX_ENV = "OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX"
+OPENCODE_CONFIG_CONTENT_ENV = "OPENCODE_CONFIG_CONTENT"
 
 #: The tools zcode's documented ``--disallowed-tools`` spelling keeps
 #: out of the headless stage agents' reach (design fact 6's list).
@@ -376,8 +397,31 @@ def opencode_resume_argv(
     return [*base[:-1], "--session", session_id, message]
 
 
+def opencode_env_overrides(settings: OpencodeSettings, model: str) -> dict[str, str]:
+    """The opencode child's environment overlay for one spawn: the
+    output cap when ``output_token_max`` is set, and the provider
+    timeouts for the spawn's own provider (``<provider>/<model>``) when
+    either timeout is set — ``OPENCODE_CONFIG_CONTENT`` carrying
+    ``{"provider": {"<provider>": {"options": {...}}}}`` with the
+    milliseconds opencode reads. Empty when nothing is configured."""
+    overrides: dict[str, str] = {}
+    if settings.output_token_max is not None:
+        overrides[OPENCODE_OUTPUT_TOKEN_MAX_ENV] = str(settings.output_token_max)
+    options: dict[str, int] = {}
+    if settings.header_timeout_seconds is not None:
+        options["headerTimeout"] = settings.header_timeout_seconds * 1000
+    if settings.chunk_timeout_seconds is not None:
+        options["chunkTimeout"] = settings.chunk_timeout_seconds * 1000
+    if options:
+        provider = model.split("/", 1)[0]
+        document = {"provider": {provider: {"options": options}}}
+        overrides[OPENCODE_CONFIG_CONTENT_ENV] = json.dumps(document, sort_keys=True)
+    return overrides
+
+
 class OpencodeRunner:
-    """The default runner (S2 live-verified)."""
+    """The default runner (S2 live-verified); its env overlay is the
+    ``[opencode]`` settings (:func:`opencode_env_overrides`)."""
 
     runner_name = "opencode"
 
@@ -388,11 +432,13 @@ class OpencodeRunner:
         home: Path,
         store: EventStore,
         clock: Clock,
+        settings: OpencodeSettings | None = None,
     ) -> None:
         self._spawner = spawner
         self._home = home
         self._store = store
         self._clock = clock
+        self._settings = settings if settings is not None else OpencodeSettings()
 
     def _run_argv(
         self,
@@ -458,7 +504,11 @@ class OpencodeRunner:
             attempt=attempt,
             run_id=run_id,
         )
-        handle = self._spawner.spawn(argv, env_overrides={}, cwd=worktree)
+        handle = self._spawner.spawn(
+            argv,
+            env_overrides=opencode_env_overrides(self._settings, model),
+            cwd=worktree,
+        )
         transcript = _transcript_path(self._home, run_id, stage, attempt)
 
         def _wait() -> AgentExit:
