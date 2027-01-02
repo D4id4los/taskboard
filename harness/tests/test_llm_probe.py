@@ -23,6 +23,7 @@ from harness.llm.probe import probe, render_probe_report
 from harness.llm.providers import (
     ConfigInvalid,
     ConfigUnsupported,
+    OpencodeSettings,
     ProviderConfig,
     load_provider_config,
     runner_default_spec,
@@ -85,6 +86,42 @@ def test_provider_config_roster_table_malformed_is_invalid(tmp_path: Path, table
     with pytest.raises(ConfigInvalid) as raised:
         load_provider_config(env={"HARNESS_HOME": str(tmp_path)})
     assert raised.value.table == "roster"
+
+
+def test_provider_config_opencode_table_defaults_are_unset(tmp_path: Path) -> None:
+    config = load_provider_config(env={"HARNESS_HOME": str(tmp_path)})
+    assert config.opencode == OpencodeSettings()
+    assert config.opencode.output_token_max is None
+
+
+def test_provider_config_opencode_table_parses_the_three_keys(tmp_path: Path) -> None:
+    (tmp_path / "config.toml").write_text(
+        "version = 1\n\n[opencode]\noutput_token_max = 65536\n"
+        "header_timeout_seconds = 900\nchunk_timeout_seconds = 1800\n",
+        encoding="utf-8",
+    )
+    config = load_provider_config(env={"HARNESS_HOME": str(tmp_path)})
+    assert config.opencode == OpencodeSettings(
+        output_token_max=65536, header_timeout_seconds=900, chunk_timeout_seconds=1800
+    )
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        '[opencode]\nreasoning_effort = "low"\n',  # not a lever: unknown key
+        "[opencode]\noutput_token_max = true\n",  # a bool is not a count
+        "[opencode]\noutput_token_max = 65536.0\n",  # a float is not a count
+        "[opencode]\noutput_token_max = 999\n",  # below the floor: a typo
+        "[opencode]\nheader_timeout_seconds = 0\n",  # a zero timeout is not one
+        'opencode = "medium"\n',  # not a table
+    ],
+)
+def test_provider_config_opencode_table_malformed_is_invalid(tmp_path: Path, table: str) -> None:
+    (tmp_path / "config.toml").write_text(f"version = 1\n\n{table}", encoding="utf-8")
+    with pytest.raises(ConfigInvalid) as raised:
+        load_provider_config(env={"HARNESS_HOME": str(tmp_path)})
+    assert raised.value.table == "opencode"
 
 
 def test_provider_config_bad_version_is_config_unsupported(tmp_path: Path) -> None:
