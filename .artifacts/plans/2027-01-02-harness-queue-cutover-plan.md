@@ -349,6 +349,42 @@ call).
 `scripts/stage-digest-check.sh` exits 0 before and after; the digests
 are byte-unchanged.
 
+**D19 — The existing orchestrator tests keep their `gh` queues (the
+queue's reads are standing answers).** Every test that reaches the
+`MERGING` arm now passes the queue step, and in `shadow` (the World's
+default, D16) the step still READS: the evidence-run lookup (D2) and
+the merges-into-`main` read (D3). As queued children they would shift
+every merge test's `gh` FIFO by two and break the suite; so the World
+answers them as standing facts, never from a queue — the #2526 pattern:
+`make_world` registers, on the World's `InterceptRunner`,
+`runner.standing(ci_pull_runs_argv(BRANCH), FakeResult(returncode=0,
+stdout=b"[]"))` and
+`runner.standing(merged_pulls_argv(REPOSITORY_SLUG), … b"[]")`. The
+fixture gains `InterceptRunner.standing_lazy(argv, factory)` beside
+`standing` (a `_Lazy` resolution at consumption time, as the queues
+have) for the tests whose answer must carry the run's head. No existing
+orchestrator test's scripted children change and no existing assertion
+is edited: the walk merges exactly as today. The queue step's own
+tests (`tests/test_queue_walk.py`) OVERRIDE the two standing answers per
+test (a successful evidence row for the worktree's head through
+`standing_lazy`, merged rows as the test needs) — never by queueing
+them. In `shadow` an ABSENT evidence run (`evidence_run_of` → `None`)
+is not a refusal: the NOTE records `decision="no_evidence"` and the
+step proceeds (D7 — the walk merges as today); `NoEvidenceRun` is
+`ensure_entry`'s refusal in `enforce` only (D5). The `dispatch.queue`
+NOTEs the step logs in shadow are additive: the existing tests that
+count NOTEs by verb (`dispatch.main_red`, `dispatch.park`, …) are
+unaffected because the verb is new.
+
+**§0 addition for step 2.** The queue step (RED→GREEN step 2, D6) is
+written in three green pieces, each committed on its own when its tests
+pass: (a) `ensure_entry` with the two reads and its tests; (b) the
+shadow decision (D7, D19) with `test_shadow_logs_the_decision_and_writes_no_row`
+and the unchanged existing suite; (c) the `enforce` branches of D6's
+table with their tests. Never hold the whole table in one request: the
+first implementer session on this chunk ended its turn empty at exactly
+that deliberation (#2518; the read→write transition).
+
 ## 4. The gh children (every one a list)
 
 | Purpose | argv | Exit ≠ 0 |
