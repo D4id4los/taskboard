@@ -56,6 +56,8 @@ from harness.config import (
     QUEUE_MODE,
     QUEUE_POLL_LIMIT,
     QUEUE_POLL_SECONDS,
+    STAGE_RETRY_DELAY_SECONDS,
+    STAGE_RETRY_MAX,
     roster_for,
 )
 from harness.dispatch.admission import (
@@ -63,7 +65,7 @@ from harness.dispatch.admission import (
     MemInfoUnreadable,
     wait_for_admission,
 )
-from harness.dispatch.agents import AgentExit, AgentRunner
+from harness.dispatch.agents import AgentDeath, AgentExit, AgentRunner
 from harness.dispatch.closures import run_closures
 from harness.dispatch.filing import file_out_of_scope
 from harness.dispatch.ledger import (
@@ -87,7 +89,13 @@ from harness.dispatch.ledger import (
     update_run,
 )
 from harness.dispatch.report_block import StageReport
-from harness.dispatch.verify import StageFacts, verify_pr_facts, verify_stage
+from harness.dispatch.verify import (
+    StageFacts,
+    Verification,
+    report_is_missing,
+    verify_pr_facts,
+    verify_stage,
+)
 from harness.errors import HarnessError, Refused, Tooling, Usage
 from harness.gates.quality import run_package_gates
 from harness.gh.client import GhClient, GhPolicy, Transport
@@ -116,6 +124,7 @@ from harness.prompts.assemble import (
     KIND_FAILURE_BUNDLE,
     Prompt,
     build_prompt,
+    render_retry_note,
 )
 from harness.prompts.discipline import render_discipline
 from harness.prompts.dispatch_plan import (
@@ -547,18 +556,62 @@ def _stage2_evidence(seams: Seams, run_id: str) -> str | None:
         return None
 
 
-def _run_stage(
+def _log_stage_retry(
+    seams: Seams,
+    *,
+    run_id: str,
+    stage: int,
+    attempt: int,
+    death: AgentDeath,
+    outcome: str,
+    next_attempt: int | None = None,
+    retries: int | None = None,
+) -> None:
+    """Log one ``dispatch.stage_retry`` NOTE per retry decision
+    (stage-retry plan D6): ``outcome`` is ``"respawn"`` or ``"exhausted"``."""
+    data: dict[str, object] = {
+        "verb": "dispatch.stage_retry",
+        "outcome": outcome,
+        "stage": stage,
+        "attempt": attempt,
+        "death": death.kind.value,
+        "detail": death.detail,
+        "max_retries": STAGE_RETRY_MAX,
+    }
+    if next_attempt is not None:
+        data["next_attempt"] = next_attempt
+    if retries is not None:
+        data["retries"] = retries
+    log_run_event(
+        seams.ledger,
+        seams.store,
+        seams.clock,
+        kind=EventKind.NOTE,
+        data=data,
+        run_id=run_id,
+        stage=stage,
+    )
+
+
+def _spawn_and_verify_stage(
     seams: Seams,
     run: Run,
     parsed: ParsedDispatchPlan,
+    *,
     chunk_number: int,
     stage: int,
-) -> StageReport | None | DispatchOutcome:
-    """One stage: prompt, transition, agent, verification (plan §11.2).
-    A finding fails the run — typed evidence, never a crash."""
-    kind = {1: "planner", 2: "implementer", 3: "reviewer"}[stage]
-    evidence = _stage2_evidence(seams, run.run_id) if stage == 3 else None
-    prompt: Prompt = build_prompt(parsed, chunk=chunk_number, stage=stage, evidence=evidence)
+    kind: str,
+    evidence: str | None,
+    compressed_note: str | None,
+) -> tuple[Run, int, Verification] | DispatchOutcome:
+    """Enter ``STAGE*_RUNNING``, spawn the stage with bounded retry on
+    classified deaths before the hand-off report (stage-retry plan
+    D2-D7), and verify once a live exit reaches verification.
+
+    A classified death with a missing report never reaches
+    :func:`verify_stage`: it re-spawns fresh on the untouched lane at
+    most ``STAGE_RETRY_MAX`` times per walk, or fails typed with
+    ``agent_death:<kind>``."""
     run = apply_transition(
         seams.ledger,
         store=seams.store,
@@ -566,12 +619,87 @@ def _run_stage(
         run_id=run.run_id,
         event=DispatchEvent(DispatchEventKind.AGENT_SPAWN, stage=stage),
     )
-    attempt = _next_attempt(seams, run.run_id, stage)
-    exit_ = _run_agent(seams, run, stage=stage, attempt=attempt, kind=kind, prompt=prompt.text)
-    facts = StageFacts(worktree=_worktree_of(run), branch=run.branch, final_text=exit_.final_text)
-    verification = verify_stage(
-        seams.runner, stage=stage, facts=facts, store=seams.store, clock=seams.clock
+    landed: str | None = None
+    retry_note: str | None = None
+    retries = 0
+    while True:
+        attempt = _next_attempt(seams, run.run_id, stage)
+        prompt: Prompt = build_prompt(
+            parsed,
+            chunk=chunk_number,
+            stage=stage,
+            evidence=evidence,
+            landed=landed,
+            retry=retry_note,
+            compressed_note=compressed_note,
+        )
+        exit_ = _run_agent(seams, run, stage=stage, attempt=attempt, kind=kind, prompt=prompt.text)
+        if exit_.death is not None and report_is_missing(exit_.final_text):
+            if retries >= STAGE_RETRY_MAX:
+                _log_stage_retry(
+                    seams,
+                    run_id=run.run_id,
+                    stage=stage,
+                    attempt=attempt,
+                    death=exit_.death,
+                    outcome="exhausted",
+                    retries=retries,
+                )
+                return _fail(seams, run.run_id, f"agent_death:{exit_.death.kind.value}")
+            next_attempt = attempt + 1
+            _log_stage_retry(
+                seams,
+                run_id=run.run_id,
+                stage=stage,
+                attempt=attempt,
+                death=exit_.death,
+                outcome="respawn",
+                next_attempt=next_attempt,
+            )
+            retries += 1
+            seams.sleeper.sleep(STAGE_RETRY_DELAY_SECONDS)
+            landed = _landed_text(seams, run) if _stage_landed(seams, run, stage) else None
+            retry_note = render_retry_note(
+                attempt=attempt,
+                death=exit_.death,
+                next_attempt=next_attempt,
+                max_retries=STAGE_RETRY_MAX,
+            )
+            continue
+        facts = StageFacts(
+            worktree=_worktree_of(run), branch=run.branch, final_text=exit_.final_text
+        )
+        verification = verify_stage(
+            seams.runner, stage=stage, facts=facts, store=seams.store, clock=seams.clock
+        )
+        return run, attempt, verification
+
+
+def _run_stage(
+    seams: Seams,
+    run: Run,
+    parsed: ParsedDispatchPlan,
+    chunk_number: int,
+    stage: int,
+) -> StageReport | None | DispatchOutcome:
+    """One stage: prompt, transition, agent (with bounded death retry),
+    verification (plan §11.2, stage-retry D9). A finding fails the run —
+    typed evidence, never a crash."""
+    kind = {1: "planner", 2: "implementer", 3: "reviewer"}[stage]
+    evidence = _stage2_evidence(seams, run.run_id) if stage == 3 else None
+    step = _spawn_and_verify_stage(
+        seams,
+        run,
+        parsed,
+        chunk_number=chunk_number,
+        stage=stage,
+        kind=kind,
+        evidence=evidence,
+        compressed_note=None,
     )
+    if isinstance(step, DispatchOutcome):
+        return step
+    run, attempt, verification = step
     if not verification.ok:
         return _fail(
             seams,
@@ -614,22 +742,19 @@ def _run_compressed_stage(
     stage ships: the walk verifies the stage's LOCAL facts only and
     ends at STAGE2_VERIFIED — the orchestrator ships from ``_drive``'s
     ship arm (a crash between the two resumes into the ship, D6)."""
-    prompt: Prompt = build_prompt(
-        parsed, chunk=chunk_number, stage=2, compressed_note=COMPRESSED_NOTE
+    step = _spawn_and_verify_stage(
+        seams,
+        run,
+        parsed,
+        chunk_number=chunk_number,
+        stage=2,
+        kind="implementer",
+        evidence=None,
+        compressed_note=COMPRESSED_NOTE,
     )
-    run = apply_transition(
-        seams.ledger,
-        store=seams.store,
-        clock=seams.clock,
-        run_id=run.run_id,
-        event=DispatchEvent(DispatchEventKind.AGENT_SPAWN, stage=2),
-    )
-    attempt = _next_attempt(seams, run.run_id, 2)
-    exit_ = _run_agent(seams, run, stage=2, attempt=attempt, kind="implementer", prompt=prompt.text)
-    facts = StageFacts(worktree=_worktree_of(run), branch=run.branch, final_text=exit_.final_text)
-    verification = verify_stage(
-        seams.runner, stage=2, facts=facts, store=seams.store, clock=seams.clock
-    )
+    if isinstance(step, DispatchOutcome):
+        return step
+    run, attempt, verification = step
     if not verification.ok:
         return _fail(
             seams,

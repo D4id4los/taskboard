@@ -24,7 +24,8 @@ from fixtures.dispatch_world import (
 )
 from fixtures.gh_json import api_ok, transport_failure
 
-from harness.config import FIXUP_MAX_ATTEMPTS, ROSTER
+from harness.config import FIXUP_MAX_ATTEMPTS, ROSTER, STAGE_RETRY_DELAY_SECONDS, STAGE_RETRY_MAX
+from harness.dispatch.agents import AgentDeath, AgentDeathKind
 from harness.dispatch.ledger import (
     RunState,
     get_or_create_run,
@@ -48,6 +49,7 @@ from harness.dispatch.orchestrator import (
     run_dispatch,
 )
 from harness.errors import Tooling, Usage
+from harness.gates.quality import package_gate_argv
 from harness.gh.client import Transport
 from harness.gh.rulesets import ruleset_list_argv
 from harness.logstore import Event, EventKind, show_events
@@ -2626,3 +2628,314 @@ def test_compressed_walk_files_once(tmp_path: Path) -> None:
             "title": "backlog: the fixture finding rides the block",
         }
     ]
+
+
+# --- bounded stage retry (stage-retry plan D1-D9, §5; #2514) ---
+
+
+def _retry_notes(world: World) -> list[dict[str, object]]:
+    return [
+        dict(event.data)
+        for event in show_events(world.home)
+        if event.kind is EventKind.NOTE and event.data.get("verb") == "dispatch.stage_retry"
+    ]
+
+
+def _gate_calls(world: World) -> list[list[str]]:
+    prefixes = tuple(list(argv) for argv in package_gate_argv())
+    return [
+        argv
+        for argv in world.runner.calls
+        if any(argv[: len(prefix)] == prefix for prefix in prefixes)
+    ]
+
+
+def _script_dead_stages_then_ship(
+    world: World,
+    *,
+    stage: int,
+    death_kind: AgentDeathKind,
+) -> None:
+    """Script ``stage``'s attempt 1 to die without a report, leaving
+    attempt 2 (and any later stages) on the default green playbooks."""
+
+    def commit_plan() -> None:
+        world.commit_plan()
+
+    def commit_change() -> None:
+        world.commit_change()
+
+    if stage == 1:
+        world.agent.playbooks[("planner", 1)] = AgentPlaybook(
+            exit_code=0 if death_kind is AgentDeathKind.OUTPUT_CAP else 1,
+            final_text="",
+            session_id="ses_p1_dead",
+            death=AgentDeath(kind=death_kind, detail="death-p1"),
+        )
+        world.agent.playbooks[("planner", 2)] = AgentPlaybook(
+            final_text=stage_report_text(9, 1),
+            session_id="ses_p2",
+            on_exit=commit_plan,
+        )
+    elif stage == 2:
+        world.agent.playbooks[("implementer", 1)] = AgentPlaybook(
+            exit_code=0 if death_kind is AgentDeathKind.OUTPUT_CAP else 1,
+            final_text="",
+            session_id="ses_i1_dead",
+            death=AgentDeath(kind=death_kind, detail="death-i1"),
+        )
+        world.agent.playbooks[("implementer", 2)] = AgentPlaybook(
+            final_text=stage_report_text(9, 2),
+            session_id="ses_i2",
+            on_exit=commit_change,
+        )
+    else:
+        world.agent.playbooks[("reviewer", 1)] = AgentPlaybook(
+            exit_code=0 if death_kind is AgentDeathKind.OUTPUT_CAP else 1,
+            final_text="",
+            session_id="ses_r1_dead",
+            death=AgentDeath(kind=death_kind, detail="death-r1"),
+        )
+        world.agent.playbooks[("reviewer", 2)] = AgentPlaybook(
+            final_text=stage_report_text(9, 3),
+            session_id="ses_r2",
+        )
+    _ship_children(world)
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+
+
+@pytest.mark.parametrize("death_kind", [AgentDeathKind.OUTPUT_CAP, AgentDeathKind.PROVIDER])
+@pytest.mark.parametrize("stage", [1, 2, 3])
+def test_classified_death_is_retried_then_verifies(
+    tmp_path: Path, stage: int, death_kind: AgentDeathKind
+) -> None:
+    world = make_world(tmp_path)
+    kind = {1: "planner", 2: "implementer", 3: "reviewer"}[stage]
+    _script_dead_stages_then_ship(world, stage=stage, death_kind=death_kind)
+
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.READY_FOR_MERGE
+
+    stage_calls = world.agent.calls_of(kind)
+    assert len(stage_calls) == 2
+    assert [call.verb for call in stage_calls] == ["spawn", "spawn"]
+    assert [call.attempt for call in stage_calls] == [1, 2]
+    assert "<<<STAGE_RETRY\n" not in stage_calls[0].prompt
+    assert "<<<STAGE_RETRY\n" in stage_calls[1].prompt
+    if stage == 3:
+        assert "<<<EVIDENCE\n" in stage_calls[1].prompt
+
+    notes = _retry_notes(world)
+    assert len(notes) == 1
+    assert notes[0]["verb"] == "dispatch.stage_retry"
+    assert notes[0]["outcome"] == "respawn"
+    assert notes[0]["stage"] == stage
+    assert notes[0]["attempt"] == 1
+    assert notes[0]["next_attempt"] == 2
+    assert notes[0]["death"] == death_kind.value
+    assert notes[0]["max_retries"] == STAGE_RETRY_MAX
+
+
+def test_retry_exhaustion_fails_typed(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    death = AgentDeath(kind=AgentDeathKind.OUTPUT_CAP, detail="finish=length output=0")
+    for attempt in (1, 2, 3):
+        world.agent.playbooks[("planner", attempt)] = AgentPlaybook(
+            exit_code=0,
+            final_text="",
+            session_id=f"ses_p{attempt}",
+            death=death,
+        )
+
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.verdict is Verdict.FAILED
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.state is RunState.FAILED
+    assert row.error_reason == "agent_death:output_cap"
+
+    planner_calls = world.agent.calls_of("planner")
+    assert len(planner_calls) == 1 + STAGE_RETRY_MAX == 3
+    assert [call.verb for call in planner_calls] == ["spawn", "spawn", "spawn"]
+    assert [call.attempt for call in planner_calls] == [1, 2, 3]
+
+    notes = _retry_notes(world)
+    assert len(notes) == 3
+    assert [note["outcome"] for note in notes] == ["respawn", "respawn", "exhausted"]
+    assert notes[2]["stage"] == 1
+    assert notes[2]["attempt"] == 3
+    assert notes[2]["death"] == AgentDeathKind.OUTPUT_CAP.value
+    assert notes[2]["retries"] == STAGE_RETRY_MAX
+    assert notes[2]["max_retries"] == STAGE_RETRY_MAX
+
+
+def test_a_died_stage_runs_no_gate(tmp_path: Path) -> None:
+    # Stage 2 dies three times: verification (and therefore
+    # run_package_gates) must never execute for the dead attempts.
+    world = make_world(tmp_path)
+    death = AgentDeath(kind=AgentDeathKind.OUTPUT_CAP, detail="finish=length output=0")
+    for attempt in (1, 2, 3):
+        world.agent.playbooks[("implementer", attempt)] = AgentPlaybook(
+            exit_code=0,
+            final_text="",
+            session_id=f"ses_i{attempt}",
+            death=death,
+        )
+
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.verdict is Verdict.FAILED
+    assert _gate_calls(world) == []
+
+
+def test_unclassified_death_is_not_retried(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    world.agent.playbooks[("reviewer", 1)] = AgentPlaybook(
+        exit_code=1,
+        final_text="",
+        session_id="ses_r1",
+        death=None,
+    )
+
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.verdict is Verdict.FAILED
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.error_reason == "verify:ReportMissing"
+    assert len(world.agent.calls_of("reviewer")) == 1
+    assert _retry_notes(world) == []
+
+
+def test_a_death_with_a_report_is_judged(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    malformed = (_STAGE_REPORTS / "chunk-9-stage-3.md").read_text(encoding="utf-8")
+    world.agent.playbooks[("reviewer", 1)] = AgentPlaybook(
+        exit_code=0,
+        final_text=malformed,
+        session_id="ses_r1",
+        death=AgentDeath(kind=AgentDeathKind.OUTPUT_CAP, detail="finish=length output=0"),
+    )
+
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.verdict is Verdict.FAILED
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.error_reason == "verify:ReportMalformed"
+    assert len(world.agent.calls_of("reviewer")) == 1
+    assert _retry_notes(world) == []
+
+
+def test_retry_sleeps_through_the_seam(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    _script_dead_stages_then_ship(world, stage=1, death_kind=AgentDeathKind.PROVIDER)
+
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    assert world.sleeper.requested == [STAGE_RETRY_DELAY_SECONDS]
+
+
+def test_retry_prompt_carries_the_landed_digest(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+
+    def commit_change() -> None:
+        world.commit_change()
+
+    world.agent.playbooks[("implementer", 1)] = AgentPlaybook(
+        exit_code=0,
+        final_text="",
+        session_id="ses_i1_dead",
+        on_exit=commit_change,
+        death=AgentDeath(kind=AgentDeathKind.OUTPUT_CAP, detail="finish=length output=0"),
+    )
+    world.agent.playbooks[("implementer", 2)] = AgentPlaybook(
+        final_text=stage_report_text(9, 2),
+        session_id="ses_i2",
+    )
+    _ship_children(world)
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.READY_FOR_MERGE
+
+    impl_calls = world.agent.calls_of("implementer")
+    assert len(impl_calls) == 2
+    assert impl_calls[1].verb == "spawn"
+    assert "<<<LANDED_STATE\n" in impl_calls[1].prompt
+    assert "<<<STAGE_RETRY\n" in impl_calls[1].prompt
+    assert impl_calls[1].prompt.index("LANDED_STATE>>>") < impl_calls[1].prompt.index(
+        "<<<STAGE_RETRY\n"
+    )
+
+
+def test_compressed_walk_retries_a_dead_stage(tmp_path: Path) -> None:
+    world = make_world(tmp_path, plan_text=PLAN_TEXT_DOCS_ONLY)
+    world.agent.playbooks[("implementer", 1)] = AgentPlaybook(
+        exit_code=0,
+        final_text="",
+        session_id="ses_c1_dead",
+        death=AgentDeath(kind=AgentDeathKind.OUTPUT_CAP, detail="finish=length output=0"),
+    )
+
+    def compressed_ok() -> None:
+        world.commit_plan()
+        world.commit_change()
+
+    world.agent.playbooks[("implementer", 2)] = AgentPlaybook(
+        final_text=stage_report_text(9, 2),
+        session_id="ses_c2",
+        on_exit=compressed_ok,
+    )
+    _ship_children(world)
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+
+    outcome = run_dispatch(world.seams, _spec(world, compressed=True))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    impl_calls = world.agent.calls_of("implementer")
+    assert len(impl_calls) == 2
+    assert [call.verb for call in impl_calls] == ["spawn", "spawn"]
+    assert "<<<COMPRESSED\n" in impl_calls[1].prompt
+    assert "<<<STAGE_RETRY\n" in impl_calls[1].prompt
+
+
+def test_a_re_entered_walk_counts_its_retries_afresh(tmp_path: Path) -> None:
+    world = make_world(tmp_path)
+    death = AgentDeath(kind=AgentDeathKind.OUTPUT_CAP, detail="finish=length output=0")
+    for attempt in (1, 2, 3):
+        world.agent.playbooks[("planner", attempt)] = AgentPlaybook(
+            exit_code=0,
+            final_text="",
+            session_id=f"ses_p{attempt}",
+            death=death,
+        )
+
+    first = run_dispatch(world.seams, _spec(world))
+    assert first.verdict is Verdict.FAILED
+    row = get_run(world.ledger, first.run_id)
+    assert row is not None
+    assert row.error_reason == "agent_death:output_cap"
+
+    def commit_plan() -> None:
+        world.commit_plan()
+
+    world.agent.playbooks[("planner", 4)] = AgentPlaybook(
+        exit_code=0,
+        final_text="",
+        session_id="ses_p4",
+        death=death,
+    )
+    world.agent.playbooks[("planner", 5)] = AgentPlaybook(
+        final_text=stage_report_text(9, 1),
+        session_id="ses_p5",
+        on_exit=commit_plan,
+    )
+    _ship_children(world)
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+
+    second = run_dispatch(world.seams, _spec(world, from_state=RunState.PREPARED))
+    assert second.state is RunState.READY_FOR_MERGE
+    planner_calls = world.agent.calls_of("planner")
+    assert [call.attempt for call in planner_calls] == [1, 2, 3, 4, 5]
+    assert [call.verb for call in planner_calls] == ["spawn"] * 5
