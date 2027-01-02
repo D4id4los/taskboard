@@ -59,6 +59,32 @@ def test_provider_config_absent_file_is_empty(tmp_path: Path) -> None:
     config = load_provider_config(env={"HARNESS_HOME": str(tmp_path)})
     assert config.http is None
     assert config.runners == {}
+    assert config.roster_variants == {}
+
+
+def test_provider_config_roster_table_overrides_named_kinds_only(tmp_path: Path) -> None:
+    (tmp_path / "config.toml").write_text(
+        'version = 1\n\n[roster]\nplanner = "medium"\nfixer = "low"\n',
+        encoding="utf-8",
+    )
+    config = load_provider_config(env={"HARNESS_HOME": str(tmp_path)})
+    assert config.roster_variants == {"planner": "medium", "fixer": "low"}
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        '[roster]\nreviewer = "medium"\ncoach = "high"\n',  # not a stage kind
+        '[roster]\nreviewer = "medium"\nfixer = 3\n',  # not a string
+        '[roster]\nreviewer = ""\n',  # empty: `--variant ""` is not a variant
+        'roster = "medium"\n',  # not a table
+    ],
+)
+def test_provider_config_roster_table_malformed_is_invalid(tmp_path: Path, table: str) -> None:
+    (tmp_path / "config.toml").write_text(f"version = 1\n\n{table}", encoding="utf-8")
+    with pytest.raises(ConfigInvalid) as raised:
+        load_provider_config(env={"HARNESS_HOME": str(tmp_path)})
+    assert raised.value.table == "roster"
 
 
 def test_provider_config_bad_version_is_config_unsupported(tmp_path: Path) -> None:

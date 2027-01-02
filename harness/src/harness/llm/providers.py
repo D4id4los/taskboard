@@ -29,6 +29,9 @@ The provider file is ``<harness_home>/config.toml`` (never committed;
     usage_key = "usage"
     models    = []
 
+    [roster]                                # a stage kind's reasoning variant,
+    implementer = "medium"                  # overridden on this machine only (#2518)
+
 An absent file means every backend is unconfigured. ``version != 1`` is
 :class:`ConfigUnsupported`; a malformed table is :class:`ConfigInvalid`.
 A Coding Plan endpoint is refused at load (D6), so a misconfigured file
@@ -38,7 +41,10 @@ construction (:func:`make_client`) and passed to the backend only —
 never carried in the config structures, never logged, never inherited by
 a subprocess. The runner tables fill the shipped documented-contract
 specs (:func:`runner_default_spec`); a corrected spelling is a
-``config.toml`` edit, never a code edit (D4).
+``config.toml`` edit, never a code edit (D4). The ``[roster]`` table
+overrides a stage kind's reasoning variant for this machine — the
+committed roster (:data:`harness.config.ROSTER`, the operator's ruling)
+stays the default and keeps the model and the agent file (#2518).
 """
 
 import tomllib
@@ -47,7 +53,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from harness.clock import Clock
-from harness.config import harness_home
+from harness.config import ROSTER, harness_home
 from harness.errors import ExitCode, HarnessError, Refused
 from harness.llm.client import (
     ChatClient,
@@ -145,11 +151,13 @@ class HttpProviderConfig:
 
 @dataclass(frozen=True)
 class ProviderConfig:
-    """The whole provider file: the http table (or ``None``) and the
-    runner tables keyed by their runner name."""
+    """The whole provider file: the http table (or ``None``), the
+    runner tables keyed by their runner name, and the roster table (a
+    stage kind's overridden reasoning variant)."""
 
     http: HttpProviderConfig | None = None
     runners: Mapping[str, RunnerSpec] = field(default_factory=dict)
+    roster_variants: Mapping[str, str] = field(default_factory=dict)
 
 
 def _invalid(table: str, why: str) -> ConfigInvalid:
@@ -223,6 +231,24 @@ def _runner_tables(value: object) -> dict[str, RunnerSpec]:
     return specs
 
 
+def _roster_table(value: object) -> dict[str, str]:
+    """The ``[roster]`` table: a stage kind's reasoning variant, keyed by
+    the committed roster's kinds (a kind the roster does not know would
+    silently never apply — refused at load, exit 5)."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise _invalid("roster", "not a table")
+    variants: dict[str, str] = {}
+    for kind, variant in value.items():
+        if kind not in ROSTER:
+            raise _invalid("roster", f"{kind!r} is not a stage kind")
+        if not isinstance(variant, str) or not variant:
+            raise _invalid("roster", f"{kind} must be a non-empty string")
+        variants[kind] = variant
+    return variants
+
+
 def _runner_spec(name: str, value: object) -> RunnerSpec:
     if not isinstance(value, dict):
         raise _invalid(f"runner.{name}", "not a table")
@@ -286,7 +312,9 @@ def load_provider_config(
             f"config.toml version {version!r} is not supported", version=version
         )
     return ProviderConfig(
-        http=_http_table(raw.get("http")), runners=_runner_tables(raw.get("runner"))
+        http=_http_table(raw.get("http")),
+        runners=_runner_tables(raw.get("runner")),
+        roster_variants=_roster_table(raw.get("roster")),
     )
 
 

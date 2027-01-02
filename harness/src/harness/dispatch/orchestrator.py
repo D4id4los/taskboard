@@ -43,14 +43,14 @@ import hashlib
 import os
 import signal
 import sqlite3
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
 from harness.cache.target_dir import resolve_slug
 from harness.clock import Clock
-from harness.config import ABORT_GRACE_SECONDS, FIXUP_MAX_ATTEMPTS, ROSTER
+from harness.config import ABORT_GRACE_SECONDS, FIXUP_MAX_ATTEMPTS, roster_for
 from harness.dispatch.admission import (
     AdmissionTimeout,
     MemInfoUnreadable,
@@ -154,6 +154,10 @@ class Seams:
     #: The one way a recorded child is signalled (abort's seam — tests
     #: inject a recorder; production kills the real pid).
     signal_pid: Callable[[int, int], None] = os.kill
+    #: A stage kind's reasoning variant overridden on this machine (the
+    #: provider file's ``[roster]`` table, #2518); empty is the committed
+    #: roster's variant.
+    roster_variants: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -440,7 +444,7 @@ def _run_agent(
 ) -> AgentExit:
     """Spawn (or resume) one agent child; the pid triple is recorded
     BEFORE the wait (D8). The blocking wait is P3-sanctioned."""
-    roster = ROSTER[kind]
+    roster = roster_for(kind, seams.roster_variants)
     worktree = _worktree_of(run)
     if resume_session and session_id:
         handle = seams.agent_runner.resume(
