@@ -7,8 +7,12 @@ the script's document ever changed and the parser with it:
 - ``pr`` is a JSON **string** (the script builds it with ``--arg``).
 - ``counts`` are derived from the check rows, exactly as the script's
   tally loop derives them.
-- ``checks`` rows carry ``{class, name, durationSeconds, url}``;
-  ``failedExcerpts`` rows carry ``{name, excerpt}`` for FAIL rows only.
+- ``checks`` rows carry ``{class, name, durationSeconds, url, required}``
+  (the ``required`` verdict is the script's, from the ``--required`` list
+  the harness passes — #2521); ``failedExcerpts`` rows carry
+  ``{name, excerpt}`` for FAIL rows only.
+- ``counts`` tally the REQUIRED rows; advisory rows (``required: false``)
+  tally under ``advisory`` — exactly the script's two tally loops.
 """
 
 import json
@@ -21,6 +25,7 @@ def check_row(
     name: str = "check",
     duration_seconds: int | None = None,
     url: str | None = None,
+    required: bool = True,
 ) -> dict[str, Any]:
     """One ``checks`` row of the script's document."""
     return {
@@ -28,6 +33,7 @@ def check_row(
         "name": name,
         "durationSeconds": duration_seconds,
         "url": url,
+        "required": required,
     }
 
 
@@ -49,7 +55,18 @@ def status_document(
     failed_excerpts: tuple[dict[str, Any], ...] = (),
 ) -> bytes:
     """The exact F-P2 document shape with the counts tallied from ``checks``."""
-    classes = [row["class"] for row in checks]
+
+    def tally(rows: tuple[dict[str, Any], ...]) -> dict[str, int]:
+        classes = [row["class"] for row in rows]
+        return {
+            "pass": classes.count("PASS"),
+            "fail": classes.count("FAIL"),
+            "pending": classes.count("PENDING"),
+            "skip": classes.count("SKIP"),
+        }
+
+    required = tuple(row for row in checks if row.get("required", True))
+    advisory = tuple(row for row in checks if not row.get("required", True))
     return json.dumps(
         {
             "pr": pr,
@@ -59,12 +76,8 @@ def status_document(
             "headRefName": head_ref_name,
             "baseRefName": base_ref_name,
             "headRefOid": head_ref_oid,
-            "counts": {
-                "pass": classes.count("PASS"),
-                "fail": classes.count("FAIL"),
-                "pending": classes.count("PENDING"),
-                "skip": classes.count("SKIP"),
-            },
+            "counts": tally(required),
+            "advisory": tally(advisory),
             "checks": list(checks),
             "failedExcerpts": list(failed_excerpts),
         }

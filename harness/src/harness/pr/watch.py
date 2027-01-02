@@ -136,12 +136,16 @@ class StatusCounts:
 @dataclass(frozen=True)
 class CheckRow:
     """One ``checks`` row: class and name required (identity), the
-    duration and url lenient (the script legitimately emits nulls)."""
+    duration and url lenient (the script legitimately emits nulls).
+    ``required`` is the ruleset's verdict on the check (#2521): False
+    marks an advisory check — listed, never deciding an exit; a document
+    from before the flag (no key) reads as every check required."""
 
     name: str
     check_class: str
     duration_seconds: int | None
     url: str | None
+    required: bool = True
 
 
 @dataclass(frozen=True)
@@ -167,6 +171,13 @@ class PrStatus:
     checks: tuple[CheckRow, ...]
     failed_excerpts: tuple[FailedExcerpt, ...]
 
+    def advisory_failed(self) -> tuple[str, ...]:
+        """The advisory checks that FAILed (#2521) — the NOTE's payload,
+        never a verdict: the ruleset does not require them."""
+        return tuple(
+            row.name for row in self.checks if not row.required and row.check_class == "FAIL"
+        )
+
 
 @dataclass(frozen=True)
 class StatusResult:
@@ -189,6 +200,14 @@ def _required_bool_field(row: Mapping[str, object], key: str) -> bool:
     if not isinstance(value, bool):
         raise Transport(f"the script's document field {key!r} is not a boolean")
     return value
+
+
+def _lenient_bool_field(row: Mapping[str, object], key: str, default: bool) -> bool:
+    """A boolean that may be absent (a document from before the field
+    existed); a present non-boolean is wire drift."""
+    if key not in row:
+        return default
+    return _required_bool_field(row, key)
 
 
 def _required_list_field(row: Mapping[str, object], key: str) -> list[object]:
@@ -238,6 +257,7 @@ def _checks_of(document: Mapping[str, object]) -> tuple[CheckRow, ...]:
                 check_class=_required_str_field(raw, "class"),
                 duration_seconds=_optional_int_field(raw, "durationSeconds"),
                 url=_optional_str_field(raw, "url"),
+                required=_lenient_bool_field(raw, "required", True),
             )
         )
     return tuple(rows)
@@ -290,15 +310,29 @@ def parse_status_document(raw: bytes) -> PrStatus:
 # --- the verb wrappers ---
 
 
-def status_child_argv(script_path: Path, pr: int) -> list[str]:
-    """The ``status --json`` child argv (D1)."""
-    return ["bash", str(script_path), "status", str(pr), "--json"]
+def _required_flag(required: Sequence[str]) -> list[str]:
+    """The ``--required`` flag's argv when the ruleset's contexts are
+    known; empty (unknown requirements) means every check counts, the
+    pre-#2521 behaviour."""
+    return ["--required", ",".join(required)] if required else []
+
+
+def status_child_argv(script_path: Path, pr: int, *, required: Sequence[str] = ()) -> list[str]:
+    """The ``status --json`` child argv (D1), filtered to the ruleset's
+    required contexts when they are known (#2521)."""
+    return ["bash", str(script_path), "status", str(pr), "--json", *_required_flag(required)]
 
 
 def wait_child_argv(
-    script_path: Path, pr: int, *, timeout_minutes: int, interval_seconds: int
+    script_path: Path,
+    pr: int,
+    *,
+    timeout_minutes: int,
+    interval_seconds: int,
+    required: Sequence[str] = (),
 ) -> list[str]:
-    """The ``wait`` child argv with the explicit defaults (D4)."""
+    """The ``wait`` child argv with the explicit defaults (D4), filtered
+    to the ruleset's required contexts when they are known (#2521)."""
     return [
         "bash",
         str(script_path),
@@ -308,6 +342,7 @@ def wait_child_argv(
         str(timeout_minutes),
         "--interval",
         str(interval_seconds),
+        *_required_flag(required),
     ]
 
 
@@ -328,14 +363,16 @@ def pr_status(
     clock: Clock,
     sleeper: Sleeper,
     policy: GhPolicy | None = None,
+    required: Sequence[str] = (),
 ) -> StatusResult:
     """``pr-watch.sh status <pr> --json`` with D3's exit mapping: the
     script's 0/1/2/3 pass through as-is; 4 is usage; 6 is the transport
     class (retried through the injected sleeper, D3.2); anything else is
-    could-not-check."""
+    could-not-check. ``required`` filters the verdict to the ruleset's
+    contexts (#2521); empty means unknown — every check counts."""
     result = script_child_retrying(
         runner,
-        status_child_argv(script, pr),
+        status_child_argv(script, pr, required=required),
         subcommand="status",
         store=store,
         clock=clock,
@@ -354,7 +391,11 @@ def pr_status(
 
 @dataclass(frozen=True)
 class Green:
-    """All checks green (an open PR), or merged since the child's read."""
+    """All checks green (an open PR), or merged since the child's read.
+    ``advisory_failed`` names the checks the ruleset does not require
+    that FAILed anyway (#2521) — reported, never deciding the verdict."""
+
+    advisory_failed: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -395,6 +436,7 @@ def pr_wait(
     clock: Clock,
     sleeper: Sleeper,
     policy: GhPolicy | None = None,
+    required: Sequence[str] = (),
 ) -> WaitOutcome:
     """``pr-watch.sh wait`` as a child the harness simply waits for (P3),
     then ONE typed ``status --json`` read whose document feeds the
@@ -409,7 +451,11 @@ def pr_wait(
     child = run_script_child(
         runner,
         wait_child_argv(
-            script, pr, timeout_minutes=timeout_minutes, interval_seconds=interval_seconds
+            script,
+            pr,
+            timeout_minutes=timeout_minutes,
+            interval_seconds=interval_seconds,
+            required=required,
         ),
         subcommand="wait",
         store=store,
@@ -421,7 +467,7 @@ def pr_wait(
         raise Tooling(f"pr-watch.sh wait exited {child.returncode}")
     read = script_child_retrying(
         runner,
-        status_child_argv(script, pr),
+        status_child_argv(script, pr, required=required),
         subcommand="status",
         store=store,
         clock=clock,
@@ -438,13 +484,14 @@ def pr_wait(
     if child.returncode == 3:
         return BehindOrDirty(merge_state=document.merge_state_status)
     # Child exit 0 or 2: the document's lifecycle state decides.
+    advisory_failed = document.advisory_failed()
     if document.state == "MERGED":
-        return Green()
+        return Green(advisory_failed=advisory_failed)
     if document.state == "CLOSED":
         return PrClosed()
     if child.returncode == 2:
         return PendingTimeout()
-    return Green()
+    return Green(advisory_failed=advisory_failed)
 
 
 # --- the rebase wrapper (D5) ---

@@ -8,8 +8,9 @@
 #
 # Usage:
 #   scripts/pr-watch.sh <pr>                # same as `status`
-#   scripts/pr-watch.sh status <pr> [--json]
+#   scripts/pr-watch.sh status <pr> [--json] [--required <ctx,ctx,...>]
 #   scripts/pr-watch.sh wait <pr> [--timeout <minutes>] [--interval <seconds>]
+#                          [--required <ctx,ctx,...>]
 #   scripts/pr-watch.sh rebase <pr> <worktree> [--branch <branch>]
 #
 # status prints one screen: a summary line plus one line per check, and for
@@ -25,6 +26,12 @@
 #   4  usage or precondition refusal
 #   5  rebase conflict (rebase aborted; resolve by hand)
 #   6  could not read the PR's state (lookup/transport)
+#
+# --required names the checks the ruleset requires (the harness passes the
+# ruleset's contexts, #2521): every OTHER check is advisory — listed, counted
+# under `advisory`, and never deciding the exit. A pending advisory check does
+# not hold `wait`; a FAILed one does not fail the status. Without the flag
+# every check counts, exactly as before.
 #
 # wait polls the status state every --interval (default 30 s) until no check
 # is pending AND at least one check has registered (the zero-checks window
@@ -47,11 +54,12 @@ set -euo pipefail
 REPO="D4id4los/taskboard"
 GH="${GH:-gh}"
 GIT="${GIT:-git}"
+REQUIRED=""   # --required <ctx,ctx,...>: the ruleset's contexts; empty = every check counts
 
 readonly EX_OK=0 EX_FAIL=1 EX_PENDING=2 EX_BEHIND=3 EX_USAGE=4 EX_CONFLICT=5 EX_LOOKUP=6
 
 usage() {
-  sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,51p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 die() { # die <message...> -> exit 4
@@ -156,13 +164,18 @@ fetch_state() {
   return 1
 }
 
-# checks_tsv -> classified checks as "CLASS<TAB>name<TAB>seconds<TAB>link"
+# checks_tsv -> classified checks as
+#   "CLASS<TAB>name<TAB>seconds<TAB>link<TAB>required"
+# where <required> is 1 for a check the ruleset requires (every check when
+# no --required list was given) and 0 for an advisory one (#2521).
 checks_tsv() {
-  jq -r '
+  jq -r --arg req ",$REQUIRED," '
     def dur: if .startedAt and .completedAt
       then ((.completedAt | sub("\\.[0-9]+"; "") | fromdate)
             - (.startedAt | sub("\\.[0-9]+"; "") | fromdate))
       else -1 end;
+    def required: .name as $n | if $req == ",," then "1"
+      elif ($req | contains("," + $n + ",")) then "1" else "0" end;
     .[]
     | [(.state | if . == "SUCCESS" then "PASS"
         elif . == "FAILURE" or . == "TIMED_OUT" or . == "ACTION_REQUIRED"
@@ -171,7 +184,8 @@ checks_tsv() {
         elif . == "PENDING" or . == "QUEUED" or . == "IN_PROGRESS"
           or . == "WAITING" or . == "REQUESTED" then "PENDING"
         elif . == "SKIPPED" or . == "NEUTRAL" then "SKIP"
-        else "FAIL" end), .name, (dur | tostring), (.link // "-")]
+        else "FAIL" end), .name, (dur | tostring), (.link // "-"),
+        (required | tostring)]
     | @tsv' <<<"$CHECKS_JSON"
 }
 
@@ -212,31 +226,37 @@ print_status() {
   base="$(jq -r .baseRefName <<<"$PR_JSON")"
   oid="$(jq -r .headRefOid <<<"$PR_JSON")"
 
+  # The four counts are the REQUIRED checks' (every check without a
+  # --required list); advisory checks are counted under `advisory` and
+  # never decide the exit (#2521).
   local tsv pass=0 fail=0 pending=0 skip=0
+  local apass=0 afail=0 apending=0 askip=0
   tsv="$(checks_tsv)"
   # An empty table feeds `read` one empty line through the here-string —
   # guard the loops so a zero-check table tallies and prints as EMPTY
   # (the phantom row would defeat the wait's zero-checks condition,
   # #2465 F1).
   if [[ -n "$tsv" ]]; then
-    while IFS=$'\t' read -r cls _name _secs _link; do
+    while IFS=$'\t' read -r cls _name _secs _link req; do
+      [[ "$req" == "1" ]] || req="0"
       case "$cls" in
-        PASS)    pass=$((pass + 1)) ;;
-        FAIL)    fail=$((fail + 1)) ;;
-        PENDING) pending=$((pending + 1)) ;;
-        SKIP)    skip=$((skip + 1)) ;;
+        PASS)    if [[ "$req" == "1" ]]; then pass=$((pass + 1)); else apass=$((apass + 1)); fi ;;
+        FAIL)    if [[ "$req" == "1" ]]; then fail=$((fail + 1)); else afail=$((afail + 1)); fi ;;
+        PENDING) if [[ "$req" == "1" ]]; then pending=$((pending + 1)); else apending=$((apending + 1)); fi ;;
+        SKIP)    if [[ "$req" == "1" ]]; then skip=$((skip + 1)); else askip=$((askip + 1)); fi ;;
       esac
     done <<<"$tsv"
   fi
 
   if [[ "$json" == "yes" ]]; then
     local checks_arr excerpts_arr
-    checks_arr="$(checks_tsv | while IFS=$'\t' read -r cls name secs link; do
+    checks_arr="$(checks_tsv | while IFS=$'\t' read -r cls name secs link req; do
       jq -nc --arg c "$cls" --arg n "$name" --arg l "$link" \
         --argjson dur "$( [[ "$secs" =~ ^[0-9]+$ ]] && echo "$secs" || echo null )" \
-        '{class: $c, name: $n, durationSeconds: $dur, url: $l}'
+        --argjson req "$( [[ "$req" == "1" ]] && echo true || echo false )" \
+        '{class: $c, name: $n, durationSeconds: $dur, url: $l, required: $req}'
     done | jq -s .)"
-    excerpts_arr="$(while IFS=$'\t' read -r cls name _secs link; do
+    excerpts_arr="$(while IFS=$'\t' read -r cls name _secs link _req; do
         [[ "$cls" == "FAIL" ]] || continue
         jq -nc --arg n "$name" --arg e "$(fail_excerpt "$link")" \
           '{name: $n, excerpt: $e}'
@@ -245,24 +265,32 @@ print_status() {
       --argjson behind "$([[ "$mss" == "BEHIND" ]] && echo true || echo false)" \
       --argjson pass "$pass" --argjson fail "$fail" \
       --argjson pending "$pending" --argjson skip "$skip" \
+      --argjson apass "$apass" --argjson afail "$afail" \
+      --argjson apending "$apending" --argjson askip "$askip" \
       --argjson checks "$checks_arr" --argjson excerpts "$excerpts_arr" \
       '{pr: $pr, state: $probj.state, mergeStateStatus: $probj.mergeStateStatus,
         behind: $behind, headRefName: $probj.headRefName,
         baseRefName: $probj.baseRefName, headRefOid: $probj.headRefOid,
         counts: {pass: $pass, fail: $fail, pending: $pending, skip: $skip},
+        advisory: {pass: $apass, fail: $afail, pending: $apending, skip: $askip},
         checks: $checks, failedExcerpts: $excerpts}'
   else
     printf '#%s %s %s head=%s@%s base=%s\n' \
       "$pr" "$state" "$(merge_state_phrase "$state" "$mss")" \
       "$head" "${oid:0:8}" "$base"
     if [[ -n "$tsv" ]]; then
-      while IFS=$'\t' read -r cls name secs link; do
-        printf '%s %s (%s) %s\n' "$cls" "$name" \
-          "$(fmt_duration "$secs")" "$link"
+      while IFS=$'\t' read -r cls name secs link req; do
+        printf '%s %s (%s) %s%s\n' "$cls" "$name" \
+          "$(fmt_duration "$secs")" "$link" \
+          "$( [[ "$req" == "1" ]] && echo "" || echo "  [advisory]" )"
         if [[ "$cls" == "FAIL" ]]; then
           fail_excerpt "$link"
         fi
       done <<<"$tsv"
+    fi
+    if (( afail > 0 )); then
+      printf 'advisory: %s failed, %s passed, %s pending (not deciding: not required by the ruleset)\n' \
+        "$afail" "$apass" "$apending"
     fi
   fi
 
@@ -278,10 +306,10 @@ cmd_status() {
   local pr="" json="no"
   while (($#)); do
     case "$1" in
-      --json) json="yes" ;;
-      *) if [[ -z "$pr" ]]; then pr="$1"; else die "unexpected argument: $1"; fi ;;
+      --json) json="yes" ; shift ;;
+      --required) REQUIRED="${2:-}"; shift 2 ;;
+      *) if [[ -z "$pr" ]]; then pr="$1"; else die "unexpected argument: $1"; fi; shift ;;
     esac
-    shift
   done
   [[ -n "$pr" ]] || usage_die
   fetch_state "$pr" || {
@@ -302,6 +330,7 @@ cmd_wait() {
     case "$1" in
       --timeout) timeout_min="$2"; shift 2 ;;
       --interval) interval="$2"; shift 2 ;;
+      --required) REQUIRED="${2:-}"; shift 2 ;;
       *) if [[ -z "$pr" ]]; then pr="$1"; else die "unexpected argument: $1"; fi; shift ;;
     esac
   done
@@ -324,12 +353,16 @@ cmd_wait() {
       sleep "$interval"
       continue
     fi
+    # The tallies are the REQUIRED checks' (advisory rows are skipped):
+    # an advisory PENDING never holds the wait and a zero-required table
+    # stays "not yet registered" even when advisory checks exist (#2521).
     local state mss tsv pass=0 fail=0 pending=0 total=0
     state="$(jq -r .state <<<"$PR_JSON")"
     mss="$(jq -r .mergeStateStatus <<<"$PR_JSON")"
     tsv="$(checks_tsv)"
     if [[ -n "$tsv" ]]; then
-      while IFS=$'\t' read -r cls _name _secs _link; do
+      while IFS=$'\t' read -r cls _name _secs _link req; do
+        [[ "$req" == "1" ]] || continue
         total=$(( total + 1 ))
         case "$cls" in
           PASS)    pass=$((pass + 1)) ;;

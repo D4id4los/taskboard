@@ -87,6 +87,7 @@ from harness.gh.client import GhClient, GhPolicy, Transport
 from harness.gh.issues import issue_get
 from harness.gh.milestones import issue_milestone_set, milestone_create
 from harness.gh.pulls import pull_get
+from harness.gh.rulesets import required_contexts
 from harness.issues.store import record_chunk_link
 from harness.logstore import EventKind, EventStore
 from harness.pr.bundle import pr_bundle
@@ -933,6 +934,27 @@ def _reconcile_base(seams: Seams, run_id: str) -> DispatchOutcome | Literal["ski
     return "uptodate"
 
 
+def _watch_required(seams: Seams, run: Run) -> tuple[str, ...]:
+    """The ruleset's required contexts, the watch's filter (#2521): the
+    checks the ruleset does not require are advisory — a red or pending
+    one neither fails the watch nor holds it. An unreadable ruleset is
+    NOT a park: the filter falls back to empty — unknown requirements,
+    every check deciding, the pre-#2521 behaviour — under a NOTE, and
+    the merge verb's own live ruleset read still guards the merge."""
+    try:
+        return required_contexts(seams.client)
+    except Transport:
+        log_run_event(
+            seams.ledger,
+            seams.store,
+            seams.clock,
+            kind=EventKind.NOTE,
+            data={"verb": "dispatch.watch", "required_contexts": "unknown"},
+            run_id=run.run_id,
+        )
+        return ()
+
+
 def _watch_event(seams: Seams, run: Run) -> DispatchEvent:
     """One blocking ``pr watch`` child (P3); the typed outcome becomes
     the watch_outcome event. The conflict outcome (BehindOrDirty — main
@@ -940,7 +962,9 @@ def _watch_event(seams: Seams, run: Run) -> DispatchEvent:
     the trail NOTE ``dispatch.watch_event`` records the fact here, and
     the arm ``continue``s — the re-entered WATCHING arm's reconcile
     re-reads the base and routes a ``DIRTY`` state to the fixup round
-    (the 2027-01-01 conflict-only reconcile; nothing is rebased)."""
+    (the 2027-01-01 conflict-only reconcile; nothing is rebased). A
+    green watch with FAILed advisory checks is green — the NOTE
+    ``dispatch.watch`` names them (#2521)."""
     outcome = pr_wait(
         seams.runner,
         seams.script,
@@ -948,8 +972,22 @@ def _watch_event(seams: Seams, run: Run) -> DispatchEvent:
         store=seams.store,
         clock=seams.clock,
         sleeper=seams.sleeper,
+        required=_watch_required(seams, run),
     )
     if isinstance(outcome, Green):
+        if outcome.advisory_failed:
+            log_run_event(
+                seams.ledger,
+                seams.store,
+                seams.clock,
+                kind=EventKind.NOTE,
+                data={
+                    "verb": "dispatch.watch",
+                    "outcome": "green",
+                    "advisory_failed": list(outcome.advisory_failed),
+                },
+                run_id=run.run_id,
+            )
         return DispatchEvent(DispatchEventKind.WATCH_OUTCOME, outcome="green")
     if isinstance(outcome, Failing):
         return DispatchEvent(DispatchEventKind.WATCH_OUTCOME, outcome="failing")
@@ -979,7 +1017,9 @@ def _watch_event(seams: Seams, run: Run) -> DispatchEvent:
 def _fixup_task(seams: Seams, run: Run) -> Literal["bundle", "rebase"]:
     """The fixup round's task, re-derived from fresh PR facts (P6):
     failed checks mean the bundle task; behind/dirty with none failed
-    means the rebase task (the child's own classification)."""
+    means the rebase task (the child's own classification). The verdict
+    is the REQUIRED checks' (#2521): a red advisory check beside a
+    conflicting base reads as the rebase task, not the bundle."""
     result = pr_status(
         seams.runner,
         seams.script,
@@ -987,6 +1027,7 @@ def _fixup_task(seams: Seams, run: Run) -> Literal["bundle", "rebase"]:
         store=seams.store,
         clock=seams.clock,
         sleeper=seams.sleeper,
+        required=_watch_required(seams, run),
     )
     if result.status.counts.failed > 0:
         return "bundle"

@@ -565,4 +565,91 @@ PATH="$scratch/bin:$PATH" bash "$script" status 5 >/dev/null 2>&1 \
   || fail "31: rollup attempts $(cat "$scratch/gh/rollup_calls" 2>/dev/null || echo 0), want 3"
 echo "ok 31 - a failed disambiguation read exits 6 after its bound"
 
+# 32-38. --required <ctx,...> (#2521): the ruleset's contexts decide the
+#     exit; every other check is advisory — listed, counted under
+#     `advisory`, never deciding. Without the flag every check counts
+#     exactly as before (case 37 pins the compatible default).
+mk_checks "$scratch/c_req_ok_adv_fail" \
+  "Test Execution" SUCCESS "$link1" \
+  "Code Coverage" FAILURE "$link2"
+mk_checks "$scratch/c_req_ok_adv_pending" \
+  "Test Execution" SUCCESS "$link1" \
+  "Code Coverage" IN_PROGRESS "$link2"
+REQ="Test Execution,SonarCloud Analysis"
+
+# 32. a required failure still fails; the advisory row is marked.
+mk_gh_fixtures "$sha1" OPEN CLEAN "$scratch/c_mixed"
+cat >"$scratch/gh/failed.log" <<'LOG32'
+2026-12-12T10:01:00.0000000Z error: required check failed
+LOG32
+rc=0; out="$(PATH="$scratch/bin:$PATH" bash "$script" status 5 --required "$REQ")" || rc=$?
+[[ "$rc" == 1 ]] || fail "32: exit $rc, want 1"
+grep -q '^FAIL Test Execution' <<<"$out" || fail "32: required FAIL line missing"
+grep -q '^PENDING Code Coverage (.*) .*  \[advisory\]$' <<<"$out" || fail "32: advisory marker missing"
+echo "ok 32 - a required failure still exits 1 under --required"
+
+# 33. an advisory failure alone does not fail the status: exit 0, the
+#     advisory summary line names it.
+mk_gh_fixtures "$sha0" OPEN CLEAN "$scratch/c_req_ok_adv_fail"
+cat >"$scratch/gh/failed.log" <<'LOG33'
+2026-12-12T10:01:00.0000000Z error: advisory check failed
+LOG33
+rc=0; out="$(PATH="$scratch/bin:$PATH" bash "$script" status 5 --required "$REQ")" || rc=$?
+[[ "$rc" == 0 ]] || fail "33: exit $rc, want 0"
+grep -q '^advisory: 1 failed, 0 passed, 0 pending' <<<"$out" || fail "33: advisory summary missing"
+echo "ok 33 - an advisory failure alone exits 0 under --required"
+
+# 34. the --json document carries the split: per-row `required`, the
+#     required counts untouched by the advisory rows, the advisory
+#     counts beside them.
+mk_gh_fixtures "$sha0" OPEN CLEAN "$scratch/c_req_ok_adv_pending"
+PATH="$scratch/bin:$PATH" bash "$script" status 5 --json --required "$REQ" \
+  >"$scratch/out.json" && rc=0 || rc=$?
+[[ "$rc" == 0 ]] || fail "34: exit $rc, want 0"
+got="$(jq -r '[.counts.pass, .counts.fail, .counts.pending,
+  .advisory.pass, .advisory.fail, .advisory.pending,
+  ([.checks[] | select(.required) | .name] | sort | join(",")),
+  ([.checks[] | select(.required | not) | .name] | sort | join(","))] | @tsv' \
+  <"$scratch/out.json")"
+want="$(printf '1\t0\t0\t0\t0\t1\tTest Execution\tCode Coverage')"
+[[ "$got" == "$want" ]] || fail "34: json split wrong: $got"
+echo "ok 34 - the json document carries the required/advisory split"
+
+# 35. wait: a pending ADVISORY check does not hold the wait — the
+#     required check is green, so the wait stops at once (no timeout
+#     line) and exits 0.
+mk_gh_fixtures "$sha0" OPEN CLEAN "$scratch/c_req_ok_adv_pending"
+out="$(PATH="$scratch/bin:$PATH" bash "$script" wait 5 --timeout 0 --required "$REQ")" \
+  && rc=0 || rc=$?
+[[ "$rc" == 0 ]] || fail "35: exit $rc, want 0"
+grep -q 'timed out' <<<"$out" && fail "35: the advisory pending held the wait"
+echo "ok 35 - a pending advisory check does not hold wait"
+
+# 36. wait: with NO required check registered the window is still "not
+#     yet registered" — the advisory rows do not make it green (exit 2
+#     at the deadline, #2415/#2465's law).
+mk_gh_fixtures "$sha0" OPEN CLEAN "$scratch/c_pending_only"
+out="$(PATH="$scratch/bin:$PATH" bash "$script" wait 5 --timeout 0 --required "$REQ")" \
+  && rc=0 || rc=$?
+[[ "$rc" == 2 ]] || fail "36: exit $rc, want 2"
+echo "ok 36 - zero required checks registered is never green under --required"
+
+# 37. the compatible default: without --required every row is required
+#     and the advisory counts are zero.
+mk_gh_fixtures "$sha1" OPEN BEHIND "$scratch/c_mixed"
+PATH="$scratch/bin:$PATH" bash "$script" status 5 --json >"$scratch/out.json" || true
+got="$(jq -r '[.counts.fail, .counts.pending, .advisory.pass, .advisory.fail,
+  .advisory.pending, ([.checks[] | select(.required)] | length)] | @tsv' \
+  <"$scratch/out.json")"
+want="$(printf '1\t1\t0\t0\t0\t2')"
+[[ "$got" == "$want" ]] || fail "37: default split wrong: $got"
+echo "ok 37 - without --required every check counts"
+
+# 38. names match whole: `--required Test` does not make "Test Execution"
+#     required (delimiter-bounded matching).
+mk_gh_fixtures "$sha1" OPEN CLEAN "$scratch/c_fail"
+rc=0; PATH="$scratch/bin:$PATH" bash "$script" status 5 --required "Test" >/dev/null || rc=$?
+[[ "$rc" == 0 ]] || fail "38: exit $rc, want 0 (Test Execution is advisory under --required Test)"
+echo "ok 38 - required names match whole"
+
 echo "all pr-watch fixture tests passed"

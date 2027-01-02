@@ -113,6 +113,18 @@ never parsed. Script children and the two writes (the rebase child,
 which pushes with `--force-with-lease`, and `pr open`'s `git push -u`)
 log `gate.run` events — intent before a writing child, outcome after.
 
+**Only the ruleset's required checks decide** (#2521, ruling Q2). The
+walk's watch reads the required contexts live (the merge verb's
+`required_contexts`) and hands them to both verb children as one
+`--required <ctx,…>` flag: every other check is advisory — listed in the
+document with `"required": false` and tallied under `advisory`, a
+pending one never holding `wait`, a failed one never failing `status`.
+A green watch with failed advisory checks is green (`Green` carries
+their names; one `dispatch.watch` NOTE records them), and the fixup
+round's task read counts required failures only. An unreadable ruleset
+is not a park: the filter falls back to "every check counts" under a
+NOTE, and `pr merge`'s own live read still guards the merge.
+
 `pr open` is idempotent by detection: an open PR for the head is
 returned without a push or a second create; otherwise push with `-u`
 first, then the repo-pinned `gh pr create --base main` (the body rides
