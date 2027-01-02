@@ -6,7 +6,13 @@ everything else is ``NotDue``, an unknown id ``NoBatch``."""
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fixtures.gh_json import cli_json
+from fixtures.gh_json import (
+    api_ok,
+    cli_json,
+    ruleset_detail_json,
+    ruleset_list_json,
+    ruleset_list_row,
+)
 from fixtures.git_repo import add_worktree, commit, git, git_out, make_repo_pair
 from fixtures.intercept import InterceptRunner
 from fixtures.pr_watch_json import check_row, status_document
@@ -14,6 +20,7 @@ from fixtures.pr_watch_json import check_row, status_document
 from harness.clock import FrozenClock
 from harness.dispatch.ledger import connect, migrate
 from harness.gh.client import GhClient
+from harness.gh.rulesets import ruleset_detail_argv, ruleset_list_argv
 from harness.logstore import EventStore
 from harness.queue.advance import advance
 from harness.queue.outcomes import Built, Green, NoBatch, NotDue, NotMine
@@ -82,7 +89,14 @@ def test_advance_routes_each_state(tmp_path: Path) -> None:
     assert isinstance(advance(seams, batch.batch_id), NotMine)
     # testing: the route reaches the evidence wait — the scripted wait
     # children report green and the batch goes green (the outcome
-    # table's rows are §7's tests; this pins the route).
+    # table's rows are §7's tests; this pins the route). The ruleset
+    # reads are standing answers — part of the evidence call's contract
+    # since chunk 3's D19 (#2521).
+    runner.standing(ruleset_list_argv(), api_ok(ruleset_list_json(ruleset_list_row(ruleset_id=1))))
+    runner.standing(
+        ruleset_detail_argv(1),
+        api_ok(ruleset_detail_json(ruleset_id=1, contexts=["CI"])),
+    )
     seams.ledger.execute(
         "UPDATE queue_batch SET state = 'testing', pr = 55, claimed_by = NULL WHERE batch_id = ?",
         (batch.batch_id,),

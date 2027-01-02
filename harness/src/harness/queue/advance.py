@@ -15,6 +15,8 @@ could-not-check is never green)."""
 from typing import assert_never
 
 from harness.errors import Tooling
+from harness.gh.client import Transport
+from harness.gh.rulesets import required_contexts
 from harness.pr.watch import (
     BehindOrDirty,
     Failing,
@@ -140,10 +142,29 @@ def _closed(seams: QueueSeams, batch: QueueBatch) -> EvidenceOutcome:
     return Aborted(reason=AbortReason.BATCH_PR_CLOSED)
 
 
+def _required_or_all(seams: QueueSeams) -> tuple[str, ...]:
+    """The ruleset's required contexts, the evidence wait's filter
+    (chunk-3 plan D19, #2521): the checks the ruleset does not require
+    are advisory — a red or pending one neither fails the wait nor
+    holds it (the Rust coverage job runs ~3 minutes longer than the
+    tests). An unreadable ruleset is NOT a park: the filter falls back
+    to empty — unknown requirements, every check deciding, the
+    pre-#2521 behaviour — under ONE ``dispatch.queue`` NOTE, exactly as
+    the walk's ``_watch_required`` (re-implemented here: the queue is
+    not the walk), and ``pr merge``'s own live ruleset read still
+    guards every member landing."""
+    try:
+        return required_contexts(seams.client)
+    except Transport:
+        queue_note(seams, {"action": "evidence", "required_contexts": "unknown"})
+        return ()
+
+
 def await_evidence(seams: QueueSeams, batch: QueueBatch) -> EvidenceOutcome:
     """§7's outcome table over one unchanged ``pr_wait`` call (its own
-    90 min / 30 s defaults, D9). ``testing`` without a recorded PR is
-    Tooling — the row cannot be in this shape (§8)."""
+    90 min / 30 s defaults, D9), filtered to the ruleset's required
+    contexts (D19). ``testing`` without a recorded PR is Tooling — the
+    row cannot be in this shape (§8)."""
     if batch.pr is None:
         raise Tooling("a batch in testing carries no batch PR")
     waited = pr_wait(
@@ -153,16 +174,19 @@ def await_evidence(seams: QueueSeams, batch: QueueBatch) -> EvidenceOutcome:
         store=seams.store,
         clock=seams.clock,
         sleeper=seams.sleeper,
+        required=_required_or_all(seams),
     )
-    queue_note(
-        seams,
-        {
-            "action": "evidence",
-            "batch_id": batch.batch_id,
-            "pr": batch.pr,
-            "verdict": type(waited).__name__,
-        },
-    )
+    note: dict[str, object] = {
+        "action": "evidence",
+        "batch_id": batch.batch_id,
+        "pr": batch.pr,
+        "verdict": type(waited).__name__,
+    }
+    if isinstance(waited, Green) and waited.advisory_failed:
+        # A green with FAILed advisory checks is green — the NOTE names
+        # them (#2521); the shape is otherwise byte-identical.
+        note["advisory_failed"] = list(waited.advisory_failed)
+    queue_note(seams, note)
     if isinstance(waited, Green):
         return _mark_green(seams, batch)
     if isinstance(waited, BehindOrDirty):
