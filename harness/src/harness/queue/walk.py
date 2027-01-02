@@ -17,12 +17,13 @@ from harness.dispatch.ledger import Run, log_run_event
 from harness.gh.client import Transport
 from harness.gh.runs import CiRun, ci_pull_runs
 from harness.logstore import EventKind
-from harness.queue.decisions import MergeEvent, decide_entry
-from harness.queue.errors import NoEvidenceRun
+from harness.queue.decisions import Decision, MergeEvent, decide_entry, formation_plan
+from harness.queue.errors import BatchInFlight, MemberNotWaiting, NoEvidenceRun
 from harness.queue.facts import evidence_run_of, read_snapshot
 from harness.queue.rows import EntryState, QueueEntry
 from harness.queue.seams import QueueSeams
-from harness.queue.store import enqueue, get_entry
+from harness.queue.store import enqueue, form_batch, get_entry, waiting_entries
+from harness.queue.trees import read_main_position
 
 if TYPE_CHECKING:
     from harness.dispatch.orchestrator import Seams as OrchestratorSeams
@@ -63,6 +64,23 @@ class Fail:
 
 
 StepOutcome = Proceed | AlreadyMerged | Wait | Ejected | Fail
+
+
+def step_kind(
+    entry: QueueEntry | None,
+) -> Literal["proceed", "decide", "batch", "land", "merged", "ejected", "fail"]:
+    """Pure classification of an entry's state (stage-1 chunk-4 plan §5)."""
+    if entry is None:
+        return "proceed"
+    if entry.state is EntryState.WAITING:
+        return "decide"
+    if entry.state is EntryState.BATCHED:
+        return "batch"
+    if entry.state is EntryState.LANDED:
+        return "merged"
+    if entry.state is EntryState.EJECTED:
+        return "ejected"
+    return "fail"
 
 
 def queue_seams_of(seams: OrchestratorSeams) -> QueueSeams:
@@ -198,12 +216,52 @@ def _shadow_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
     return Proceed()
 
 
+def _enforce_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
+    """Enforce mode (D5, D6): idempotent enqueue, then route by entry state."""
+    try:
+        entry = ensure_entry(seams, run)
+    except NoEvidenceRun:
+        return Fail("queue:NoEvidenceRun")
+    kind = step_kind(entry)
+    if kind == "proceed":
+        return Proceed()
+    assert entry is not None
+    if kind == "merged":
+        return AlreadyMerged()
+    if kind == "decide":
+        qseams = queue_seams_of(seams)
+        snapshot = read_snapshot(qseams, evidence_started_at=entry.evidence_started_at)
+        verdict = decide_entry(entry, snapshot)
+        if verdict is Decision.DIRECT:
+            return Proceed()
+        if verdict is Decision.WAIT:
+            return Wait("queue_wait")
+        # FORM_BATCH: compute formation plan and form atomically (D6).
+        plan = formation_plan(waiting_entries(seams.ledger))
+        members_by_pr = {e.pr: e for e in waiting_entries(seams.ledger)}
+        chosen = [members_by_pr[pr] for pr in plan if pr in members_by_pr]
+        if not chosen:
+            return Wait("queue_wait")
+        main = read_main_position(seams.runner, seams.store, seams.clock, seams.main_checkout)
+        try:
+            form_batch(
+                seams.ledger,
+                members=chosen,
+                base_sha=main.sha,
+                clock=seams.clock,
+            )
+        except (BatchInFlight, MemberNotWaiting):
+            return Wait("queue_wait")
+        return Wait("batch_formed")
+    return Fail(f"queue:unhandled_state:{kind}")
+
+
 def queue_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
     """The queue step at the top of the walk's ``MERGING`` arm
     (stage-1 chunk-4 plan D6, D7, D19)."""
     if seams.queue_mode == "shadow":
         return _shadow_step(seams, run)
-    return Proceed()
+    return _enforce_step(seams, run)
 
 
 def _resolve_evidence(seams: OrchestratorSeams, run: Run) -> tuple[CiRun, datetime]:
