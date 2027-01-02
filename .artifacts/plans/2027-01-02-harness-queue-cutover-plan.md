@@ -20,11 +20,19 @@
   route is off — #2514, #2515, #2516).
 - **Rust**: none; the gate is the harness's own.
 
-## 0. Execution protocol (binding for stage 2)
+## 0. Execution protocol (binding for stages 2 and 3; #2518)
 
 As chunk 1's §0 (#2518): read once, then write at once; one tool call
 per turn; files in pieces of at most ~150 lines; the smallest commit of
 §11 first; commit after every green step.
+
+**Stage 3 (the reviewer) works the same way** (#2518 hit a reviewer
+too): review file by file — read one file, note the findings in a
+scratch list under `/var/tmp`, move on; never hold the whole diff in
+one deliberation. When the per-file pass is done, fix the findings one
+at a time (amend/reword, each commit still standalone), re-run the
+gates, and write the report at once. A turn that ends without a tool
+call is the failure this protocol avoids.
 
 ## 1. Scope
 
