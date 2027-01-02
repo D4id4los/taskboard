@@ -45,6 +45,9 @@ _ScriptedEntry = FakeResult | _Lazy
 _ScriptedQueue = list[_ScriptedEntry] | _Always
 
 
+_StandingValue = FakeResult | _Lazy
+
+
 class InterceptRunner:
     """Script-by-prefix delegation over the real subprocess seam."""
 
@@ -53,7 +56,7 @@ class InterceptRunner:
         self.calls: list[list[str]] = []
         self.cwds: list[Path | None] = []
         self._scripted: dict[str, _ScriptedQueue] = {}
-        self._standing: dict[tuple[str, ...], FakeResult] = {}
+        self._standing: dict[tuple[str, ...], _StandingValue] = {}
 
     def standing(self, argv: Sequence[str], result: FakeResult) -> None:
         """Answer ``argv`` (exact match) with ``result`` on every call —
@@ -61,6 +64,13 @@ class InterceptRunner:
         served before and consumed by no prefix queue, so the queue's
         order models the other children only."""
         self._standing[tuple(argv)] = result
+
+    def standing_lazy(self, argv: Sequence[str], factory: Callable[[], FakeResult]) -> None:
+        """Answer ``argv`` (exact match) with ``factory()`` resolved at
+        consumption time on every call (stage-1 chunk-4 plan D19): for
+        standing facts whose answer must carry a worktree HEAD the run
+        has not created yet."""
+        self._standing[tuple(argv)] = _Lazy(factory)
 
     def script(self, prefix: str, results: Sequence[FakeResult]) -> None:
         """Script ``results`` for children whose ``argv[0]`` equals
@@ -101,11 +111,12 @@ class InterceptRunner:
         self.cwds.append(cwd)
         standing = self._standing.get(tuple(argv))
         if standing is not None:
+            resolved = standing.pop(0) if isinstance(standing, _Lazy) else standing
             return RunResult(
                 argv=tuple(argv),
-                returncode=standing.returncode,
-                stdout=standing.stdout,
-                stderr=standing.stderr,
+                returncode=resolved.returncode,
+                stdout=resolved.stdout,
+                stderr=resolved.stderr,
             )
         scripted = self._scripted.get(argv[0])
         if scripted is not None:

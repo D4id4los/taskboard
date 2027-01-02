@@ -88,3 +88,17 @@ class TreeUnreadable(Transport):
     refusal (P3: could-not-check is never green)."""
 
     exit_code = ExitCode.PENDING
+
+
+class NoEvidenceRun(Refused):
+    """No completed successful CI run exists for the PR's exact head SHA
+    (stage-1 chunk-4 plan D2, §7, design §7 row 1): nothing can vouch
+    for the tree that would land."""
+
+    def __init__(self, pr: int, head: str) -> None:
+        super().__init__(f"no completed green CI run for PR #{pr} at {head}")
+        self.pr = pr
+        self.head = head
+
+    def detail(self) -> dict[str, object]:
+        return {"pr": self.pr, "head": self.head}

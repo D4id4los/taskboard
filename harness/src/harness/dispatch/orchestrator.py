@@ -50,7 +50,7 @@ from typing import Literal
 
 from harness.cache.target_dir import resolve_slug
 from harness.clock import Clock
-from harness.config import ABORT_GRACE_SECONDS, FIXUP_MAX_ATTEMPTS, roster_for
+from harness.config import ABORT_GRACE_SECONDS, FIXUP_MAX_ATTEMPTS, QUEUE_MODE, roster_for
 from harness.dispatch.admission import (
     AdmissionTimeout,
     MemInfoUnreadable,
@@ -159,6 +159,10 @@ class Seams:
     #: provider file's ``[roster]`` table, #2518); empty is the committed
     #: roster's variant.
     roster_variants: Mapping[str, str] = field(default_factory=dict)
+    #: The merge queue's rollout mode (stage-1 chunk-4 plan D16, design
+    #: D14): defaults to ``QUEUE_MODE`` (``"shadow"`` on landing); tests
+    #: force ``"enforce"`` through ``replace(seams, queue_mode="enforce")``.
+    queue_mode: str = QUEUE_MODE
 
 
 @dataclass(frozen=True)

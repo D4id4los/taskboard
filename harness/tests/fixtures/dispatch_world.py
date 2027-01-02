@@ -39,7 +39,9 @@ from harness.clock import FrozenClock
 from harness.dispatch.ledger import connect, migrate
 from harness.dispatch.orchestrator import Seams
 from harness.gh.client import GhClient
+from harness.gh.pulls import merged_pulls_argv
 from harness.gh.rulesets import ruleset_detail_argv, ruleset_list_argv
+from harness.gh.runs import ci_pull_runs_argv
 from harness.issues import store as issues_store
 from harness.logstore import EventStore
 from harness.runner import FakeResult
@@ -564,5 +566,11 @@ def make_world(
     )
     world.seams.meminfo_path.write_text("MemAvailable:       16777216 kB\n", encoding="utf-8")
     world.answer_rulesets("CI")
+    # Standing queue-read facts (stage-1 chunk-4 plan D19): the queue
+    # step reads both on every MERGING pass even in shadow; serving them
+    # as standing answers keeps every existing test's gh FIFO untouched.
+    # The queue-step tests override these per test.
+    runner.standing(ci_pull_runs_argv(BRANCH), FakeResult(returncode=0, stdout=b"[]"))
+    runner.standing(merged_pulls_argv(100), FakeResult(returncode=0, stdout=b"[]"))
     hooks.world = world
     return world
