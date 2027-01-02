@@ -28,3 +28,21 @@ class MemberNotWaiting(Refused):
 class TwoBatchesInFlight(Tooling):
     """Two batch rows outside the terminal states exist — the ledger's
     one-in-flight invariant is broken (plan §6, ``batch_in_flight``)."""
+
+    def __init__(self) -> None:
+        super().__init__("two queue batches are in flight")
+
+
+class BatchInFlight(Refused):
+    """A batch formation found another batch in flight under the
+    forming transaction's lock (design D8: one batch is in flight at a
+    time); nothing of this formation stayed in the ledger and the
+    caller re-reads. ``batch_id`` names the batch that holds the
+    runway."""
+
+    def __init__(self, batch_id: int) -> None:
+        super().__init__("BatchInFlight")
+        self.batch_id = batch_id
+
+    def detail(self) -> dict[str, object]:
+        return {"batch_id": self.batch_id}
