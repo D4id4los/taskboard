@@ -23,6 +23,23 @@
   route is off — #2514, #2515, #2516).
 - **Rust**: none; the gate is the harness's own.
 
+## 0. Execution protocol (binding for stages 2 and 3; #2518)
+
+Stage agents on this chain died at the transition from reading to
+writing (a request whose reasoning ran to the provider's output cap,
+`--variant high` and `medium` alike); the protocol below — proven on
+chunk 1's implementer — keeps every request small: read once, then write
+at once; one tool call per turn; files in pieces of at most ~150 lines;
+the smallest commit of §11 first; commit after every green step.
+
+**Stage 3 (the reviewer) works the same way** (#2518 hit a reviewer
+too): review file by file — read one file, note the findings in a
+scratch list under `/var/tmp`, move on; never hold the whole diff in
+one deliberation. When the per-file pass is done, fix the findings one
+at a time (amend/reword, each commit still standalone), re-run the
+gates, and write the report at once. A turn that ends without a tool
+call is the failure this protocol avoids.
+
 ## 1. Scope
 
 **Lands**: the landing step for the member holding the turn — `admit`,
@@ -83,7 +100,7 @@ entry and the merges-into-`main` read are chunk 4's (#2508).
    landed predicate the teardown guards use; `lifecycle.create` fetched
    with `git -C <main> fetch origin --prune` (`lifecycle.py:381`) and
    `git/stack.py:165` spells the same fetch with an intent/outcome event
-   pair. The queue's reads fetch **two named refs** instead (D3): a
+   pair. The queue's reads fetch **one named ref** instead (D3): a
    prune-everything fetch is not the queue's to issue.
 6. `GhClient.call_ok(argv, *, write)` (`gh/client.py:229-233`) is the
    no-output write carrier; `request_file(client, payload)` (`:364-374`)
@@ -126,23 +143,21 @@ entry and the merges-into-`main` read are chunk 4's (#2508).
 `pr/merge.py`, `dispatch/orchestrator.py`, `cli.py`'s law and the
 chunk-1/2 modules are not edited, for one recorded widening (D9).
 
-**D2 — The tree check reads trees, never commit SHAs, after position 1.**
-`git -C <main> rev-parse --verify --quiet <ref>^{tree}` for
-`refs/remotes/origin/main` and for the batch's tip `T_i` (`tips[i-1]`).
-The landed member's commits on `main` are rebase-merged copies — new
-SHAs, the same tree — so only the tree can prove the landing (design
-D3/D6; the review prompt's trap (c)). Position 1's *admission* compares
-`main`'s SHA with `batch.base_sha` (chunk 1's
-`main_is_where_batch_expects`); every *post-landing* check compares
-trees, position 1 included.
+**D2 — The tree check compares trees, never commit SHAs.** After the
+landing of position *i*, `main`'s tree must equal `batch.tips[i-1]` —
+the TREE chunk 2 recorded for that position (chunk 2's D17). The landed
+member's commits on `main` are rebase-merged copies — new SHAs, the
+same tree — so only a tree can prove the landing (design D3/D6; the
+review prompt's trap (c)). Position 1's *admission* compares `main`'s
+SHA with `batch.base_sha` (chunk 1's `main_is_where_batch_expects`);
+every *post-landing* check compares trees, position 1 included. The
+comparison is pure: both sides are tree ids, no commit is resolved.
 
-**D3 — The fetch names its refs.** `git -C <main> fetch --quiet origin
-+refs/heads/main:refs/remotes/origin/main
-+refs/heads/queue/<n>:refs/remotes/origin/queue/<n>` (a writing child in
-the log's sense — intent/outcome pair, `subcommand="queue-fetch"`). The
-batch branch lives on the remote only (chunk 2 tore the scratch lane
-down; the local branch `queue/<n>` may be stale), so `T_i` is read from
-`refs/remotes/origin/queue/<n>`, never from the local branch.
+**D3 — The fetch names its ref.** `git -C <main> fetch --quiet origin
++refs/heads/main:refs/remotes/origin/main` (a writing child in the
+log's sense — intent/outcome pair, `subcommand="queue-fetch"`). The
+batch branch is not fetched: its per-position trees are in the ledger
+(`tips`), and the batch PR is closed at finalize.
 
 **D4 — Could-not-check is the parkable class.** A nonzero exit of the
 fetch or of either `rev-parse`, or an empty stdout, raises the new
@@ -287,18 +302,17 @@ adds none; design §5 names `queue_add` refusals only).
 
 | Purpose | argv | Exit ≠ 0 |
 |---|---|---|
-| fetch the two refs | `git -C <main> fetch --quiet origin +refs/heads/main:refs/remotes/origin/main +refs/heads/queue/<n>:refs/remotes/origin/queue/<n>` | `TreeUnreadable` |
+| fetch main | `git -C <main> fetch --quiet origin +refs/heads/main:refs/remotes/origin/main` | `TreeUnreadable` |
 | read `main`'s SHA | `git -C <main> rev-parse --verify --quiet refs/remotes/origin/main` | `TreeUnreadable` |
-| read a tree | `git -C <main> rev-parse --verify --quiet <ref-or-sha>^{tree}` | `TreeUnreadable` |
+| read main's tree | `git -C <main> rev-parse --verify --quiet refs/remotes/origin/main^{tree}` | `TreeUnreadable` |
 | the branch is gone | `git -C <main> rev-parse --verify --quiet refs/heads/queue/<n>` | expected after the delete |
 
 `fetch_queue_refs(runner, store, clock, main, branch)`,
-`read_main_position(runner, store, clock, main, branch) -> MainPosition`
-(fetch, the SHA, its tree — chunk 1's `MainPosition(sha, tree)`),
-`read_tree(runner, main, ref) -> str`. Pure:
-`landing_tree_matches(main: MainPosition, expected_tree: str) -> bool`
-and `expected_tip(batch, position) -> str` (`tips[position - 1]`; a
-position without a tip is `QueueRowDrift`).
+`read_main_position(runner, store, clock, main) -> MainPosition`
+(fetch, `origin/main`'s SHA, its tree — chunk 1's `MainPosition(sha,
+tree)`). Pure: `landing_tree_matches(main: MainPosition, expected_tree:
+str) -> bool` and `expected_tree(batch, position) -> str`
+(`tips[position - 1]`; a position without a tree is `QueueRowDrift`).
 
 ## 5. The landing step (`queue/landing.py`)
 
@@ -325,8 +339,8 @@ def after_landing(seams: QueueSeams, batch: QueueBatch, entry: QueueEntry) -> La
 `try`; the table of §7 decides; on merged or `PrNotOpen("MERGED")` →
 `after_landing`.
 
-`after_landing`: `read_main_position`, `read_tree(expected_tip(batch,
-entry.position))`; equal → `mark_landed`, NOTE `landed`, then
+`after_landing`: `read_main_position`, `expected_tree(batch,
+entry.position)`; `landing_tree_matches` → `mark_landed`, NOTE `landed`, then
 `advance_turn(expected_position=entry.position)`; when
 `entry.position == len(members)` → `finalize(seams, batch)` (§6) and
 `Landed`; else `Landed`. Unequal → NOTE `tree_mismatch`,
@@ -395,14 +409,15 @@ queue and re-batch on the current \`main\`.` for `aborted`/`split`.
 ## 10. Test catalogue (typed assertions; no network; real git only in throwaway repositories)
 
 **`tests/test_queue_trees.py`** (repository pairs)
-- `test_fetch_queue_refs_updates_origin_main_and_the_queue_branch`.
+- `test_fetch_main_updates_origin_main`.
 - `test_read_main_position_reads_the_sha_and_its_tree`.
-- `test_rebased_commits_elsewhere_keep_the_batch_tip_tree` — the fact
-  D2 rests on: cherry-pick a member onto `queue/1` (T_1), rebase the
-  same commits onto `main` in another lane (new SHAs), assert
-  `landing_tree_matches(read_main_position(...), read_tree(T_1))`.
-- `test_unreadable_tip_is_tree_unreadable`, `test_failed_fetch_is_tree_unreadable`.
-- `test_expected_tip_is_position_indexed_and_drift_is_typed`.
+- `test_rebased_commits_elsewhere_keep_the_batch_tree` — the fact
+  D2 rests on: cherry-pick a member onto `queue/1` and record
+  `HEAD^{tree}` as its position's tree; rebase the same commits onto
+  `main` in another lane (new SHAs); assert
+  `landing_tree_matches(read_main_position(...), tips[0])`.
+- `test_unreadable_main_is_tree_unreadable`, `test_failed_fetch_is_tree_unreadable`.
+- `test_expected_tree_is_position_indexed_and_drift_is_typed`.
 
 **`tests/test_queue_landing.py`** (repository pair + scripted `gh`)
 - `test_admit_for_landing_lands_the_turn_holder_with_the_proxy_rule` —
