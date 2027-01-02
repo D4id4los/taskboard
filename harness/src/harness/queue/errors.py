@@ -5,7 +5,8 @@ never a string. Caller bugs raise ``harness.errors.Usage`` directly.
 
 from typing import TYPE_CHECKING
 
-from harness.errors import Refused, Tooling
+from harness.errors import ExitCode, Refused, Tooling
+from harness.gh.client import Transport
 
 if TYPE_CHECKING:
     # A type-only import: rows.py imports this module's drift error, so
@@ -78,3 +79,12 @@ class BatchNotInFlight(Refused):
 
     def detail(self) -> dict[str, object]:
         return {"batch_id": self.batch_id, "state": self.state.value}
+
+
+class TreeUnreadable(Transport):
+    """A queue tree read could not check (stage-1 chunk-3 plan D4): the
+    fetch or a ``rev-parse`` failed, or printed nothing. The parkable
+    class — exit 2, the row unchanged, resumable. Never "equal", never a
+    refusal (P3: could-not-check is never green)."""
+
+    exit_code = ExitCode.PENDING
