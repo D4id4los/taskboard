@@ -30,20 +30,30 @@ from harness.config import QUEUE_POLL_LIMIT, QUEUE_POLL_SECONDS, TURN_SECONDS
 from harness.dispatch.ledger import connect, migrate
 from harness.dispatch.orchestrator import MAIN_RED_POLL_LIMIT
 from harness.gh.client import GhClient
+from harness.gh.pulls import merged_pulls_argv
 from harness.gh.rulesets import ruleset_detail_argv, ruleset_list_argv
 from harness.logstore import EventStore
+from harness.pr.merge import merge_argv
 from harness.queue.landing import Ejected
 from harness.queue.rows import BatchState, EntryState, QueueEntry
 from harness.queue.runner import (
     Advanced,
     Finalized,
     Idle,
+    Lag,
     Landed,
     run_once,
     run_queue,
 )
 from harness.queue.seams import QueueSeams
-from harness.queue.store import claim_build, enqueue, form_batch, get_batch, get_entry
+from harness.queue.store import (
+    batch_in_flight,
+    claim_build,
+    enqueue,
+    form_batch,
+    get_batch,
+    get_entry,
+)
 from harness.runner import FakeResult
 
 _NOW = FrozenClock(datetime(2027, 1, 2, 9, 0, 0, tzinfo=UTC))
@@ -136,6 +146,7 @@ class _World:
                 self.ledger,
                 pr=pr,
                 run_id=None if run_ids is None else run_ids[index - 1],
+                owner_walk=run_ids is None and pr < 200,
             )
             for index, pr in enumerate(prs, start=1)
         ]
@@ -223,7 +234,9 @@ class _World:
         self.runner.append_script("bash", FakeResult(returncode=0, stdout=document))
 
 
-def _enqueue(conn: sqlite3.Connection, *, pr: int, run_id: str | None) -> QueueEntry:
+def _enqueue(
+    conn: sqlite3.Connection, *, pr: int, run_id: str | None, owner_walk: bool = False
+) -> QueueEntry:
     entry, _verdict = enqueue(
         conn,
         pr=pr,
@@ -235,6 +248,11 @@ def _enqueue(conn: sqlite3.Connection, *, pr: int, run_id: str | None) -> QueueE
         singleton=False,
         clock=_NOW,
     )
+    if owner_walk and run_id is None:
+        conn.execute("UPDATE queue_entry SET run_id = ? WHERE pr = ?", (f"walk-{pr}", pr))
+        refreshed = get_entry(conn, pr)
+        assert refreshed is not None
+        return refreshed
     return entry
 
 
@@ -305,9 +323,10 @@ def test_run_once_finalizes_a_pending_batch(tmp_path: Path) -> None:
 
 
 def _drained_world(tmp_path: Path) -> "_World":
-    """A world whose batch is terminal: nothing in flight, nothing
-    pending — the empty queue."""
-    world = _World(tmp_path, prs=(201,))
+    """A world whose batch is terminal and whose member belonged to a walk
+    (not a walk-less waiting entry): nothing in flight, nothing pending,
+    nothing for ``queue run`` to drive — the empty queue."""
+    world = _World(tmp_path, prs=(201,), run_ids=("walk-201",))
     world.ledger.execute(
         "UPDATE queue_batch SET state = 'split' WHERE batch_id = ?",
         (world.batch.batch_id,),
@@ -497,7 +516,7 @@ def test_run_queue_reports_a_tree_mismatch_as_aborted(tmp_path: Path) -> None:
     stopped and the batch aborted — the run exits 3 with the mismatch
     as the reason, never 0 ``drained`` (the acceptance: 3 when the
     batch was aborted)."""
-    world = _World(tmp_path, prs=(101, 102))
+    world = _World(tmp_path, prs=(101, 102), run_ids=(None, None))
     world.ledger.execute(
         "UPDATE queue_batch SET tips_json = ? WHERE batch_id = ?",
         (json.dumps(["0" * 40, "1" * 40]), world.batch.batch_id),
@@ -581,7 +600,7 @@ def test_run_once_completes_a_stop_another_actor_began(tmp_path: Path) -> None:
     turn of a live batch (its stopper died before the abort). One poll
     completes the stop — the run reports the ejection with the member's
     PR, the landed prefix stays, the rest wait again."""
-    world = _World(tmp_path, prs=(101, 102, 103))
+    world = _World(tmp_path, prs=(101, 102, 103), run_ids=("walk-101", "walk-102", "walk-103"))
     world.ledger.execute("UPDATE queue_entry SET state = 'landed' WHERE pr = 101")
     world.ledger.execute(
         "UPDATE queue_batch SET next_position = 2 WHERE batch_id = ?", (world.batch.batch_id,)
@@ -617,3 +636,157 @@ def states_of(conn: sqlite3.Connection, *prs: int) -> dict[int, EntryState]:
         assert entry is not None
         states[pr] = entry.state
     return states
+
+
+# --- chunk-4 D15: walk-less waiting entries in run_once's idle branch ---
+
+
+def _empty_world(tmp_path: Path) -> _World:
+    """A world with NO batch in flight and NO entries yet."""
+    world = _World.__new__(_World)
+    world.upstream, world.main = make_repo_pair(tmp_path)
+    world.ledger = connect(tmp_path / "ledger.db")
+    migrate(world.ledger)
+    world.runner = InterceptRunner()
+    world.runner.standing(
+        ruleset_list_argv(), api_ok(ruleset_list_json(ruleset_list_row(ruleset_id=1)))
+    )
+    world.runner.standing(
+        ruleset_detail_argv(1),
+        api_ok(ruleset_detail_json(ruleset_id=1, contexts=list(_CONTEXTS))),
+    )
+    world.store = EventStore(home=tmp_path / "home")
+    world.home = tmp_path / "harness-home"
+    world.sleeper = _Sleeper()
+    world.seams = QueueSeams(
+        main_checkout=world.main.resolve(),
+        runner=world.runner,
+        client=GhClient(runner=world.runner, clock=_NOW, sleeper=world.sleeper, store=world.store),
+        ledger=world.ledger,
+        store=world.store,
+        clock=_NOW,
+        sleeper=world.sleeper,
+        home=world.home,
+        scratch_dir=tmp_path / "scratch",
+        watch_script=tmp_path / "pr-watch.sh",
+        proc_root=tmp_path / "proc",
+    )
+    return world
+
+
+def _enqueue_at(
+    world: _World,
+    *,
+    pr: int,
+    evidence_started_at: datetime,
+    singleton: bool = False,
+) -> QueueEntry:
+    entry, _ = enqueue(
+        world.ledger,
+        pr=pr,
+        branch=f"feat/walkless-{pr}",
+        head_sha=_head_of(pr),
+        evidence_run_id=900 + pr,
+        evidence_started_at=evidence_started_at,
+        run_id=None,
+        singleton=singleton,
+        clock=_NOW,
+    )
+    return entry
+
+
+def test_run_once_direct_lands_a_lone_walk_less_entry(tmp_path: Path) -> None:
+    """D15: a lone walk-less waiting entry with nothing merged since its
+    evidence run started lands directly through ``pr_merge`` and moves to
+    ``landed`` without forming a batch."""
+    world = _empty_world(tmp_path)
+    _enqueue_at(world, pr=401, evidence_started_at=datetime(2027, 1, 2, 8, 50, 0, tzinfo=UTC))
+    # Poll 1: snapshot read (no merges since 08:50) -> _direct_landing ->
+    # re-read snapshot (still no merges) -> pr_merge (#401) -> confirm -> landed.
+    world.runner.append_script("gh", FakeResult(returncode=0, stdout=b"[]"))  # poll snapshot
+    world.runner.append_script("gh", FakeResult(returncode=0, stdout=b"[]"))  # re-read before merge
+    world._script_merge_attempt(401)
+    world._script_confirm_merged()
+    # Poll 2 (now drained): empty merges read -> Idle -> drained.
+    world.runner.append_script("gh", FakeResult(returncode=0, stdout=b"[]"))
+
+    result = run_queue(world.seams, once=False, actor="queue")
+    assert result.exit_code == 0
+    assert result.document["outcome"] == "drained"
+    assert result.document["polls"] == 2
+    merges = [c for c in world.runner.calls if c[:3] == ["gh", "pr", "merge"]]
+    assert merges == [merge_argv(401)]
+    assert batch_in_flight(world.ledger) is None
+    assert states_of(world.ledger, 401) == {401: EntryState.LANDED}
+
+
+def test_run_once_direct_redecides_when_main_moved(tmp_path: Path) -> None:
+    """D15: if ``main`` moves between the poll snapshot and the immediate
+    re-read before ``pr_merge``, ``_direct_landing`` does NOT merge — the
+    entry stays ``waiting`` and the next poll forms a batch."""
+    world = _empty_world(tmp_path)
+    _enqueue_at(world, pr=402, evidence_started_at=datetime(2027, 1, 2, 8, 50, 0, tzinfo=UTC))
+    moved_merge = json.dumps(
+        [{"number": 10, "mergedAt": "2027-01-02T08:55:00Z", "headRefOid": "a" * 40}]
+    ).encode()
+    # Poll 1: snapshot sees nothing merged -> calls _direct_landing ->
+    # immediate re-read sees main moved -> returns Idle (zero merge argv!).
+    world.runner.append_script("gh", FakeResult(returncode=0, stdout=b"[]"))
+    world.runner.append_script("gh", FakeResult(returncode=0, stdout=moved_merge))
+    outcome = run_once(world.seams, actor="queue")
+    assert isinstance(outcome, Idle)
+    assert [c for c in world.runner.calls if c[:3] == ["gh", "pr", "merge"]] == []
+    assert states_of(world.ledger, 402) == {402: EntryState.WAITING}
+
+    # Poll 2: snapshot sees main moved -> decide_entry -> FORM_BATCH -> forms batch!
+    world.runner.append_script("gh", FakeResult(returncode=0, stdout=moved_merge))
+    outcome2 = run_once(world.seams, actor="queue")
+    assert isinstance(outcome2, Advanced)
+    assert outcome2.kind == "formed"
+    assert outcome2.batch_id == 1
+    assert states_of(world.ledger, 402) == {402: EntryState.BATCHED}
+    batch = batch_in_flight(world.ledger)
+    assert batch is not None
+    assert batch.batch_id == 1
+    assert batch.state is BatchState.BUILDING
+
+
+def test_run_once_forms_a_batch_for_walk_less_entries(tmp_path: Path) -> None:
+    """D15: two walk-less waiting entries form a batch atomically in
+    readiness order (or a single forced-batch singleton forms a batch even
+    when direct was possible)."""
+    world = _empty_world(tmp_path)
+    t1 = datetime(2027, 1, 2, 8, 40, 0, tzinfo=UTC)
+    t2 = datetime(2027, 1, 2, 8, 45, 0, tzinfo=UTC)
+    _enqueue_at(world, pr=403, evidence_started_at=t1)
+    _enqueue_at(world, pr=404, evidence_started_at=t2)
+    world.runner.append_script("gh", FakeResult(returncode=0, stdout=b"[]"))
+
+    outcome = run_once(world.seams, actor="queue")
+    assert isinstance(outcome, Advanced)
+    assert outcome.kind == "formed"
+    assert outcome.batch_id == 1
+    batch = batch_in_flight(world.ledger)
+    assert batch is not None
+    assert batch.state is BatchState.BUILDING
+    assert states_of(world.ledger, 403, 404) == {
+        403: EntryState.BATCHED,
+        404: EntryState.BATCHED,
+    }
+    e3 = get_entry(world.ledger, 403)
+    e4 = get_entry(world.ledger, 404)
+    assert e3 is not None and e3.position == 1
+    assert e4 is not None and e4.position == 2
+
+    # Also test MergeStateNotClean on direct landing leaves the entry waiting.
+    lag_dir = tmp_path / "lag"
+    lag_dir.mkdir(exist_ok=True)
+    world2 = _empty_world(lag_dir)
+    _enqueue_at(world2, pr=405, evidence_started_at=t1)
+    world2.runner.append_script("gh", FakeResult(returncode=0, stdout=b"[]"))
+    world2.runner.append_script("gh", FakeResult(returncode=0, stdout=b"[]"))
+    world2._script_merge_attempt(405, merge_state_status="BLOCKED", with_merge=False)
+    lag_out = run_once(world2.seams, actor="queue")
+    assert isinstance(lag_out, Lag)
+    assert states_of(world2.ledger, 405) == {405: EntryState.WAITING}
+    assert merged_pulls_argv(100) in world2.runner.calls
