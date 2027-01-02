@@ -7,6 +7,7 @@ suite. Every test is a pure function over the injected seams; typed
 assertions only; the log store lives under ``tmp_path``.
 """
 
+import json
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,7 @@ from harness.pr.watch import (
     pr_status,
     pr_wait,
     rebase_argv,
+    status_child_argv,
     wait_child_argv,
 )
 from harness.runner import FakeResult, FakeRunner
@@ -364,6 +366,123 @@ def test_wait_child_argv_carries_defaults_and_overrides() -> None:
         "--interval",
         "10",
     ]
+
+
+def test_child_argv_carries_the_required_filter_only_when_known() -> None:
+    # #2521: the ruleset's contexts ride as ONE --required flag on both
+    # verb children; unknown requirements (empty) pass no flag — the
+    # script then counts every check, the pre-#2521 behaviour.
+    script = Path("/s/pr-watch.sh")
+    assert status_child_argv(script, 5) == ["bash", "/s/pr-watch.sh", "status", "5", "--json"]
+    assert status_child_argv(script, 5, required=("CI",)) == [
+        "bash",
+        "/s/pr-watch.sh",
+        "status",
+        "5",
+        "--json",
+        "--required",
+        "CI",
+    ]
+    assert wait_child_argv(
+        script, 5, timeout_minutes=90, interval_seconds=30, required=("CI", "Test Execution")
+    ) == [
+        "bash",
+        "/s/pr-watch.sh",
+        "wait",
+        "5",
+        "--timeout",
+        "90",
+        "--interval",
+        "30",
+        "--required",
+        "CI,Test Execution",
+    ]
+
+
+def test_wait_green_names_the_failed_advisory_checks(
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
+) -> None:
+    # #2521 (ruling Q2): the ruleset requires CI; Code Coverage is
+    # advisory on Rust PRs. The child exits 0 (its tallies are the
+    # required checks') and the document's counts fail is 0 — the
+    # outcome is GREEN with the advisory failure named, never Failing.
+    document = status_document(
+        checks=(
+            check_row(name="CI"),
+            check_row(check_class="FAIL", name="Code Coverage", required=False, url="u"),
+        ),
+        failed_excerpts=(excerpt_row(name="Code Coverage"),),
+    )
+    path = _script_wait(fake_runner, returncode=0, document=document)
+    outcome = pr_wait(
+        fake_runner,
+        path,
+        5,
+        timeout_minutes=90,
+        interval_seconds=30,
+        store=_store(tmp_path),
+        clock=fake_clock,
+        sleeper=sleeper_recorder,
+        required=("CI",),
+    )
+    assert isinstance(outcome, Green)
+    assert outcome.advisory_failed == ("Code Coverage",)
+    # Both verb children carried the filter.
+    assert [call[-2:] for call in _bash_children(fake_runner)] == [["--required", "CI"]] * 2
+
+
+def test_wait_green_without_advisory_failure_is_plain_green(
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
+) -> None:
+    document = status_document(
+        checks=(check_row(name="CI"), check_row(name="Code Coverage", required=False))
+    )
+    path = _script_wait(fake_runner, returncode=0, document=document)
+    outcome = pr_wait(
+        fake_runner,
+        path,
+        5,
+        timeout_minutes=90,
+        interval_seconds=30,
+        store=_store(tmp_path),
+        clock=fake_clock,
+        sleeper=sleeper_recorder,
+        required=("CI",),
+    )
+    assert outcome == Green()
+
+
+def test_check_row_without_the_required_field_reads_required(
+    fake_runner: FakeRunner,
+    tmp_path: Path,
+    fake_clock: Clock,
+    sleeper_recorder: RecordingSleeper,
+) -> None:
+    # A document from before the flag (no ``required`` key) is the
+    # pre-#2521 wire: every check required, so a FAIL row is the
+    # script's own red — nothing advisory to name.
+    document = status_document(checks=(check_row(check_class="FAIL", name="CI Test"),))
+    legacy = json.loads(document)
+    for row in legacy["checks"]:
+        del row["required"]
+    del legacy["advisory"]
+    path = _script_child(fake_runner, returncode=1, document=json.dumps(legacy).encode())
+    result = pr_status(
+        fake_runner,
+        path,
+        5,
+        store=_store(tmp_path),
+        clock=fake_clock,
+        sleeper=sleeper_recorder,
+    )
+    assert result.status.checks[0].required is True
+    assert result.status.advisory_failed() == ()
 
 
 def test_wait_green_on_child_exit_0_open(

@@ -15,13 +15,14 @@ from pathlib import Path
 import pytest
 from fixtures.agent_runner import AgentPlaybook
 from fixtures.dispatch_world import (
+    ADVISORY_FAIL_ROW,
     ISSUE,
     PLAN_TEXT_DOCS_ONLY,
     World,
     make_world,
     stage_report_text,
 )
-from fixtures.gh_json import api_ok
+from fixtures.gh_json import api_ok, transport_failure
 
 from harness.config import FIXUP_MAX_ATTEMPTS, ROSTER
 from harness.dispatch.ledger import (
@@ -48,6 +49,7 @@ from harness.dispatch.orchestrator import (
 )
 from harness.errors import Tooling, Usage
 from harness.gh.client import Transport
+from harness.gh.rulesets import ruleset_list_argv
 from harness.logstore import Event, EventKind, show_events
 from harness.runner import FakeResult
 
@@ -144,20 +146,16 @@ def _merge_children(
     main_run: dict[str, object] | None = None,
 ) -> None:
     """The gh children of a successful guarded merge plus the inline
-    finish's confirmation: the draft/labels read, the rulesets list +
-    detail, the main-CI run listing (2027-01-01 plan §5.3), the merge
-    call, the merge confirmation, the finish confirmation."""
+    finish's confirmation: the draft/labels read, the main-CI run
+    listing (2027-01-01 plan §5.3), the merge call, the merge
+    confirmation, the finish confirmation. The ruleset read is the
+    world's standing answer, never a queued child."""
     world.script_gh(
         FakeResult(
             returncode=0,
             stdout=json.dumps(
                 {"isDraft": False, "labels": [{"name": label} for label in labels]}
             ).encode(),
-        ),
-        api_ok(b'[{"id": 1, "enforcement": "active", "target": "branch"}]'),
-        api_ok(
-            b'{"rules": [{"type": "required_status_checks",'
-            b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
         ),
         FakeResult(
             returncode=0,
@@ -184,20 +182,10 @@ def _refusal_children(world: World) -> None:
     after the fresh guarded attempt fails too."""
     world.script_gh(
         FakeResult(returncode=0, stdout=json.dumps({"isDraft": False}).encode()),
-        api_ok(b'[{"id": 1, "enforcement": "active", "target": "branch"}]'),
-        api_ok(
-            b'{"rules": [{"type": "required_status_checks",'
-            b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
-        ),
         FakeResult(returncode=0, stdout=json.dumps([world.green_main_run()]).encode()),
         FakeResult(returncode=1, stderr=b"refused"),  # the merge child
         FakeResult(returncode=0, stdout=json.dumps({"state": "OPEN"}).encode()),  # read-back
         FakeResult(returncode=0, stdout=json.dumps({"isDraft": False}).encode()),
-        api_ok(b'[{"id": 1, "enforcement": "active", "target": "branch"}]'),
-        api_ok(
-            b'{"rules": [{"type": "required_status_checks",'
-            b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
-        ),
         FakeResult(returncode=0, stdout=json.dumps([world.green_main_run()]).encode()),
         FakeResult(returncode=1, stderr=b"refused"),  # the re-issued child
         FakeResult(returncode=0, stdout=json.dumps({"state": "OPEN"}).encode()),  # read-back
@@ -699,6 +687,118 @@ def test_watch_conflict_with_a_dirty_base_becomes_fixup(tmp_path: Path) -> None:
     assert outcome.state is RunState.READY_FOR_MERGE
     assert world.agent.spawn_count("fixer") == 1
     assert _rebase_children(world) == []
+
+
+# --- the watch counts the ruleset's required checks only (#2521) ---
+
+
+def _watch_children(world: World) -> tuple[list[str], list[str]]:
+    """The watch's two verb children: the ``wait`` and the typed status
+    read right after it (the reconcile's and the merge snapshot's status
+    reads are not the watch's)."""
+    verbs = [
+        argv
+        for argv in world.runner.calls
+        if argv[:2] == ["bash", str(world.seams.script)] and argv[2] in ("wait", "status")
+    ]
+    wait_at = next(i for i, argv in enumerate(verbs) if argv[2] == "wait")
+    return verbs[wait_at], verbs[wait_at + 1]
+
+
+def test_watch_carries_the_rulesets_required_contexts(tmp_path: Path) -> None:
+    # #2521: both watch verb children carry the live ruleset contexts as
+    # the --required filter; a clean green watch leaves no dispatch.watch
+    # NOTE, and the row parks exactly as before.
+    world = make_world(tmp_path)
+    _ship_children(world)
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    assert outcome.verdict is Verdict.PARKED
+    wait, read = _watch_children(world)
+    assert wait[-2:] == ["--required", "CI"]
+    assert read[-2:] == ["--required", "CI"]
+    assert _notes_of(world, "dispatch.watch") == []
+
+
+def test_watch_green_with_a_failed_advisory_check_stays_green(tmp_path: Path) -> None:
+    # Ruling Q2 through the harness: Code Coverage is advisory on Rust
+    # PRs. The child exits 0 and the read names the red advisory check —
+    # the outcome is the green transition (READY_FOR_MERGE, no fixer,
+    # no fixup attempt) plus one NOTE naming the check.
+    world = make_world(tmp_path)
+    _ship_children(world)
+    world.script_reconcile_uptodate()
+    world.script_watch_green(advisory=ADVISORY_FAIL_ROW)
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    assert outcome.verdict is Verdict.PARKED
+    assert world.agent.spawn_count("fixer") == 0
+    row = get_run(world.ledger, outcome.run_id)
+    assert row is not None
+    assert row.fixup_attempts == 0
+    notes = _notes_of(world, "dispatch.watch")
+    assert [(note.data["outcome"], note.data["advisory_failed"]) for note in notes] == [
+        ("green", ["Code Coverage"])
+    ]
+
+
+def test_watch_with_an_unreadable_ruleset_counts_every_check(tmp_path: Path) -> None:
+    # An unreadable ruleset is not a park: the filter is unknown (no
+    # --required flag — every check deciding, the pre-#2521 behaviour)
+    # and one NOTE records the fact; the walk proceeds unchanged.
+    world = make_world(tmp_path)
+    world.runner.standing(list(ruleset_list_argv()), transport_failure())
+    _ship_children(world)
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    wait, read = _watch_children(world)
+    assert "--required" not in wait
+    assert "--required" not in read
+    notes = _notes_of(world, "dispatch.watch")
+    assert [note.data["required_contexts"] for note in notes] == ["unknown"]
+
+
+def test_fixup_task_ignores_a_failed_advisory_check(tmp_path: Path) -> None:
+    # The conflict route with a red advisory check beside it: the fixup
+    # round's task read counts the REQUIRED checks only, so the task is
+    # the rebase one — no failure bundle is built (no diffstat read).
+    world = make_world(tmp_path)
+    world.agent.playbooks[("fixer", 1)] = AgentPlaybook(final_text="rebased by hand")
+    _ship_children(world, trailing_pulls=0)
+    world.script_reconcile_uptodate()
+    world.script_bash(FakeResult(returncode=3, stdout=b"behind\n"))
+    world.script_status()
+    world.script_reconcile_dirty()
+    world.script_status(advisory=ADVISORY_FAIL_ROW)  # the fixup task's read
+    world.script_pull()  # the fixer prompt's pull
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    world.script_pull()
+    outcome = run_dispatch(world.seams, _spec(world))
+    assert outcome.state is RunState.READY_FOR_MERGE
+    assert world.agent.spawn_count("fixer") == 1
+    assert [argv for argv in world.runner.calls if "changedFiles" in argv] == []
+    # The status reads in order: the entry reconcile, the watch's
+    # follow-up, the DIRTY re-entry reconcile, the fixup task's, the
+    # post-fixup reconcile and watch read — the reconciles read the merge
+    # state only and carry no filter; every deciding read carries it.
+    status_reads = [
+        argv
+        for argv in world.runner.calls
+        if argv[:2] == ["bash", str(world.seams.script)] and argv[2] == "status"
+    ]
+    assert [argv[-2:] for argv in status_reads] == [
+        ["2399", "--json"],
+        ["--required", "CI"],
+        ["2399", "--json"],
+        ["--required", "CI"],
+        ["2399", "--json"],
+        ["--required", "CI"],
+    ]
 
 
 def test_crash_records_failed_before_reraising(tmp_path: Path) -> None:
@@ -1255,7 +1355,7 @@ def test_merge_dirty_base_becomes_fixup(tmp_path: Path) -> None:
     # reports DIRTY and the fixup round takes over (D5 + the 2027-01-01
     # conflict-only reconcile).
     world.script_status(merge_state="BEHIND")
-    _merge_draft_and_rulesets(world)
+    _merge_guard_children(world)
     world.script_reconcile_dirty()
     # The fixup round: pr_status (no failed checks → the rebase task).
     world.script_status()
@@ -1292,14 +1392,12 @@ def _park_notes(world: World) -> list[Event]:
     ]
 
 
-def _merge_draft_and_rulesets(world: World) -> None:
+def _merge_guard_children(world: World) -> None:
+    """The merge guard's queued ``gh`` children: the draft/labels read
+    and the main-CI listing. The ruleset read is the world's standing
+    answer (``World.answer_rulesets``), not a queued child."""
     world.script_gh(
         FakeResult(returncode=0, stdout=json.dumps({"isDraft": False}).encode()),
-        api_ok(b'[{"id": 1, "enforcement": "active", "target": "branch"}]'),
-        api_ok(
-            b'{"rules": [{"type": "required_status_checks",'
-            b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
-        ),
         FakeResult(returncode=0, stdout=json.dumps([world.green_main_run()]).encode()),
     )
 
@@ -1379,7 +1477,7 @@ def test_merge_child_failure_with_merged_readback_never_reissues(tmp_path: Path)
     world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
-    _merge_draft_and_rulesets(world)
+    _merge_guard_children(world)
     world.script_gh(
         FakeResult(returncode=1, stderr=b"refused"),  # the merge child
         FakeResult(
@@ -1411,13 +1509,13 @@ def test_merge_guard_refusal_after_reevaluation_is_typed_failure(tmp_path: Path)
     world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
-    _merge_draft_and_rulesets(world)
+    _merge_guard_children(world)
     world.script_gh(
         FakeResult(returncode=1, stderr=b"refused"),  # the merge child
         FakeResult(returncode=0, stdout=json.dumps({"state": "OPEN"}).encode()),  # read-back
     )
     world.script_status(check="FAIL")  # the re-evaluation's fresh snapshot
-    _merge_draft_and_rulesets(world)
+    _merge_guard_children(world)
     outcome = run_dispatch(world.seams, _spec(world, no_merge=False))
     assert outcome.state is RunState.FAILED
     assert outcome.error_reason == "merge_refused:ChecksFailing"
@@ -2174,7 +2272,7 @@ def test_merge_late_behind_reenters_and_merges_at_the_pinned_head(tmp_path: Path
     # before any merge call; the re-entry reconcile then re-reads the
     # base (D5: _merge never rebases inline).
     world.script_status(merge_state="BEHIND")
-    _merge_draft_and_rulesets(world)
+    _merge_guard_children(world)
     world.script_reconcile_uptodate()
     world.script_watch_green()
     world.script_merge_children(_MERGE_SHA)
@@ -2321,11 +2419,6 @@ def test_main_red_waits_then_parks_after_the_limit(tmp_path: Path) -> None:
         world.script_status()  # the merge snapshot
         world.script_gh(
             FakeResult(returncode=0, stdout=json.dumps({"isDraft": False}).encode()),
-            api_ok(b'[{"id": 1, "enforcement": "active", "target": "branch"}]'),
-            api_ok(
-                b'{"rules": [{"type": "required_status_checks",'
-                b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
-            ),
             FakeResult(returncode=0, stdout=json.dumps([world.red_main_run()]).encode()),
         )
     world.script_pull()  # the park's lenient URL read
@@ -2362,11 +2455,6 @@ def test_main_red_single_wait_then_a_green_run_merges(tmp_path: Path) -> None:
     world.script_status()  # the merge snapshot
     world.script_gh(
         FakeResult(returncode=0, stdout=json.dumps({"isDraft": False}).encode()),
-        api_ok(b'[{"id": 1, "enforcement": "active", "target": "branch"}]'),
-        api_ok(
-            b'{"rules": [{"type": "required_status_checks",'
-            b' "parameters": {"required_status_checks": [{"context": "CI"}]}}]}'
-        ),
         FakeResult(returncode=0, stdout=json.dumps([world.red_main_run()]).encode()),
     )
     # The re-entered pass: reconcile, watch, and a green run listing.

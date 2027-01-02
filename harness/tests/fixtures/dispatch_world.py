@@ -31,6 +31,7 @@ from pathlib import Path
 from conftest import RecordingSleeper
 
 from fixtures.agent_runner import AgentPlaybook, ScriptedAgentRunner
+from fixtures.gh_json import api_ok, ruleset_detail_json, ruleset_list_json, ruleset_list_row
 from fixtures.git_repo import git, git_out, make_repo_pair
 from fixtures.intercept import InterceptRunner
 from harness.cache.target_dir import resolve_slug, resolve_target_dir
@@ -38,12 +39,20 @@ from harness.clock import FrozenClock
 from harness.dispatch.ledger import connect, migrate
 from harness.dispatch.orchestrator import Seams
 from harness.gh.client import GhClient
+from harness.gh.rulesets import ruleset_detail_argv, ruleset_list_argv
 from harness.issues import store as issues_store
 from harness.logstore import EventStore
 from harness.runner import FakeResult
 from harness.worktrees.lifecycle import create
 
 _NOW = datetime(2026, 12, 30, 12, 0, 0, tzinfo=UTC)
+
+#: One FAILed ADVISORY check row (#2521): the ruleset does not require
+#: it; the script lists it and tallies it under ``advisory``.
+ADVISORY_FAIL_ROW = (
+    '{"class": "FAIL", "name": "Code Coverage", "durationSeconds": 10,'
+    ' "url": null, "required": false}'
+)
 
 #: The fixture dispatch plan: one chunk heading (the branch the world
 #: runs on), the prompts the stage loop assembles from.
@@ -299,18 +308,26 @@ class World:
         except AssertionError:
             return "0" * 40
 
-    def script_status(self, *, check: str = "PASS", merge_state: str = "CLEAN") -> None:
+    def script_status(
+        self,
+        *,
+        check: str = "PASS",
+        merge_state: str = "CLEAN",
+        advisory: str = "",
+    ) -> None:
         """One green/failed status read, resolved lazily (optionally
-        with a non-CLEAN merge state — the merge guard's BEHIND path)."""
+        with a non-CLEAN merge state — the merge guard's BEHIND path;
+        ``advisory`` appends advisory check rows beside the required
+        ``CI`` one — ``ADVISORY_FAIL_ROW`` models a red advisory
+        check)."""
+        rows = f'{{"class": "{check}", "name": "CI", "durationSeconds": 10, "url": null}}'
+        if advisory:
+            rows = f"{rows}, {advisory}"
         self.runner.append_lazy(
             "bash",
             lambda: FakeResult(
                 returncode=0,
-                stdout=self.status_document(
-                    f'{{"class": "{check}", "name": "CI", "durationSeconds": 10, "url": null}}',
-                    self._current_head(),
-                    merge_state=merge_state,
-                ),
+                stdout=self.status_document(rows, self._current_head(), merge_state=merge_state),
             ),
         )
 
@@ -346,24 +363,52 @@ class World:
     ) -> bytes:
         """The pr-watch.sh wire shape (fixtures.pr_watch_json's layout),
         with the counts derived from the check rows exactly as the
-        script's tally loop derives them."""
+        script's tally loops derive them: the REQUIRED rows under
+        ``counts``, the advisory ones (``"required": false``) under
+        ``advisory`` (#2521)."""
+
+        def tally(rows: list[str]) -> str:
+            counts = ", ".join(
+                f'"{key}": {sum(f'"class":"{cls}"' in row.replace(" ", "") for row in rows)}'
+                for key, cls in (("pass", "PASS"), ("fail", "FAIL"), ("pending", "PENDING"))
+            )
+            return "{" + counts + ', "skip": 0}'
+
         rows = [row for row in checks.split("}, {") if row]
-        passed = sum('"class": "PASS"' in row for row in rows)
-        failed = sum('"class": "FAIL"' in row for row in rows)
-        pending = sum('"class": "PENDING"' in row for row in rows)
+        required = [row for row in rows if '"required": false' not in row]
+        advisory = [row for row in rows if '"required": false' in row]
         doc = (
             '{"pr": "2399", "state": "OPEN", "mergeStateStatus": "' + merge_state + '",'
             ' "behind": false, "headRefName": "dx/fixture-chunk",'
             ' "baseRefName": "main", "headRefOid": "' + head_oid + '",'
-            f' "counts": {{"pass": {passed}, "fail": {failed}, "pending": {pending}, "skip": 0}},'
+            f' "counts": {tally(required)}, "advisory": {tally(advisory)},'
             f' "checks": [{checks}], "failedExcerpts": [{failed_excerpts}]}}'
         )
         return doc.encode()
 
-    def script_watch_green(self) -> None:
-        """The wait child exits 0; the status read is green."""
+    def answer_rulesets(self, *contexts: str) -> None:
+        """The fake repository's ruleset — a standing answer, not a
+        queued child: the watch's required-contexts filter and the merge
+        verb's guard read it wherever the walk stands (D11; the watch
+        since #2521), so it must not depend on the ``gh`` queue's
+        order. ``*contexts`` are the required check contexts (empty: an
+        active ruleset requiring nothing — every check advisory)."""
+        self.runner.standing(
+            list(ruleset_list_argv()),
+            api_ok(ruleset_list_json(ruleset_list_row(ruleset_id=1))),
+        )
+        self.runner.standing(
+            list(ruleset_detail_argv(1)),
+            api_ok(ruleset_detail_json(ruleset_id=1, contexts=list(contexts))),
+        )
+
+    def script_watch_green(self, *, advisory: str = "") -> None:
+        """The wait child exits 0 (its tallies are the required checks'
+        — an advisory PENDING does not hold it, a FAILed one does not
+        fail it, #2521); the status read is green, optionally beside
+        advisory rows."""
         self.script_bash(FakeResult(returncode=0, stdout=b"all green\n"))
-        self.script_status()
+        self.script_status(advisory=advisory)
 
     def script_watch_failing(self) -> None:
         """The wait child exits 1 (a check failed); the status read
@@ -518,5 +563,6 @@ def make_world(
         killer=killer,
     )
     world.seams.meminfo_path.write_text("MemAvailable:       16777216 kB\n", encoding="utf-8")
+    world.answer_rulesets("CI")
     hooks.world = world
     return world

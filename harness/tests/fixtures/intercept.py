@@ -53,6 +53,14 @@ class InterceptRunner:
         self.calls: list[list[str]] = []
         self.cwds: list[Path | None] = []
         self._scripted: dict[str, _ScriptedQueue] = {}
+        self._standing: dict[tuple[str, ...], FakeResult] = {}
+
+    def standing(self, argv: Sequence[str], result: FakeResult) -> None:
+        """Answer ``argv`` (exact match) with ``result`` on every call —
+        a standing fact of the fake world (the repository's ruleset),
+        served before and consumed by no prefix queue, so the queue's
+        order models the other children only."""
+        self._standing[tuple(argv)] = result
 
     def script(self, prefix: str, results: Sequence[FakeResult]) -> None:
         """Script ``results`` for children whose ``argv[0]`` equals
@@ -91,6 +99,14 @@ class InterceptRunner:
     def run(self, argv: Sequence[str], *, cwd: Path | None = None) -> RunResult:
         self.calls.append(list(argv))
         self.cwds.append(cwd)
+        standing = self._standing.get(tuple(argv))
+        if standing is not None:
+            return RunResult(
+                argv=tuple(argv),
+                returncode=standing.returncode,
+                stdout=standing.stdout,
+                stderr=standing.stderr,
+            )
         scripted = self._scripted.get(argv[0])
         if scripted is not None:
             if not scripted:
