@@ -17,6 +17,7 @@ from harness.worktrees.leases import (
     lease_path,
     load_lease,
     mint_lease,
+    release_lease,
     save_lease,
 )
 
@@ -124,3 +125,23 @@ def test_corrupt_lease_file_is_not_live_and_not_an_error(tmp_path: Path) -> None
     assert lease_is_live(no_schema, proc) is False
     missing = tmp_path / "leases" / "absent.json"
     assert lease_is_live(missing, proc) is False
+
+
+def test_release_lease_removes_and_reports(tmp_path: Path) -> None:
+    # Releasing one's own ticket (plan D6): the file is gone and the
+    # report says so; a second release reports nothing removed.
+    save_lease(
+        tmp_path,
+        "queue-1",
+        Lease(
+            run_id="queue-1",
+            stage=0,
+            pid=4242,
+            boot_id="boot-a",
+            startticks=777,
+            heartbeat_at=_NOW.now().isoformat(),
+        ),
+    )
+    assert release_lease(tmp_path, "queue-1") is True
+    assert not lease_path(tmp_path, "queue-1").exists()
+    assert release_lease(tmp_path, "queue-1") is False

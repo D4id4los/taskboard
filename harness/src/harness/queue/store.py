@@ -247,6 +247,7 @@ class BatchPatch:
     pr: int | None = None
     head_sha: str | None = None
     tips: tuple[str, ...] | None = None
+    base_sha: str | None = None
     evidence_run_id: int | None = None
     note: str | None = None
     next_since: datetime | None = None
@@ -305,6 +306,8 @@ def transition_batch(
         fields.append(("head_sha", patch.head_sha))
     if patch.tips is not None:
         fields.append(("tips_json", json.dumps(list(patch.tips))))
+    if patch.base_sha is not None:
+        fields.append(("base_sha", patch.base_sha))
     if patch.evidence_run_id is not None:
         fields.append(("evidence_run_id", patch.evidence_run_id))
     if patch.note is not None:
@@ -666,18 +669,54 @@ def advance_turn(
 
 
 def eject_entry(
-    conn: sqlite3.Connection, pr: int, *, reason: str, detail: str, clock: Clock
+    conn: sqlite3.Connection,
+    pr: int,
+    *,
+    reason: str,
+    detail: str,
+    clock: Clock,
+    leave_batch: bool = False,
 ) -> bool:
     """A member's ejection with its evidence (design D4's conflict
-    row, D6's turn refusal): the entry moves ``batched -> ejected``."""
+    row, D6's turn refusal): the entry moves ``batched -> ejected``.
+    ``leave_batch`` also clears its assignment — the ejection of a
+    member whose batch goes on without it (chunk-2 plan §15): a batch's
+    ``members_of`` is then exactly the members still in it, which the
+    count-based rules (the red-batch rule) assume."""
     return transition_entry(
         conn,
         pr,
         sources=frozenset({EntryState.BATCHED}),
         target=EntryState.EJECTED,
         clock=clock,
-        patch=EntryPatch(eject_reason=reason, eject_detail=detail),
+        patch=EntryPatch(eject_reason=reason, eject_detail=detail, leave_batch=leave_batch),
     )
+
+
+def renumber_members(
+    conn: sqlite3.Connection, batch_id: int, prs: Sequence[int], *, clock: Clock
+) -> int:
+    """Positions follow the picked order once a member left a batch that
+    goes on (chunk-2 plan §15): the *i*-th named PR takes position *i*,
+    so ``position`` stays the index into ``tips`` (design §5's DDL) and
+    the turn, which starts at 1, never waits on a departed member. Only
+    batched members of this batch move; the count of rows that did is
+    returned — fewer than named means the batch changed underneath."""
+    stamp = clock.now().isoformat()
+    _begin(conn)
+    moved = 0
+    try:
+        for position, pr in enumerate(prs, start=1):
+            moved += conn.execute(
+                "UPDATE queue_entry SET position = ?, updated_at = ? "
+                "WHERE pr = ? AND batch_id = ? AND state = ?",
+                (position, stamp, pr, batch_id, EntryState.BATCHED.value),
+            ).rowcount
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+    return moved
 
 
 def set_finalize_pending(conn: sqlite3.Connection, batch_id: int, *, clock: Clock) -> bool:
