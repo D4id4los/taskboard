@@ -75,6 +75,11 @@
 #      `minted=` field must not kill the status query — exit 0, the
 #      summary still reads 1 waiting / 0 stale, the entry renders the
 #      absent field verbatim as empty
+#  14  status_contract_line_tracks_the_lock *  the --status machine
+#      contract (#2411): exactly one
+#      "run-quality-gates: lock is FREE|HELD: <lock>" line per report —
+#      prefix, state and the fixture lock's own path — free then held
+#      on ONE fixture (hold_lock proven under a deadline, then joined)
 #
 # Bite-proof (measured 2026-12-22, plan §2 facts 7a/7b/7d + the
 # review probe): reverting the chunk commit re-reddens the fixture,
@@ -322,6 +327,33 @@ lock_released() { # lock_released <lock_file> — the holder's death actually
   # any handoff await, or a stuck holder would masquerade as an ordering
   # failure)
   flock -n "$1" true 2>/dev/null
+}
+
+lock_held() { # lock_held <lock_file> — a non-blocking probe must FAIL (the
+  # gate's own --status probe, run test-side): the hold is real
+  ! flock -n "$1" true 2>/dev/null
+}
+
+assert_status_contract() { # assert_status_contract <tag> <FREE|HELD> <lock_file> <ctx>
+  # — the captured --status run <tag> exited 0, and its stdout carries
+  # exactly one "run-quality-gates: lock is <state>: <lock_file>" line
+  # (#2411). The count matters: harness/src/harness/gates/status.py takes
+  # the FIRST "lock is FREE|HELD: <path>" match, so a second or missing
+  # contract line is producer drift this row must catch.
+  local tag=$1 state=$2 lock=$3 ctx=$4 out="$scratch/out/$1.out" lines
+  if [[ "$(<"$scratch/out/$tag.status")" -ne 0 ]]; then
+    dump_logs "$tag"
+    fail "$ctx: --status exit $(<"$scratch/out/$tag.status"), want 0 (a status query never refuses)"
+  fi
+  if ! grep -qF "run-quality-gates: lock is $state: $lock" "$out"; then
+    dump_logs "$tag"
+    fail "$ctx: no 'run-quality-gates: lock is $state: <lock>' contract line in --status output"
+  fi
+  lines="$(grep -cE '^run-quality-gates: lock is (FREE|HELD): ' "$out" || true)"
+  if [[ "$lines" -ne 1 ]]; then
+    dump_logs "$tag"
+    fail "$ctx: $lines contract lines in --status output, want exactly 1"
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -706,4 +738,30 @@ grep -qF "t0000000011 pid=$$ minted=" "$scratch/out/statusmint.out" \
   || { dump_logs statusmint; fail "$name: no entry line rendering the absent minted field verbatim (empty)"; }
 echo "ok 13 - $name"
 
-echo "run-quality-gates arrival-order fixture: 13/13 ok"
+# ---------------------------------------------------------------------------
+# 14. * The --status machine contract line (#2411): the report carries
+#     EXACTLY ONE "run-quality-gates: lock is FREE|HELD: <lock>" line —
+#     prefix, state and the fixture lock's own path — and the state
+#     flips with the lock. One fixture repo, free then held: the hold is
+#     the hold_lock holder, proven before the second query by the gate's
+#     own non-blocking probe under a deadline (no fixed sleep), and the
+#     holder is joined with the release proven. The held query costs the
+#     script's own ~1s #1110 liveness probe; the row adds no sleep.
+# ---------------------------------------------------------------------------
+name=status_contract_line_tracks_the_lock
+repo="$(new_fixture_repo statusline)"
+lock="$(lock_of "$repo")"
+run_gate_sync "$repo" statusline-free --status
+assert_status_contract statusline-free FREE "$lock" "$name (free)"
+hold_lock "$lock"
+bg_pids+=("$holder_pid")
+await 5 "holder took the flock ($name)" lock_held "$lock" \
+  || fail "$name: the holder never took the flock on $lock"
+run_gate_sync "$repo" statusline-held --status
+assert_status_contract statusline-held HELD "$lock" "$name (held)"
+stop_bg "$holder_pid"
+await 5 "holder release proven ($name)" lock_released "$lock" \
+  || fail "$name: the joined holder did not release the lock"
+echo "ok 14 - $name"
+
+echo "run-quality-gates arrival-order fixture: 14/14 ok"
