@@ -107,12 +107,15 @@ entry and the merges-into-`main` read are chunk 4's (#2508).
 6. `GhClient.call_ok(argv, *, write)` (`gh/client.py:229-233`) is the
    no-output write carrier; `request_file(client, payload)` (`:364-374`)
    writes a canonical-JSON body under `<home>/tmp/` — the package's
-   no-body-in-argv rule. `pr_close_argv(pr)` (chunk 2) is
-   `["gh", "pr", "close", str(pr), "--repo", REPOSITORY_SLUG,
-   "--delete-branch"]`; `retire_batch_pr(seams, batch, *, body_path |
-   None)` (chunk 2) closes a batch PR and deletes the local `queue/<n>`
-   branch behind the `QUEUE_BRANCH_PREFIX` guard, and is what `queue
-   abort` and the split call.
+   no-body-in-argv rule. `pr_close_argv(pr)` (chunk 2,
+   `gh/pulls.py`) is `["gh", "pr", "close", str(pr), "--repo",
+   REPOSITORY_SLUG, "--delete-branch"]`; `retire_batch_pr(seams, batch)
+   -> None` (chunk 2, `queue/retire.py`) closes an OPEN batch PR (every
+   close failure a NOTE) and deletes the local `queue/<n>` branch behind
+   the `QUEUE_BRANCH_PREFIX` guard (the delete always runs), and is what
+   `queue abort` and the split call; chunk 2 carries NO closing comment —
+   D17 widens the function with a `body_path: Path | None = None`
+   keyword (re-verified against the landed chunk 2, 2027-01-02).
 7. `log_run_event(conn, store, clock, *, kind, data, run_id=None, …)`
    (`dispatch/ledger.py:898`) appends to the logstore and mirrors into
    the ledger's `event` table; the queue's NOTEs ride it with
@@ -323,12 +326,11 @@ the existing evidence NOTE (`action="evidence"`) gains
 otherwise byte-identical to chunk 2's). `Failing` arrives only for a
 required failure (the script's tallies are the required checks'), so
 the outcome table is unchanged. Nothing else in `advance.py` moves.
-Tests (in chunk 2's `tests/test_queue_advance.py`, or the file the
-landed code keeps the evidence tests in — `tests/test_queue_evidence.py`
-if that is where they live): the two ruleset argvs are answered as a
-standing answer on the `InterceptRunner` (`runner.standing(argv,
-result)`, the dispatch world fixture's pattern — one helper in the
-test module, never per test); `test_await_evidence_passes_the_rulesets_required_contexts`
+Tests (in chunk 2's `tests/test_queue_evidence.py`, where its evidence
+tests live — re-verified against the landed chunk 2): the two ruleset
+argvs are answered as a standing answer on the `InterceptRunner`
+(`runner.standing(argv, result)`, the dispatch world fixture's pattern
+since #2526 — one helper in the test module, never per test); `test_await_evidence_passes_the_rulesets_required_contexts`
 (both verb children's argv end `--required CI`; no NOTE on a clean
 green), `test_await_evidence_green_with_a_failed_advisory_check_is_green`
 (`Green` evidence outcome; the NOTE carries the names; no red rule),
