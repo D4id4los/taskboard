@@ -9,6 +9,7 @@ child argvs — never message text.
 
 import json
 import signal
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -22,7 +23,7 @@ from fixtures.dispatch_world import (
 )
 from fixtures.gh_json import api_ok
 
-from harness.config import FIXUP_MAX_ATTEMPTS
+from harness.config import FIXUP_MAX_ATTEMPTS, ROSTER
 from harness.dispatch.ledger import (
     RunState,
     get_or_create_run,
@@ -285,6 +286,24 @@ def test_happy_path_parks_at_ready_for_merge_with_no_merge(tmp_path: Path) -> No
     assert links == [(outcome.run_id, "9", ISSUE)]
     # The orchestrator shipped (D2, ruling Q5/#2461): the argv pins.
     _ship_argv_pins(world)
+
+
+def test_roster_variant_override_reaches_the_spawn(tmp_path: Path) -> None:
+    # The operator's harness config lowers a kind's reasoning variant on
+    # this machine (#2518): the override rides the seams to the spawn
+    # site and touches nothing else — the model, and every kind the
+    # table does not name, stay the committed roster's.
+    world = make_world(tmp_path)
+    _ship_children(world)
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    seams = replace(world.seams, roster_variants={"implementer": "medium"})
+    run_dispatch(seams, _spec(world))
+    implementer = world.agent.calls_of("implementer")[0]
+    assert implementer.variant == "medium"
+    assert implementer.model == ROSTER["implementer"].model
+    assert world.agent.calls_of("planner")[0].variant == "high"
+    assert world.agent.calls_of("reviewer")[0].variant == "high"
 
 
 def test_happy_path_merges_tears_down_closes(tmp_path: Path) -> None:

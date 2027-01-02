@@ -291,7 +291,13 @@ pay-as-you-go key) refuses a Coding Plan endpoint *by construction*
 no transport object ever exists for one). The provider file
 `<harness home>/config.toml` is the whole llm seam (`llm/providers.py`);
 `key_file`, when configured, must exist with mode 0600 and its content
-is never logged.
+is never logged. Its optional `[roster]` table overrides a stage kind's
+reasoning variant on this machine — `planner`/`implementer`/`reviewer`/
+`fixer` = a `--variant` name — and nothing else: the model and the
+agent file stay the committed roster's (`harness/config.py: ROSTER`,
+the operator's ruling), and a kind the roster does not know is
+`ConfigInvalid` at load (#2518: a model whose `high` bursts end turns
+empty is lowered locally, not by editing the ruling).
 
 - `llm probe` — the capability evidence: one row per backend × model ×
   rung with the exact request body (HTTP rungs) or the exact argv

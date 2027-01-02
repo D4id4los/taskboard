@@ -2004,7 +2004,9 @@ def _dispatch_seams(
 ) -> tuple[OrchestratorSeams, sqlite3.Connection, sqlite3.Connection]:
     """The orchestrator's seams over the CLI's: the ledger opened and
     migrated (the caller closes it), the opencode runner the default
-    (the plan §2 verdict; the zcode runner ships beside it)."""
+    (the plan §2 verdict; the zcode runner ships beside it), and the
+    provider file's roster overrides (a malformed file stops the verbs
+    here, exit 5 — as it does for every llm verb)."""
     home = harness_home(seams.env)
     store = EventStore(home=home)
     ledger = dispatch_ledger.connect(home / dispatch_ledger.LEDGER_DB_NAME)
@@ -2029,6 +2031,7 @@ def _dispatch_seams(
         script=script_path(seams.runner, "pr-watch.sh"),
         target_env={},
         issues_conn=issues_conn,
+        roster_variants=dict(load_provider_config(seams.env).roster_variants),
     )
     return orchestrator, ledger, issues_conn
 

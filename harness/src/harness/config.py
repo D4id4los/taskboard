@@ -9,7 +9,7 @@ is reachable through ``/home/viktoria/src/taskboard``).
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from harness import __version__
@@ -165,6 +165,18 @@ ROSTER: dict[str, RosterEntry] = {
         variant="high",
     ),
 }
+
+
+def roster_for(kind: str, overrides: Mapping[str, str] | None = None) -> RosterEntry:
+    """The roster entry a stage runs on: the committed entry, its
+    reasoning variant replaced when the operator's harness config
+    overrides it for this machine (``[roster]`` in ``config.toml`` —
+    #2518: a model whose ``high`` bursts end turns empty is lowered
+    locally). The model and the agent file stay the ruling's. An unknown
+    kind raises ``KeyError``, as the bare table lookup always did."""
+    entry = ROSTER[kind]
+    variant = (overrides or {}).get(kind)
+    return entry if variant is None else replace(entry, variant=variant)
 
 
 @dataclass(frozen=True)

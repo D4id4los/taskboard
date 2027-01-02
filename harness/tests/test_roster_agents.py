@@ -19,7 +19,7 @@ from pathlib import Path
 
 import yaml
 
-from harness.config import ROSTER
+from harness.config import ROSTER, roster_for
 
 _ROSTER_DIR = Path(__file__).resolve().parents[2] / ".opencode" / "agents"
 
@@ -80,6 +80,27 @@ def test_roster_table_maps_kinds() -> None:
         assert entry.agent_id == f"harness-{kind}"
         assert entry.model == _Q4_MODELS[kind]
         assert entry.variant == "high"
+
+
+def test_roster_for_without_an_override_is_the_committed_entry() -> None:
+    # No table, an empty table, a table naming only other kinds: the
+    # ruling's entry itself, for every kind.
+    for kind, entry in ROSTER.items():
+        assert roster_for(kind) == entry
+        assert roster_for(kind, None) == entry
+        others = {other: "low" for other in ROSTER if other != kind}
+        assert roster_for(kind, others) == entry
+
+
+def test_roster_for_replaces_only_the_variant() -> None:
+    # The local override (#2518) moves the reasoning variant and nothing
+    # else: the agent file and the model stay the ruling's, and the
+    # committed table is not mutated.
+    lowered = roster_for("implementer", {"implementer": "medium"})
+    assert lowered.variant == "medium"
+    assert lowered.agent_id == ROSTER["implementer"].agent_id
+    assert lowered.model == ROSTER["implementer"].model
+    assert ROSTER["implementer"].variant == "high"
 
 
 def test_roster_permission_is_the_classic_map_opencode_reads() -> None:
