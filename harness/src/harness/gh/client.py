@@ -346,6 +346,21 @@ def required_str(row: Mapping[str, object], key: str) -> str:
     raise Transport(f"gh row field {key!r} is not a string")
 
 
+def aware_instant(value: object, key: str) -> datetime:
+    """An aware ISO-8601 instant from a ``gh`` row's ``key`` cell
+    (D2.15's law): a missing, naive or unparseable cell is wire drift —
+    :class:`Transport`, never a guess."""
+    if not isinstance(value, str):
+        raise Transport(f"gh row field {key!r} is not a string")
+    try:
+        instant = datetime.fromisoformat(value)
+    except ValueError as error:
+        raise Transport(f"gh row field {key!r} is not an ISO instant: {error}") from error
+    if instant.tzinfo is None:
+        raise Transport(f"gh row field {key!r} is a naive instant")
+    return instant
+
+
 def rows_of(payload: object, cause: str) -> list[dict[str, object]]:
     """The object rows of a CLI ``--json`` array, failing loudly on wire drift."""
     if not isinstance(payload, list):

@@ -11,6 +11,7 @@ Covers:
 from __future__ import annotations
 
 import json
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -18,7 +19,6 @@ import pytest
 from conftest import RecordingSleeper
 from fixtures.clocks import AdvancingClock
 from fixtures.gh_json import cli_json, transport_failure
-from fixtures.git_repo import git, git_out, make_repo_pair
 
 from harness.clock import Clock
 from harness.dispatch.ledger import connect, migrate
@@ -34,9 +34,8 @@ from harness.queue.facts import (
     read_snapshot,
     window_saturated,
 )
-from harness.queue.rows import EntryState
 from harness.queue.seams import QueueSeams
-from harness.queue.store import enqueue, form_batch
+from harness.queue.store import batch_in_flight, enqueue, form_batch
 from harness.runner import FakeResult, FakeRunner
 
 
@@ -360,54 +359,13 @@ def test_ci_pull_runs_and_merged_pulls_wire_reads_and_failures(
         merged_pulls(fail_client)
 
 
-def test_read_snapshot_assembles_batch_waiting_merges_and_saturation(
-    tmp_path: Path,
-) -> None:
-    repo, _remote = make_repo_pair(tmp_path)
-    head_sha = git_out("rev-parse", "HEAD", cwd=repo)
-    conn = connect(tmp_path / "ledger.db")
-    migrate(conn)
-    clock = AdvancingClock(datetime(2027, 1, 2, 9, 0, 0, tzinfo=UTC), step=timedelta(seconds=1))
-    e1, _ = enqueue(
-        conn,
-        pr=10,
-        branch="feat/one",
-        head_sha=head_sha,
-        evidence_run_id=100,
-        evidence_started_at=datetime(2027, 1, 2, 8, 50, 0, tzinfo=UTC),
-        run_id="run-1",
-        singleton=False,
-        clock=clock,
-    )
-    form_batch(conn, members=[e1], base_sha=head_sha, clock=clock)
-    enqueue(
-        conn,
-        pr=11,
-        branch="feat/two",
-        head_sha=head_sha,
-        evidence_run_id=101,
-        evidence_started_at=datetime(2027, 1, 2, 8, 55, 0, tzinfo=UTC),
-        run_id="run-2",
-        singleton=False,
-        clock=clock,
-    )
-
-    runner = FakeRunner(
-        [
-            FakeResult(
-                returncode=0,
-                stdout=cli_json(
-                    {
-                        "number": 9,
-                        "mergedAt": "2027-01-02T08:40:00Z",
-                        "headRefOid": head_sha,
-                    }
-                ),
-            )
-        ]
-    )
-    seams = QueueSeams(
-        main_checkout=repo,
+def _queue_seams(
+    runner: FakeRunner, conn: sqlite3.Connection, clock: Clock, tmp_path: Path
+) -> QueueSeams:
+    """``QueueSeams`` over a scripted runner and the given ledger; the
+    snapshot reads nothing else."""
+    return QueueSeams(
+        main_checkout=tmp_path,
         runner=runner,
         client=_client(runner, tmp_path / "ev", clock, RecordingSleeper()),
         ledger=conn,
@@ -420,51 +378,70 @@ def test_read_snapshot_assembles_batch_waiting_merges_and_saturation(
         proc_root=tmp_path / "proc",
     )
 
-    snapshot = read_snapshot(
-        seams,
-        evidence_started_at=datetime(2027, 1, 2, 8, 50, 0, tzinfo=UTC),
-    )
-    assert isinstance(snapshot, QueueSnapshot)
-    assert snapshot.batch is not None
-    assert snapshot.batch.batch_id == 1
-    assert snapshot.waiting == (11,)
-    assert snapshot.merges == (
-        MergeEvent(pr=9, merged_at=datetime(2027, 1, 2, 8, 40, 0, tzinfo=UTC)),
-    )
-    assert snapshot.main is None
 
-    # Saturation: full window with oldest merge strictly after evidence start
-    # appends a sentinel at evidence_started_at so nothing_merged_since is False.
-    base_ts = datetime(2027, 1, 2, 8, 51, 0, tzinfo=UTC)
-    saturated_rows = [
-        {
-            "number": 200 + i,
-            "mergedAt": (base_ts + timedelta(seconds=i * 10)).isoformat().replace("+00:00", "Z"),
-            "headRefOid": head_sha,
-        }
+def _merged_row(number: int, merged_at: datetime) -> dict[str, object]:
+    return {"number": number, "mergedAt": merged_at.isoformat(), "headRefOid": "e" * 40}
+
+
+def test_read_snapshot_assembles_batch_waiting_merges_and_saturation(tmp_path: Path) -> None:
+    """D4: the snapshot carries the in-flight batch, the waiting PRs in
+    readiness order and GitHub's merges; a window saturated strictly
+    after the evidence start appends the sentinel at that instant."""
+    conn = connect(tmp_path / "ledger.db")
+    migrate(conn)
+    clock = AdvancingClock(datetime(2027, 1, 2, 9, 0, 0, tzinfo=UTC), step=timedelta(seconds=1))
+    ev_start = datetime(2027, 1, 2, 8, 50, 0, tzinfo=UTC)
+    batched, _ = enqueue(
+        conn,
+        pr=10,
+        branch="feat/one",
+        head_sha="a" * 40,
+        evidence_run_id=100,
+        evidence_started_at=ev_start,
+        run_id="run-1",
+        singleton=False,
+        clock=clock,
+    )
+    form_batch(conn, members=[batched], base_sha="a" * 40, clock=clock)
+    enqueue(
+        conn,
+        pr=11,
+        branch="feat/two",
+        head_sha="b" * 40,
+        evidence_run_id=101,
+        evidence_started_at=datetime(2027, 1, 2, 8, 55, 0, tzinfo=UTC),
+        run_id="run-2",
+        singleton=False,
+        clock=clock,
+    )
+
+    earlier = datetime(2027, 1, 2, 8, 40, 0, tzinfo=UTC)
+    runner = FakeRunner([FakeResult(returncode=0, stdout=cli_json(_merged_row(9, earlier)))])
+    snapshot = read_snapshot(
+        _queue_seams(runner, conn, clock, tmp_path), evidence_started_at=ev_start
+    )
+    assert snapshot == QueueSnapshot(
+        batch=batch_in_flight(conn),
+        waiting=(11,),
+        merges=(MergeEvent(pr=9, merged_at=earlier),),
+        main=None,
+    )
+
+    # The whole window (MERGED_PULLS_LIMIT merges) sits after the
+    # evidence start: the sentinel at that instant reads as movement.
+    saturated = [
+        _merged_row(200 + i, ev_start + timedelta(seconds=10 * i + 1))
         for i in range(MERGED_PULLS_LIMIT)
     ]
-    # Reverse so index 0 is newest and index -1 is oldest (08:51:00Z > 08:50:00Z).
-    saturated_rows.reverse()
-    sat_runner = FakeRunner([FakeResult(returncode=0, stdout=json.dumps(saturated_rows).encode())])
-    sat_seams = QueueSeams(
-        main_checkout=repo,
-        runner=sat_runner,
-        client=_client(sat_runner, tmp_path / "ev", clock, RecordingSleeper()),
-        ledger=conn,
-        store=EventStore(home=tmp_path / "ev"),
-        clock=clock,
-        sleeper=RecordingSleeper(),
-        home=tmp_path / "ev",
-        scratch_dir=tmp_path / "scratch",
-        watch_script=tmp_path / "watch.sh",
-        proc_root=tmp_path / "proc",
+    sat_runner = FakeRunner([FakeResult(returncode=0, stdout=json.dumps(saturated).encode())])
+    sat_snapshot = read_snapshot(
+        _queue_seams(sat_runner, conn, clock, tmp_path), evidence_started_at=ev_start
     )
-    ev_start = datetime(2027, 1, 2, 8, 50, 0, tzinfo=UTC)
-    sat_snapshot = read_snapshot(sat_seams, evidence_started_at=ev_start)
-    assert len(sat_snapshot.merges) == MERGED_PULLS_LIMIT + 1
     assert sat_snapshot.merges[-1] == MergeEvent(pr=0, merged_at=ev_start)
-
-    # Confirm git_repo import stays used cleanly.
-    assert git("rev-parse", "HEAD", cwd=repo).returncode == 0
-    assert EntryState.WAITING.value == "waiting"
+    assert len(sat_snapshot.merges) == MERGED_PULLS_LIMIT + 1
+    # Without an evidence start (a caller that only needs the batch) the
+    # window passes through untouched.
+    plain_runner = FakeRunner([FakeResult(returncode=0, stdout=json.dumps(saturated).encode())])
+    plain = read_snapshot(_queue_seams(plain_runner, conn, clock, tmp_path))
+    assert len(plain.merges) == MERGED_PULLS_LIMIT
+    assert plain.batch is not None and plain.batch.batch_id == 1
