@@ -85,14 +85,10 @@ def test_fail_reaches_failed_from_every_non_terminal_state() -> None:
 
 
 def test_table_rows_carry_citations() -> None:
-    # 29 since chunk 9 (#2391): the two compressed-mode rows (the
-    # stage-2-only walk's PREPARED->stage2_running spawn and its
-    # STAGE2_VERIFIED->pr_open verify) joined the 27. Chunk 12 (#2461)
-    # adds the wildcard FAIL row (#2460: failing is never denied) and
-    # the ship row STAGE3_VERIFIED->pr_open; the stage-3 verify row
-    # re-targets STAGE3_VERIFIED (the local facts verify first, the
-    # orchestrator ships after).
-    assert len(TRANSITIONS) == 31
+    # 31 through chunk 12 (#2461); chunk 4 of the merge queue (#2508)
+    # adds the two QUEUE_EJECTED rows (MERGING -> FIXUP_RUNNING for
+    # outcomes conflict and red).
+    assert len(TRANSITIONS) == 33
     for row in TRANSITIONS:
         assert isinstance(row.cite, str)
         assert len(row.cite) > 0

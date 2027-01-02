@@ -235,6 +235,7 @@ class DispatchEventKind(enum.StrEnum):
     FIXUP_EXHAUSTED = "fixup_exhausted"
     MERGE_START = "merge_start"
     MERGE_CONFIRMED = "merge_confirmed"
+    QUEUE_EJECTED = "queue_ejected"
     FINISH_START = "finish_start"
     TEARDOWN_DONE = "teardown_done"
 
@@ -448,6 +449,22 @@ TRANSITIONS: tuple[Transition, ...] = (
         DispatchEventKind.MERGE_CONFIRMED,
         RunState.MERGED,
         "design §10 (watch-merge confirms MERGED, records the merge commit)",
+    ),
+    Transition(
+        RunState.MERGING,
+        DispatchEventKind.QUEUE_EJECTED,
+        RunState.FIXUP_RUNNING,
+        "merge-queue design §4 D11 (an ejection is the queue's red watch:"
+        " the fixup round takes its evidence)",
+        outcome="conflict",
+    ),
+    Transition(
+        RunState.MERGING,
+        DispatchEventKind.QUEUE_EJECTED,
+        RunState.FIXUP_RUNNING,
+        "merge-queue design §4 D11 (an ejection is the queue's red watch:"
+        " the fixup round takes its evidence)",
+        outcome="red",
     ),
     Transition(
         RunState.MERGING,

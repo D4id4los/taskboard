@@ -41,6 +41,36 @@ from harness.queue.rows import BatchState, EntryState
 from harness.queue.store import batch_in_flight, eject_entry, enqueue, get_entry, transition_entry
 from harness.queue.walk import ensure_entry
 from harness.runner import FakeResult
+from harness.sleep import Sleeper
+
+
+class _SleepAdvancingClock:
+    """Clock that advances ONLY on ``sleeper.sleep`` (so non-sleeping
+    calls like ``pr_wait`` status reads see a stable clock while
+    ``pr_watch_merge`` times out cleanly after its poll interval)."""
+
+    def __init__(self, start: datetime) -> None:
+        self._now = start
+
+    def now(self) -> datetime:
+        return self._now
+
+    def advance(self, seconds: float) -> None:
+        from datetime import timedelta
+
+        self._now += timedelta(seconds=seconds)
+
+
+class _SleepAdvancingSleeper:
+    def __init__(self, clock: _SleepAdvancingClock, inner: Sleeper) -> None:
+        self._clock = clock
+        self._inner = inner
+        self.requested: list[float] = []
+
+    def sleep(self, seconds: float) -> None:
+        self._clock.advance(seconds)
+        self.requested.append(seconds)
+        self._inner.sleep(seconds)
 
 
 def _run_at_merging(world: World) -> Run:
@@ -1104,3 +1134,305 @@ def test_resume_at_merging_unmerged_reenters_the_arm(tmp_path: Path) -> None:
         for argv in world.runner.calls
         if argv[:2] == ["bash", str(world.seams.script)] and argv[2] == "wait"
     ] == []
+
+
+def _seed_ejected_entry(
+    world: World,
+    run: Run,
+    *,
+    reason: str,
+    detail: str,
+    batch_id: int | None = 1,
+) -> None:
+    """Seed ``run.pr`` in ``queue_entry`` as ``EJECTED`` with ``reason``
+    and ``detail`` (real SQL via chunk 1's store primitives)."""
+    from harness.queue.store import BatchPatch, form_batch, transition_batch
+
+    head = run.verified_sha or ""
+    e, _ = enqueue(
+        world.ledger,
+        pr=ISSUE,
+        branch=world.branch,
+        head_sha=head,
+        evidence_run_id=7500,
+        evidence_started_at=datetime(2026, 12, 30, 11, 0, 0, tzinfo=UTC),
+        run_id=run.run_id,
+        singleton=False,
+        clock=world.clock,
+    )
+    if reason == "dropped":
+        transition_entry(
+            world.ledger,
+            ISSUE,
+            sources=frozenset({EntryState.WAITING}),
+            target=EntryState.BATCHED,
+            clock=world.clock,
+        )
+        batch = form_batch(world.ledger, members=[e], base_sha=head, clock=world.clock)
+        from harness.queue.store import split_batch
+
+        split_batch(world.ledger, batch.batch_id, clock=world.clock, dropped={ISSUE: detail})
+        return
+    if batch_id is not None:
+        batch = form_batch(world.ledger, members=[e], base_sha=head, clock=world.clock)
+        transition_batch(
+            world.ledger,
+            batch.batch_id,
+            sources=frozenset({BatchState.BUILDING}),
+            target=BatchState.TESTING,
+            clock=world.clock,
+            patch=BatchPatch(pr=9000 + batch.batch_id, head_sha=head),
+        )
+        eject_entry(world.ledger, ISSUE, reason=reason, detail=detail, clock=world.clock)
+        transition_batch(
+            world.ledger,
+            batch.batch_id,
+            sources=frozenset({BatchState.TESTING}),
+            target=BatchState.ABORTED,
+            clock=world.clock,
+            patch=BatchPatch(note=f"ejected:{ISSUE}"),
+        )
+    else:
+        transition_entry(
+            world.ledger,
+            ISSUE,
+            sources=frozenset({EntryState.WAITING}),
+            target=EntryState.BATCHED,
+            clock=world.clock,
+        )
+        eject_entry(world.ledger, ISSUE, reason=reason, detail=detail, clock=world.clock)
+
+
+def test_queue_ejected_conflict_moves_to_fixup_running_with_the_rebase_task(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D8, D10: an ejected entry with ``reason='conflict'`` moves via
+    ``MERGING --queue_ejected(conflict)--> FIXUP_RUNNING`` and runs the
+    fixer with the rebase task carrying ``ejection_brief`` (NO pr_status
+    or pr_bundle call because the member PR's own checks are green)."""
+    from fixtures.agent_runner import AgentPlaybook
+
+    world = make_world(tmp_path)
+    run = _run_at_merging(world)
+    world.push_branch()
+    _seed_ejected_entry(world, run, reason="conflict", detail="src/lib.rs: conflict")
+    captured_prompts: list[str] = []
+
+    def _fixer_noop() -> None:
+        pass
+
+    orig_spawn = world.agent.spawn
+
+    def _capture_spawn(prompt: str, *args: object, **kwargs: object) -> object:
+        captured_prompts.append(prompt)
+        return orig_spawn(prompt, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(world.agent, "spawn", _capture_spawn)
+    world.agent.playbooks[("fixer", 1)] = AgentPlaybook(
+        final_text="resolved", session_id="ses_f1", on_exit=_fixer_noop
+    )
+    # After fixup pushes -> WATCHING -> READY_FOR_MERGE -> park (no_merge=True).
+    world.script_pull()  # _fixup_round pull_get
+    world.script_pull()  # park lenient URL
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+
+    from datetime import timedelta
+
+    from fixtures.clocks import AdvancingClock
+
+    from harness.dispatch.orchestrator import resume_run
+
+    advancing = AdvancingClock(world.clock.now(), step=timedelta(seconds=601))
+    seams = replace(
+        _enforce(world),
+        clock=advancing,
+        client=GhClient(
+            runner=world.runner, clock=advancing, sleeper=world.sleeper, store=world.store
+        ),
+    )
+    update_run(world.ledger, run.run_id, no_merge=True)
+    world.script_gh(FakeResult(returncode=0, stdout=json.dumps({"state": "OPEN"}).encode()))
+
+    outcome = resume_run(seams, run.run_id)
+    assert outcome.state is RunState.READY_FOR_MERGE
+    assert outcome.verdict is Verdict.PARKED
+    assert world.agent.spawn_count("fixer") == 1
+    # Verify transition event recorded QUEUE_EJECTED with outcome='conflict'.
+    transitions = [
+        ev.data
+        for ev in show_events(world.home)
+        if ev.kind is EventKind.STATE_TRANSITION and ev.data.get("event") == "queue_ejected"
+    ]
+    assert len(transitions) == 1
+    assert transitions[0]["from"] == "merging"
+    assert transitions[0]["to"] == "fixup_running"
+    # Fixer received the rebase task with ejection brief, NOT pr_bundle (zero diffstat calls).
+    assert len(captured_prompts) == 1
+    assert "conflict" in captured_prompts[0]
+    assert "src/lib.rs: conflict" in captured_prompts[0]
+    assert not any("--json" in argv and "baseRefOid" in argv for argv in world.runner.calls)
+
+
+def test_queue_ejected_red_moves_to_fixup_running_with_the_bundle_task(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D8, D10: an ejected entry with ``reason='red'`` moves via
+    ``MERGING --queue_ejected(red)--> FIXUP_RUNNING`` and prepends
+    ``ejection_brief`` to the ``pr_bundle`` dossier (NO ``_fixup_task``
+    pr_status call before ``pr_bundle``)."""
+    from fixtures.agent_runner import AgentPlaybook
+
+    world = make_world(tmp_path)
+    run = _run_at_merging(world)
+    world.push_branch()
+    _seed_ejected_entry(world, run, reason="red", detail="Test Execution")
+    captured_prompts: list[str] = []
+    orig_spawn = world.agent.spawn
+
+    def _capture_spawn(prompt: str, *args: object, **kwargs: object) -> object:
+        captured_prompts.append(prompt)
+        return orig_spawn(prompt, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(world.agent, "spawn", _capture_spawn)
+    world.agent.playbooks[("fixer", 1)] = AgentPlaybook(final_text="fixed", session_id="ses_f1")
+    for _ in range(11):
+        world.script_gh(
+            FakeResult(returncode=0, stdout=json.dumps({"state": "OPEN"}).encode())
+        )  # pr_watch_merge (600s / 60s + 1 final check -> WatchTimedOut -> MERGING)
+    world.script_status(check="FAIL")  # pr_bundle status
+    world.runner.append_lazy(
+        "gh",
+        lambda: FakeResult(
+            returncode=0,
+            stdout=json.dumps(
+                {
+                    "number": ISSUE,
+                    "title": "the fixture PR",
+                    "url": f"https://github.com/D4id4los/taskboard/pull/{ISSUE}",
+                    "commits": [],
+                    "changedFiles": 1,
+                    "additions": 1,
+                    "deletions": 0,
+                    "baseRefOid": world._current_head(),
+                }
+            ).encode(),
+        ),
+    )  # pr_bundle diffstat
+    world.script_gh(
+        FakeResult(
+            returncode=0, stdout=world.pull_row(ISSUE, run.verified_sha or "")
+        ),  # fixup pull
+    )
+    world.script_reconcile_uptodate()
+    world.script_watch_green()
+    world.script_pull()  # park lenient URL
+
+    from harness.dispatch.orchestrator import resume_run
+
+    clk = _SleepAdvancingClock(world.clock.now())
+    slp = _SleepAdvancingSleeper(clk, world.sleeper)
+    seams = replace(
+        _enforce(world),
+        clock=clk,
+        sleeper=slp,
+        client=GhClient(runner=world.runner, clock=clk, sleeper=slp, store=world.store),
+    )
+    update_run(world.ledger, run.run_id, no_merge=True)
+
+    outcome = resume_run(seams, run.run_id)
+    assert outcome.state is RunState.READY_FOR_MERGE
+    assert outcome.verdict is Verdict.PARKED
+    assert world.agent.spawn_count("fixer") == 1
+    transitions = [
+        ev.data
+        for ev in show_events(world.home)
+        if ev.kind is EventKind.STATE_TRANSITION and ev.data.get("event") == "queue_ejected"
+    ]
+    assert len(transitions) == 1
+    assert transitions[0]["from"] == "merging"
+    assert transitions[0]["to"] == "fixup_running"
+    assert len(captured_prompts) == 1
+    assert "Test Execution" in captured_prompts[0]
+    assert "# PR 2399 failure bundle" in captured_prompts[0]
+
+
+def test_fixup_exhaustion_counts_queue_ejections(tmp_path: Path) -> None:
+    """D8, D11: queue ejections count on the existing ``fixup_attempts``
+    counter — after ``FIXUP_MAX_ATTEMPTS`` (3) ejections, the run
+    transitions via ``FIXUP_EXHAUSTED`` to ``FAILED``."""
+    from datetime import timedelta
+
+    from fixtures.clocks import AdvancingClock
+
+    from harness.config import FIXUP_MAX_ATTEMPTS
+    from harness.dispatch.orchestrator import resume_run
+
+    world = make_world(tmp_path)
+    run = _run_at_merging(world)
+    world.push_branch()
+    _seed_ejected_entry(world, run, reason="conflict", detail="repeat conflict")
+    # Pre-seed fixup_attempts == FIXUP_MAX_ATTEMPTS so entering FIXUP_RUNNING
+    # immediately exhausts the bound.
+    world.ledger.execute(
+        "UPDATE run SET fixup_attempts = ? WHERE run_id = ?",
+        (FIXUP_MAX_ATTEMPTS, run.run_id),
+    )
+    advancing = AdvancingClock(world.clock.now(), step=timedelta(seconds=601))
+    seams = replace(
+        _enforce(world),
+        clock=advancing,
+        client=GhClient(
+            runner=world.runner, clock=advancing, sleeper=world.sleeper, store=world.store
+        ),
+    )
+    world.script_gh(FakeResult(returncode=0, stdout=json.dumps({"state": "OPEN"}).encode()))
+
+    outcome = resume_run(seams, run.run_id)
+    assert outcome.state is RunState.FAILED
+    assert outcome.verdict is Verdict.FAILED
+    assert outcome.error_reason == "fixup_exhausted"
+    assert world.agent.spawn_count("fixer") == 0
+    events = [
+        ev.data.get("event")
+        for ev in show_events(world.home)
+        if ev.kind is EventKind.STATE_TRANSITION
+    ]
+    assert "queue_ejected" in events
+    assert "fixup_exhausted" in events
+
+
+def test_ejected_head_moved_fails_the_run(tmp_path: Path) -> None:
+    """D6: an entry ejected for ``head_moved`` on the same head fails the
+    run directly (never routes to fixup, never merges)."""
+    from datetime import timedelta
+
+    from fixtures.clocks import AdvancingClock
+
+    from harness.dispatch.orchestrator import resume_run
+
+    world = make_world(tmp_path)
+    run = _run_at_merging(world)
+    world.push_branch()
+    _seed_ejected_entry(
+        world, run, reason="head_moved", detail="expected a, actual b", batch_id=None
+    )
+
+    advancing = AdvancingClock(world.clock.now(), step=timedelta(seconds=601))
+    seams = replace(
+        _enforce(world),
+        clock=advancing,
+        client=GhClient(
+            runner=world.runner, clock=advancing, sleeper=world.sleeper, store=world.store
+        ),
+    )
+    world.script_gh(FakeResult(returncode=0, stdout=json.dumps({"state": "OPEN"}).encode()))
+
+    outcome = resume_run(seams, run.run_id)
+    assert outcome.state is RunState.FAILED
+    assert outcome.verdict is Verdict.FAILED
+    assert outcome.error_reason == "queue:head_moved"
+    assert world.agent.spawn_count("fixer") == 0
+    assert [argv for argv in world.runner.calls if argv[:3] == ["gh", "pr", "merge"]] == []

@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
 from harness.dispatch.ledger import Run, log_run_event
-from harness.errors import Tooling
+from harness.errors import Tooling, Usage
 from harness.gh.client import Transport
 from harness.gh.runs import CiRun, ci_pull_runs
 from harness.logstore import EventKind
@@ -87,6 +87,77 @@ class Fail:
 
 
 StepOutcome = Proceed | AlreadyMerged | Wait | Ejected | Fail
+
+
+#: Ejection reasons that route to ``FIXUP_RUNNING`` (stage-1 chunk-4 plan
+#: D6, D8), mapped to their pure transition outcome.
+_FIXUP_EJECT_OUTCOMES: dict[str, Literal["conflict", "red"]] = {
+    "conflict": "conflict",
+    "non_linear": "conflict",
+    "red": "red",
+    "dirty": "red",
+}
+
+#: Landing-phase ejection reasons that fail the walk directly (D6): the
+#: walk's own merge would have failed the same way.
+_FATAL_LANDING_REASONS: frozenset[str] = frozenset(
+    {
+        "merge_refused",
+        "Draft",
+        "BaseNotMain",
+        "ChecksPending",
+        "ChecksFailing",
+        "RequiredChecksUnknown",
+    }
+)
+
+#: Ejection/drop reasons where a new head re-activates the entry (D6).
+_REACTIVATE_ON_NEW_HEAD_REASONS: frozenset[str] = frozenset(
+    {"head_moved", "HeadDrifted", "pr_closed"}
+)
+
+
+def ejection_outcome(reason: str) -> Literal["conflict", "red"]:
+    """Pure classification of a fixable queue-ejection reason into the
+    ``queue_ejected`` transition outcome (stage-1 chunk-4 plan D8, §5):
+    ``conflict``/``non_linear`` -> ``"conflict"``; ``red``/``dirty`` ->
+    ``"red"``."""
+    outcome = _FIXUP_EJECT_OUTCOMES.get(reason)
+    if outcome is not None:
+        return outcome
+    raise Usage(f"unrecognized fixable queue ejection reason: {reason!r}")
+
+
+def ejection_brief(entry: QueueEntry) -> str:
+    """Pure dossier prefix for a fixup round entered after a queue
+    ejection (stage-1 chunk-4 plan D8): names the ejection reason,
+    detail, and batch/evidence context so the fixer agent sees why the
+    queue ejected the PR even though its own checks were green."""
+    lines = [
+        f"Merge queue ejection: reason={entry.eject_reason or 'unknown'}.",
+    ]
+    if entry.batch_id is not None:
+        lines.append(f"Batch ID: {entry.batch_id}.")
+    if entry.eject_detail:
+        lines.append(f"Ejection evidence: {entry.eject_detail}")
+    return "\n".join(lines)
+
+
+def _classify_ejected(entry: QueueEntry) -> StepOutcome:
+    """Classify an ``ejected`` entry per D6/D8."""
+    reason = entry.eject_reason or "unknown"
+    if reason in _FIXUP_EJECT_OUTCOMES:
+        return Ejected(outcome=ejection_outcome(reason), reason=reason)
+    return Fail(f"queue:{reason}")
+
+
+def _classify_dropped_or_stale_ejected(entry: QueueEntry) -> StepOutcome:
+    """Classify a ``dropped`` entry (or ``ejected`` with
+    ``head_moved*``/``pr_closed`` on the same head) per D6."""
+    reason = entry.eject_reason or entry.eject_detail or entry.state.value
+    if reason == "pr_closed":
+        return Fail("pr_closed")
+    return Fail(f"queue:{reason}")
 
 
 def step_kind(
@@ -192,8 +263,14 @@ def _shadow_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
     if run.pr is None:
         return Proceed()
     existing = get_entry(seams.ledger, run.pr)
-    if existing is not None and existing.state is EntryState.LANDED:
-        return AlreadyMerged()
+    if existing is not None:
+        existing_kind = step_kind(existing)
+        if existing_kind == "merged":
+            return AlreadyMerged()
+        if existing_kind == "ejected":
+            return _classify_ejected(existing)
+        if existing_kind == "fail":
+            return _classify_dropped_or_stale_ejected(existing)
     qseams = queue_seams_of(seams)
     evidence, started_at = _evidence_run_read(seams, run)
     if evidence is None or started_at is None:
@@ -252,9 +329,10 @@ def _finalize_wait(seams: QueueSeams, batch: QueueBatch) -> Wait:
 
 def _batched_step(seams: OrchestratorSeams, run: Run, entry: QueueEntry) -> StepOutcome:
     """Enforce-mode routing for a ``batched`` entry (D6, §14):
-    ``building``/``testing`` advance and wait; ``green``/``landing`` go
-    through ``admit_for_landing`` (narrowing on ``admission.kind`` per
-    §14's table)."""
+    ``building``/``testing`` advance and wait (or re-read if the advance
+    ejected or dropped this member); ``green``/``landing`` go through
+    ``admit_for_landing`` (narrowing on ``admission.kind`` per §14's
+    table)."""
     if entry.batch_id is None:
         return Wait("queue_wait")
     batch = get_batch(seams.ledger, entry.batch_id)
@@ -263,6 +341,11 @@ def _batched_step(seams: OrchestratorSeams, run: Run, entry: QueueEntry) -> Step
     qseams = queue_seams_of(seams)
     if batch.state in (BatchState.BUILDING, BatchState.TESTING):
         outcome: AdvanceOutcome = advance(qseams, batch.batch_id)
+        refreshed = get_entry(seams.ledger, entry.pr)
+        if refreshed is not None and refreshed.state is EntryState.EJECTED:
+            return _classify_ejected(refreshed)
+        if refreshed is not None and refreshed.state is EntryState.DROPPED:
+            return _classify_dropped_or_stale_ejected(refreshed)
         return Wait(f"advance:{type(outcome).__name__.lower()}")
     if batch.state not in (BatchState.GREEN, BatchState.LANDING):
         return Wait("queue_wait")
@@ -333,6 +416,10 @@ def _enforce_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
         return AlreadyMerged()
     if kind == "batch":
         return _batched_step(seams, run, entry)
+    if kind == "ejected":
+        return _classify_ejected(entry)
+    if kind == "fail":
+        return _classify_dropped_or_stale_ejected(entry)
     if kind == "decide":
         qseams = queue_seams_of(seams)
         snapshot = read_snapshot(qseams, evidence_started_at=entry.evidence_started_at)
