@@ -14,6 +14,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from fixtures.gh_json import (
+    api_ok,
+    ruleset_detail_json,
+    ruleset_list_json,
+    ruleset_list_row,
+    transport_failure,
+)
 from fixtures.git_repo import add_worktree, commit, git, git_out, make_repo_pair
 from fixtures.intercept import InterceptRunner
 from fixtures.pr_watch_json import check_row, excerpt_row, status_document
@@ -22,6 +29,7 @@ from harness.clock import FrozenClock
 from harness.dispatch.ledger import connect, migrate
 from harness.errors import Tooling
 from harness.gh.client import GhClient
+from harness.gh.rulesets import ruleset_detail_argv, ruleset_list_argv
 from harness.logstore import EventStore
 from harness.queue.advance import await_evidence
 from harness.queue.outcomes import Aborted, AbortReason, Green, NotMine, Parked, Split
@@ -32,36 +40,67 @@ from harness.runner import FakeResult
 
 _NOW = FrozenClock(datetime(2027, 1, 2, 9, 0, 0, tzinfo=UTC))
 _URL = "https://github.com/D4id4los/taskboard/pull/55"
+_RULESET_CONTEXTS = ("CI",)
+
+
+def _standing_rulesets(runner: InterceptRunner) -> None:
+    """The repository's ruleset as a standing fact of the fake world
+    (chunk-3 plan D19): the two reads are answered on every call, so
+    the queue's scripted order models the other children only."""
+    runner.standing(ruleset_list_argv(), api_ok(ruleset_list_json(ruleset_list_row(ruleset_id=1))))
+    runner.standing(
+        ruleset_detail_argv(1),
+        api_ok(ruleset_detail_json(ruleset_id=1, contexts=list(_RULESET_CONTEXTS))),
+    )
 
 
 class _NoSleep:
-    def sleep(self, seconds: float) -> None:  # pragma: no cover - the loud path
-        raise AssertionError(f"the evidence wait slept {seconds}s")
+    """The sleeper fake is LOUD: any sleep through the seam fails the
+    test — the evidence wait's children do the waiting, the Python side
+    never sleeps. One legitimate exception (D19): the client's bounded
+    retry on an unreadable ruleset read. A world that provokes it opts
+    in with ``allow_retry_sleep`` and asserts the record instead."""
+
+    def __init__(self, *, allow_retry_sleep: bool = False) -> None:
+        self.requested: list[float] = []
+        self._allow_retry_sleep = allow_retry_sleep
+
+    def sleep(self, seconds: float) -> None:
+        self.requested.append(seconds)
+        assert self._allow_retry_sleep, f"the evidence wait slept {seconds}s through the seam"
 
 
 class _World:
     """A testing batch on a real fixture pair: the bash pr-watch
     children and the gh children are scripted; git is real."""
 
-    def __init__(self, tmp_path: Path, *, prs: tuple[int, ...] = (101, 102)) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        *,
+        prs: tuple[int, ...] = (101, 102),
+        allow_retry_sleep: bool = False,
+    ) -> None:
         self.upstream, self.main = make_repo_pair(tmp_path)
         self.ledger = connect(tmp_path / "ledger.db")
         migrate(self.ledger)
         self.runner = InterceptRunner()
+        _standing_rulesets(self.runner)
         self.tmp_path = tmp_path
+        self.sleeper = _NoSleep(allow_retry_sleep=allow_retry_sleep)
         self.seams = QueueSeams(
             main_checkout=self.main.resolve(),
             runner=self.runner,
             client=GhClient(
                 runner=self.runner,
                 clock=_NOW,
-                sleeper=_NoSleep(),
+                sleeper=self.sleeper,
                 store=EventStore(home=tmp_path / "home"),
             ),
             ledger=self.ledger,
             store=EventStore(home=tmp_path / "home"),
             clock=_NOW,
-            sleeper=_NoSleep(),
+            sleeper=self.sleeper,
             home=tmp_path / "harness-home",
             scratch_dir=tmp_path / "scratch",
             watch_script=tmp_path / "pr-watch.sh",
@@ -391,3 +430,88 @@ def test_evidence_split_retires_the_batch_pr(tmp_path: Path) -> None:
     ]
     assert not [c for c in world.runner.calls if c[:3] == ["gh", "pr", "merge"]]
     assert git_out("branch", "--list", "queue/1", cwd=world.main) == ""
+
+
+# --- the ruleset's required contexts (chunk-3 plan D19, #2521) ---
+
+
+def _bash_children(runner: InterceptRunner) -> list[list[str]]:
+    return [c for c in runner.calls if c[0] == "bash"]
+
+
+def _queue_notes(ledger: sqlite3.Connection) -> list[dict[str, object]]:
+    rows = ledger.execute("SELECT data_json FROM event WHERE kind = 'note' ORDER BY id").fetchall()
+    return [
+        json.loads(str(row[0]))
+        for row in rows
+        if json.loads(str(row[0])).get("verb") == "dispatch.queue"
+    ]
+
+
+def test_await_evidence_passes_the_rulesets_required_contexts(tmp_path: Path) -> None:
+    """The wait's verdict is the ruleset's REQUIRED checks: both verb
+    children carry the ``--required`` filter; a clean green NOTE carries
+    no advisory key."""
+    world = _World(tmp_path)
+    world.script_wait(exit_code=0, document=_GREEN_DOCUMENT)
+    outcome = await_evidence(world.seams, world.batch)
+    assert isinstance(outcome, Green)
+    children = _bash_children(world.runner)
+    assert len(children) == 2
+    for argv in children:
+        assert argv[-2:] == ["--required", "CI"]
+    notes = _queue_notes(world.ledger)
+    assert [note.get("action") for note in notes] == ["evidence"]
+    assert "advisory_failed" not in notes[0]
+    assert "required_contexts" not in notes[0]
+    assert world.sleeper.requested == []
+
+
+def test_await_evidence_green_with_a_failed_advisory_check_is_green(tmp_path: Path) -> None:
+    """A red advisory check neither fails the wait nor turns the batch
+    red: the evidence NOTE names it, the green rule holds."""
+    world = _World(tmp_path)
+    world.script_wait(
+        exit_code=0,
+        document=status_document(
+            pr="55",
+            checks=(
+                check_row(check_class="PASS", name="CI"),
+                check_row(check_class="FAIL", name="Code Coverage", required=False),
+            ),
+        ),
+    )
+    outcome = await_evidence(world.seams, world.batch)
+    assert isinstance(outcome, Green)
+    row = get_batch(world.ledger, world.batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.GREEN
+    notes = _queue_notes(world.ledger)
+    assert [note.get("action") for note in notes] == ["evidence"]
+    assert notes[0]["advisory_failed"] == ["Code Coverage"]
+
+
+def test_await_evidence_unreadable_ruleset_counts_every_check(tmp_path: Path) -> None:
+    """An unreadable ruleset is NOT a park: the filter falls back to
+    empty — every check deciding, the pre-#2521 behaviour — under one
+    NOTE; the outcome table is unchanged. The client's bounded retry
+    is the one sleep through the seam — recorded, never real."""
+    world = _World(tmp_path, allow_retry_sleep=True)
+    world.runner.standing(ruleset_list_argv(), transport_failure())
+    world.script_wait(exit_code=0, document=_GREEN_DOCUMENT)
+    outcome = await_evidence(world.seams, world.batch)
+    assert isinstance(outcome, Green)
+    assert world.sleeper.requested
+    children = _bash_children(world.runner)
+    assert len(children) == 2
+    for argv in children:
+        assert "--required" not in argv
+    notes = _queue_notes(world.ledger)
+    actions = [note.get("action") for note in notes]
+    assert actions.count("evidence") == 2  # the unknown NOTE + the verdict NOTE
+    unknown = [note for note in notes if note.get("required_contexts") == "unknown"]
+    assert len(unknown) == 1
+    assert unknown[0]["action"] == "evidence"
+    row = get_batch(world.ledger, world.batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.GREEN
