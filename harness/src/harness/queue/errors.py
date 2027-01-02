@@ -102,3 +102,29 @@ class NoEvidenceRun(Refused):
 
     def detail(self) -> dict[str, object]:
         return {"pr": self.pr, "head": self.head}
+
+
+class QueueBranchRefused(Refused):
+    """The PR's head branch carries the ``queue/`` prefix (stage-1
+    chunk-4 plan D14, §7, design §10): a batch branch can never be
+    enqueued."""
+
+    def __init__(self, branch: str) -> None:
+        super().__init__(f"branch {branch!r} carries the queue/ prefix")
+        self.branch = branch
+
+    def detail(self) -> dict[str, object]:
+        return {"branch": self.branch}
+
+
+class NonLinearBranch(Refused):
+    """The PR's head carries merge commits in ``origin/main..<head>``
+    (stage-1 chunk-4 plan D14, §7, design D4): non-linear branches are
+    refused at enqueue before anything is written."""
+
+    def __init__(self, pr: int) -> None:
+        super().__init__(f"PR #{pr} carries merge commits in origin/main..head")
+        self.pr = pr
+
+    def detail(self) -> dict[str, object]:
+        return {"pr": self.pr}

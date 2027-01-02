@@ -237,7 +237,7 @@ def _classify_merge(result: RunResult) -> HarnessError | None:
 CLASSIFY_MERGE: AttemptClassifier = _classify_merge
 
 
-def _draft_and_labels_of(client: GhClient, pr: int) -> tuple[bool, tuple[str, ...]]:
+def pr_draft_and_labels(client: GhClient, pr: int) -> tuple[bool, tuple[str, ...]]:
     """The draft flag and the PR's label names, one direct read (D7):
     the draft is required (loud Transport on wire drift); the labels
     are lenient — ``ci-fix`` absent reads as no bypass."""
@@ -348,7 +348,7 @@ def _readback_state(client: GhClient, pr: int) -> str:
     return required_str(payload, "state")
 
 
-def _evaluate_guards(
+def evaluate_guards(
     client: GhClient,
     runner: SubprocessRunner,
     script: Path,
@@ -364,7 +364,7 @@ def _evaluate_guards(
     guard order and argv; a guard refusal propagates typed, with its
     refusal event)."""
     document = _snapshot_document(runner, script, pr, store=store, clock=clock, sleeper=sleeper)
-    is_draft, labels = _draft_and_labels_of(client, pr)
+    is_draft, labels = pr_draft_and_labels(client, pr)
     contexts = required_contexts(client)
     main_ci = _main_verdict_of(client)
     guard = _first_guard(document, is_draft, contexts, verified_sha, labels, main_ci)
@@ -440,7 +440,7 @@ def _reconcile_failed_merge(
             raise PrNotOpen("CLOSED")
         if reissues >= MERGE_REEVALUATION_LIMIT:
             raise MergeRefused(failed_rc)
-        _evaluate_guards(
+        evaluate_guards(
             client,
             runner,
             script,
@@ -493,7 +493,7 @@ def pr_merge(
     unreadable listing) is the parkable :class:`Transport` — never a
     refusal, never green."""
     document = _snapshot_document(runner, script, pr, store=store, clock=clock, sleeper=sleeper)
-    is_draft, labels = _draft_and_labels_of(client, pr)
+    is_draft, labels = pr_draft_and_labels(client, pr)
     contexts = required_contexts(client)
     main_ci = _main_verdict_of(client)
 
