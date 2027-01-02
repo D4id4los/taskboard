@@ -343,3 +343,45 @@ def test_update_run_sets_prepare_facts(conn: sqlite3.Connection) -> None:
     reread = get_run(conn, run.run_id)
     assert reread is not None
     assert reread.pr == 2390
+
+
+def test_transition_table_carries_the_queue_ejected_rows(
+    conn: sqlite3.Connection, store: EventStore
+) -> None:
+    """Stage-1 chunk-4 plan D8, §8: ``MERGING --queue_ejected--> FIXUP_RUNNING``
+    for both ``conflict`` and ``red`` outcomes, without recording an
+    ``error_reason``; an unknown outcome is denied."""
+    for outcome in ("conflict", "red"):
+        run = _make_run(conn)
+        conn.execute(
+            "UPDATE run SET state = ? WHERE run_id = ?",
+            (RunState.MERGING.value, run.run_id),
+        )
+        moved = apply_transition(
+            conn,
+            store=store,
+            clock=_CLOCK,
+            run_id=run.run_id,
+            event=DispatchEvent(DispatchEventKind.QUEUE_EJECTED, outcome=outcome),
+        )
+        assert moved.state is RunState.FIXUP_RUNNING
+        assert moved.error_reason is None
+        # Clear to terminal so a fresh run can be minted for the next iteration.
+        conn.execute(
+            "UPDATE run SET state = ? WHERE run_id = ?",
+            (RunState.DONE.value, run.run_id),
+        )
+
+    run = _make_run(conn)
+    conn.execute(
+        "UPDATE run SET state = ? WHERE run_id = ?",
+        (RunState.MERGING.value, run.run_id),
+    )
+    with pytest.raises(TransitionDenied):
+        apply_transition(
+            conn,
+            store=store,
+            clock=_CLOCK,
+            run_id=run.run_id,
+            event=DispatchEvent(DispatchEventKind.QUEUE_EJECTED, outcome="other"),
+        )
