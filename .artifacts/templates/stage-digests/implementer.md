@@ -19,6 +19,12 @@ Rules:
   section is a hand-off note, not your deliverable. [src: AGENTS.md §10]
 - Set `CARGO_TARGET_DIR=/var/tmp/taskboard-target/<branch-slug>`
   explicitly (a slash in the branch name becomes `-`). [src: AGENTS.md §8]
+- Execution protocol (#2518): read the plan and the files it names
+  once, then WRITE at once; one tool call per turn; files in ≤~150-line
+  pieces (create, then append); the smallest commit first; a commit
+  after every green step. Never deliberate a whole module in one
+  request — an open question goes to a scratch note under /var/tmp and
+  the hand-off block. [src: docs/agent_dispatch.org §11]
 - TDD: write or flip the test first, see it fail for the expected reason,
   then implement. A failing new test is as likely a production bug as a
   test bug — judge both before changing anything. Never weaken a correct

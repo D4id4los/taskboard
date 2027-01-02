@@ -18,6 +18,12 @@ Rules:
 - Never run `cargo mutants`: mutation testing belongs to dedicated
   mutation-testing chunks or issue work only; a plan's mutation
   section is a hand-off note, not your deliverable. [src: AGENTS.md §10]
+- Review protocol (#2518): file by file — read one file, note the
+  findings in a scratch list under /var/tmp, move on; never the whole
+  diff in one request; one fix per turn; write the report at once
+  when the pass is done, with or without findings — a turn that ends
+  without a tool call or the report is the failure this avoids.
+  [src: docs/agent_dispatch.org §11]
 - Do not re-run a command whose evidence block you hold, and do not
   re-read a document the digest summarises, unless you doubt a specific
   result — then name the doubt and re-run that one thing.
