@@ -172,7 +172,9 @@ from harness.pr.watch import (
 )
 from harness.prompts.assemble import build_prompt
 from harness.prompts.dispatch_plan import ParsedDispatchPlan, parse_dispatch_plan
+from harness.queue.abort import abort_queue_batch
 from harness.queue.report import QUEUE_STATUS_HEADERS, queue_status_rows, status_document
+from harness.queue.seams import QueueSeams
 from harness.runner import RealRunner, RunResult, SubprocessRunner
 from harness.sleep import Sleeper, SystemSleeper
 from harness.status import (
@@ -2522,6 +2524,31 @@ VERBS_STATUS: dict[tuple[str, str], VerbSpec] = {
 # --- report.py, rendered here; the report never refuses (exit 0). ---
 
 
+def _queue_seams(seams: Seams, ledger: sqlite3.Connection) -> QueueSeams:
+    """The queue effects' seams over the CLI's (the orchestrator's
+    wiring: the harness home is the leases home, the proc root is the
+    production one — tests inject their own through the library)."""
+    home = harness_home(seams.env)
+    return QueueSeams(
+        main_checkout=_main_checkout(seams),
+        runner=seams.runner,
+        client=GhClient(
+            runner=seams.runner,
+            clock=seams.clock,
+            sleeper=seams.sleeper,
+            store=EventStore(home=home),
+        ),
+        ledger=ledger,
+        store=EventStore(home=home),
+        clock=seams.clock,
+        sleeper=seams.sleeper,
+        home=home,
+        scratch_dir=_doctor_scratch(seams),
+        watch_script=script_path(seams.runner, "pr-watch.sh"),
+        proc_root=DISPATCH_PROC_ROOT,
+    )
+
+
 def _run_queue_status(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
     home = harness_home(seams.env)
     ledger = dispatch_ledger.connect(home / dispatch_ledger.LEDGER_DB_NAME)
@@ -2535,6 +2562,24 @@ def _run_queue_status(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
     )
 
 
+def _run_queue_abort(seams: Seams, flags: Mapping[str, object]) -> VerbOutput:
+    batch_id = _required_int(flags, "batch")
+    home = harness_home(seams.env)
+    ledger = dispatch_ledger.connect(home / dispatch_ledger.LEDGER_DB_NAME)
+    with closing(ledger):
+        dispatch_ledger.migrate(ledger)
+        done = abort_queue_batch(_queue_seams(seams, ledger), batch_id)
+    return VerbOutput(
+        json_payload={
+            "batch_id": done.batch_id,
+            "closed_pr": done.closed_pr,
+            "returned": list(done.returned),
+        },
+        headers=("returned",),
+        rows=tuple((str(pr),) for pr in done.returned),
+    )
+
+
 VERBS_QUEUE: dict[tuple[str, str], VerbSpec] = {
     ("queue", "status"): VerbSpec(
         noun="queue",
@@ -2542,6 +2587,14 @@ VERBS_QUEUE: dict[tuple[str, str], VerbSpec] = {
         schema="harness/queue/status",
         flags=(),
         run=_run_queue_status,
+    ),
+    ("queue", "abort"): VerbSpec(
+        noun="queue",
+        verb="abort",
+        schema="harness/queue/abort",
+        flags=(),
+        run=_run_queue_abort,
+        positionals=(PositionalSpec(name="batch", type=int),),
     ),
 }
 

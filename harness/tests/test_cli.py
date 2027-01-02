@@ -106,6 +106,7 @@ def test_verb_table_covers_foundation_and_chunk2_verbs() -> None:
         ("status", ""),
         ("milestone", "progress"),
         ("queue", "status"),
+        ("queue", "abort"),
     }
     schemas = {spec.schema for spec in VERBS.values()}
     assert schemas == {
@@ -169,6 +170,7 @@ def test_verb_table_covers_foundation_and_chunk2_verbs() -> None:
         "harness/status",
         "harness/milestone/progress",
         "harness/queue/status",
+        "harness/queue/abort",
     }
 
 

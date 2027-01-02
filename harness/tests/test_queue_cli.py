@@ -5,18 +5,21 @@ scripts nothing and refuses loudly if any child ran."""
 
 import json
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from fixtures.git_repo import git, git_out, make_repo_pair
 from fixtures.intercept import InterceptRunner
 
 from harness.cli import Seams, main
 from harness.clock import FrozenClock
+from harness.config import harness_home
 from harness.dispatch.ledger import LEDGER_DB_NAME, connect, migrate
 from harness.queue.report import queue_status_rows
 from harness.queue.rows import QueueBatch, QueueEntry
 from harness.queue.store import enqueue, form_batch
+from harness.runner import FakeResult
 
 _NOW = FrozenClock(datetime(2027, 1, 2, 9, 0, 0, tzinfo=UTC))
 _GOLDENS = Path(__file__).resolve().parent / "goldens"
@@ -34,8 +37,6 @@ def _seams(tmp_path: Path) -> tuple[InterceptRunner, Seams]:
 
 
 def _ledger(seams: Seams) -> sqlite3.Connection:
-    from harness.config import harness_home
-
     path = harness_home(seams.env) / LEDGER_DB_NAME
     conn = connect(path)
     migrate(conn)
@@ -83,7 +84,7 @@ def _full_queue(conn: sqlite3.Connection) -> QueueBatch:
             _NOW.now().isoformat(),
         ),
     )
-    earlier = _NOW_MINUTES_AGO(1)
+    earlier = _minutes_ago(1)
     conn.execute(
         "INSERT INTO queue_entry (pr, branch, head_sha, evidence_run_id, "
         "evidence_started_at, state, batch_id, position, run_id, attempts, singleton, "
@@ -104,9 +105,7 @@ def _full_queue(conn: sqlite3.Connection) -> QueueBatch:
     return batch
 
 
-def _NOW_MINUTES_AGO(minutes: int) -> datetime:
-    from datetime import timedelta
-
+def _minutes_ago(minutes: int) -> datetime:
     return _NOW.now() - timedelta(minutes=minutes)
 
 
@@ -166,3 +165,113 @@ def test_queue_status_json_projection(tmp_path: Path, capsys: pytest.CaptureFixt
     assert document["ejected"][0]["eject_reason"] == "conflict"
     assert document["ejected"][1]["eject_reason"] is None
     assert document["ejected"][1]["eject_detail"] == "head_moved_at_build"
+
+
+# --- queue abort (D13) ---
+
+
+def _abort_seams(tmp_path: Path) -> tuple[InterceptRunner, Seams]:
+    """The abort world: the fixture pair is the main checkout (the
+    guarded branch delete is real git); gh is scripted."""
+    _upstream, main = make_repo_pair(tmp_path)
+    runner = InterceptRunner()
+    seams = Seams(
+        runner=runner,
+        env={"HARNESS_HOME": str(tmp_path / "harness-home")},
+        isatty=False,
+        main_checkout=main.resolve(),
+    )
+    return runner, seams
+
+
+def _script_open_pr(runner: InterceptRunner) -> None:
+    runner.script(
+        "gh",
+        [
+            FakeResult(
+                returncode=0,
+                stdout=json.dumps(
+                    {"number": 55, "title": "queue: #101 → main", "state": "OPEN"}
+                ).encode(),
+            ),
+            FakeResult(returncode=0),
+        ],
+    )
+
+
+def test_queue_abort_closes_the_pr_once_and_deletes_the_branch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runner, seams = _abort_seams(tmp_path)
+    conn = _ledger(seams)
+    batch = _full_queue(conn)
+    conn.execute(
+        "UPDATE queue_batch SET state = 'building', pr = 55 WHERE batch_id = ?", (batch.batch_id,)
+    )
+    conn.close()
+    git("branch", f"queue/{batch.batch_id}", cwd=seams.main_checkout)
+    _script_open_pr(runner)
+    assert main(["--json", "queue", "abort", str(batch.batch_id)], seams=seams) == 0
+    document = json.loads(capsys.readouterr().out)
+    assert document["schema"] == "harness/queue/abort"
+    assert document["v"] == 1
+    assert document["batch_id"] == batch.batch_id
+    assert document["closed_pr"] == 55
+    # The members returned to waiting.
+    conn = _ledger(seams)
+    rows = conn.execute("SELECT pr, state FROM queue_entry WHERE pr IN (101, 102)").fetchall()
+    conn.close()
+    assert rows == [(101, "waiting"), (102, "waiting")]
+    # Exactly one close naming the batch PR; the local branch is gone.
+    closes = [c for c in runner.calls if c[:3] == ["gh", "pr", "close"]]
+    assert closes == [
+        ["gh", "pr", "close", "55", "--repo", "D4id4los/taskboard", "--delete-branch"]
+    ]
+    assert git_out("branch", "--list", f"queue/{batch.batch_id}", cwd=seams.main_checkout) == ""
+
+
+def test_queue_abort_refuses_unknown_batch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _runner, seams = _abort_seams(tmp_path)
+    assert main(["--json", "queue", "abort", "9"], seams=seams) == 3
+    document = json.loads(capsys.readouterr().out)
+    assert document["error"]["kind"] == "NoSuchBatch"
+    assert document["error"]["batch_id"] == 9
+    assert _runner.calls == [["git", "rev-parse", "--show-toplevel"]]
+
+
+def test_queue_abort_refuses_a_terminal_batch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _runner, seams = _abort_seams(tmp_path)
+    conn = _ledger(seams)
+    batch = _full_queue(conn)
+    conn.execute("UPDATE queue_batch SET state = 'landed' WHERE batch_id = ?", (batch.batch_id,))
+    conn.close()
+    assert main(["--json", "queue", "abort", str(batch.batch_id)], seams=seams) == 3
+    document = json.loads(capsys.readouterr().out)
+    assert document["error"]["kind"] == "BatchNotInFlight"
+    assert document["error"]["state"] == "landed"
+    assert _runner.calls == [["git", "rev-parse", "--show-toplevel"]]
+
+
+def test_queue_abort_refuses_a_branch_without_the_queue_prefix(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _runner, seams = _abort_seams(tmp_path)
+    conn = _ledger(seams)
+    batch = _full_queue(conn)
+    # A raw row whose branch lacks the prefix: the caller's misuse is
+    # Usage (exit 4), refused before any child of the abort's own — the
+    # one child that ran is the CLI wiring's script lookup, which
+    # precedes the verb (the recorded D13 deviation).
+    conn.execute(
+        "UPDATE queue_batch SET state = 'building', branch = 'main', pr = 55 WHERE batch_id = ?",
+        (batch.batch_id,),
+    )
+    conn.close()
+    assert main(["--json", "queue", "abort", str(batch.batch_id)], seams=seams) == 4
+    document = json.loads(capsys.readouterr().out)
+    assert document["error"]["kind"] == "Usage"
+    assert _runner.calls == [["git", "rev-parse", "--show-toplevel"]]
