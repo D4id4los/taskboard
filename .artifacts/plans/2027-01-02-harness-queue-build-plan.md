@@ -487,3 +487,64 @@ Landing, the tree check, `queue run` — chunk 3 (#2507). The walk's queue
 step, `queue add`, `harness status`, `evidence_run_id` — chunk 4
 (#2508). The orchestrator's `_release_own_lease` delegating to
 `release_lease` — a later refactor (the walk is not edited here).
+
+## 15. Stage-3 amendments (review of the landed chunk, 2027-01-02)
+
+Recorded by the stage-3 review; each supersedes the decision or step
+it names. The code is the reference — these notes keep the plan
+truthful for chunk 3, which builds on it.
+
+1. **A failed build gives its claim back (design §7, D10).** D5's
+   procedure raised after a won claim without releasing it, and
+   `claim_build` matches only `claimed_by IS NULL`: one transport
+   failure in `pr_open` wedged the batch in `building` — every later
+   `advance` was `NotMine` until an operator ran `queue abort`.
+   `build_batch` now wraps its claimed effects: on any failure the lane
+   is discarded (reset to `origin/main` — the guarded `teardown`
+   refuses unpushed commits — then lease released, teardown), the claim
+   released through chunk 1's `release_claim`, the error re-raised;
+   NOTE actions `release` and `teardown_refused`.
+2. **`resume` is keyed on the branch, not on `batch.pr` (D6/D7).** The
+   local `queue/<n>` branch outlives a failed attempt, and `create`
+   refuses an existing branch unless resuming; `_open_lane` now always
+   resumes and always resets to `origin/main`.
+3. **The base is the lane's head after that reset (§5 step 3).** The
+   second `origin/main` read in the main checkout (`base_sha_of`,
+   removed) was a proxy a concurrent fetch could move under the lane.
+4. **The push is keyed on the remote, not on `batch.pr` (D7).** The
+   ledger is written last (step 8), so after a crash it lags the
+   remote; `_push_and_open` reads `push_mode_of` (the ship's
+   resume-after-a-crash rule): a diverged remote branch leases its push
+   — through `pr_open` itself when no PR exists, through `push_branch`
+   when `pr_open` returns the existing PR. The rebuild therefore pays
+   `pr_open`'s one detection read.
+5. **`queue status` lists the batch's members** (design §6: "the
+   in-flight batch with its members in order") — `in_flight.members` in
+   position order and one `member` row each; the golden carries the two
+   member rows. The ejected-entries SQL moved from `report.py` into the
+   store as `ejected_entries` (beside `waiting_entries`).
+6. **`Aborted.reason` is the `AbortReason` enum** (`outcomes.py`), and
+   the evidence table matches `PrClosed` explicitly (`assert_never`
+   closes the union).
+7. **A member whose head is already on `main` drops before any pick
+   (D3's sibling, `eject_detail "head_on_main"`).** Its pick range is
+   empty, and `git cherry-pick` of an empty range fails without a pick
+   in progress — D5's abort then failed as `Tooling` and the build
+   raised on every retry. Reachable when a queued PR merges outside
+   the harness (design §7: the batch rebuilds).
+8. **A member that leaves a batch which goes on detaches from it**
+   (`eject_entry(..., leave_batch=True)`, the drop's `leave_batch`),
+   **and the survivors' positions follow the picked order**
+   (`renumber_members`, called before the push). Chunk 1's count-based
+   rules (`red_batch_rule`, `eject_red_singleton`'s `len == 1`) read
+   `members_of`; with a departed row still attached a de-facto
+   singleton split instead of ejecting (an extra run against D7), and
+   a departed position 1 left the turn (`next_position`, from 1)
+   waiting for ever while `tips` was indexed by picked order. The
+   `drop`/`eject` NOTEs keep the batch linkage.
+
+Still open, for the tracker: a builder killed outright (no exception)
+holds its claim until an operator aborts — no staleness rule exists;
+and a batch that aborts itself (the third park, a closed batch PR)
+leaves its PR and local branch with no retirement path, since
+`queue abort` refuses terminal batches.
