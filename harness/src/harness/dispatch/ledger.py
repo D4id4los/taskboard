@@ -1047,16 +1047,17 @@ def force_state(
     event_note: str,
 ) -> Run:
     """The resume/reconciliation writer (docs/agent_dispatch.org §4):
-    put the ledger where the worktree and PR facts say the run is, and
-    log the recovery as a ``state.transition`` event. Never used on the
-    forward path — :func:`apply_transition` and :data:`TRANSITIONS` own
-    that; the reconciliation entries are the plan §5 table's own
-    citations (``watch_timeout``'s "resume re-enters at watching",
-    design §13's ``merging`` re-entry)."""
+    put the ledger where the worktree and PR facts say the run is,
+    clear ``error_reason`` to NULL (a re-entered run has no error yet —
+    #2517), and log the recovery as a ``state.transition`` event. Never
+    used on the forward path — :func:`apply_transition` and
+    :data:`TRANSITIONS` own that; the reconciliation entries are the
+    plan §5 table's own citations (``watch_timeout``'s "resume re-enters
+    at watching", design §13's ``merging`` re-entry)."""
     run = _require_run(conn, run_id)
     stamp = clock.now().isoformat()
     conn.execute(
-        "UPDATE run SET state = ?, updated_at = ? WHERE run_id = ?",
+        "UPDATE run SET state = ?, updated_at = ?, error_reason = NULL WHERE run_id = ?",
         (target.value, stamp, run_id),
     )
     log_run_event(
