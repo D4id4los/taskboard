@@ -20,15 +20,19 @@ from harness.gh.runs import CiRun, ci_pull_runs
 from harness.logstore import EventKind
 from harness.pr.merge import CI_FIX_LABEL, pr_draft_and_labels
 from harness.queue.advance import advance
-from harness.queue.decisions import Decision, MergeEvent, decide_entry
+from harness.queue.decisions import Decision, EnqueueVerdict, MergeEvent, decide_entry
 from harness.queue.errors import NoEvidenceRun
 from harness.queue.facts import evidence_run_of, read_snapshot
 from harness.queue.finalize import Done, finalize
 from harness.queue.finalize import FinalizePending as _FinalizePending
 from harness.queue.formation import form_next_batch
 from harness.queue.landing import (
-    Admission,
+    Ejected as LandingEjected,
+)
+from harness.queue.landing import (
     Lag,
+    LandingOutcome,
+    Mismatch,
     RedWait,
     Unconfirmed,
     admit_for_landing,
@@ -37,9 +41,20 @@ from harness.queue.landing import (
     record_direct_landed,
 )
 from harness.queue.landing import (
-    Parked as _LandingParked,
+    Parked as LandingParked,
 )
-from harness.queue.outcomes import AdvanceOutcome
+from harness.queue.outcomes import Aborted as AdvanceAborted
+from harness.queue.outcomes import (
+    AdvanceOutcome,
+    Built,
+    Split,
+)
+from harness.queue.outcomes import (
+    Green as AdvanceGreen,
+)
+from harness.queue.outcomes import (
+    Parked as AdvanceParked,
+)
 from harness.queue.rows import BatchState, EntryState, QueueBatch, QueueEntry
 from harness.queue.seams import QueueSeams
 from harness.queue.store import enqueue, get_batch, get_entry
@@ -190,30 +205,16 @@ def _evidence_run_of_run(seams: OrchestratorSeams, run: Run) -> tuple[CiRun, dat
     return evidence, aware_instant(evidence.created_at, "createdAt")
 
 
-def _log_shadow_decision(
-    seams: OrchestratorSeams,
-    run: Run,
-    *,
-    decision: str,
-    evidence_run: int | None,
-    merges_since: int,
-    batch_id: int | None,
-) -> None:
-    """Emit the shadow-mode NOTE (D7, §6) on the run's ledger trail."""
+def _log_queue_note(seams: OrchestratorSeams, run: Run, data: dict[str, object]) -> None:
+    """One ``dispatch.queue`` NOTE on the run's own ledger trail (design
+    §5's event vocabulary) — the step's decisions, as the queue effects
+    log theirs with no run."""
     log_run_event(
         seams.ledger,
         seams.store,
         seams.clock,
         kind=EventKind.NOTE,
-        data={
-            "verb": "dispatch.queue",
-            "action": "decide",
-            "mode": "shadow",
-            "decision": decision,
-            "evidence_run": evidence_run,
-            "merges_since": merges_since,
-            "batch_id": batch_id,
-        },
+        data={"verb": "dispatch.queue", **data},
         run_id=run.run_id,
     )
 
@@ -242,13 +243,17 @@ def _shadow_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
     if found is None:
         snapshot = read_snapshot(qseams)
         batch_id = snapshot.batch.batch_id if snapshot.batch is not None else None
-        _log_shadow_decision(
+        _log_queue_note(
             seams,
             run,
-            decision="no_evidence",
-            evidence_run=None,
-            merges_since=0,
-            batch_id=batch_id,
+            {
+                "action": "decide",
+                "mode": "shadow",
+                "decision": "no_evidence",
+                "evidence_run": None,
+                "merges_since": 0,
+                "batch_id": batch_id,
+            },
         )
         return Proceed()
     evidence, started_at = found
@@ -272,13 +277,17 @@ def _shadow_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
         updated_at=started_at,
     )
     verdict = decide_entry(hypothetical, snapshot)
-    _log_shadow_decision(
+    _log_queue_note(
         seams,
         run,
-        decision=verdict.value,
-        evidence_run=evidence.database_id,
-        merges_since=_merges_since(snapshot.merges, started_at),
-        batch_id=batch_id,
+        {
+            "action": "decide",
+            "mode": "shadow",
+            "decision": verdict.value,
+            "evidence_run": evidence.database_id,
+            "merges_since": _merges_since(snapshot.merges, started_at),
+            "batch_id": batch_id,
+        },
     )
     return Proceed()
 
@@ -294,43 +303,83 @@ def _finalize_wait(seams: QueueSeams, batch: QueueBatch) -> Wait:
     raise Tooling("finalize returned no outcome")
 
 
+#: The batch states a ``batched`` member can legitimately sit under
+#: (design §5): every other state disperses its members in the same
+#: transaction, so a member left behind is a broken invariant.
+_LIVE_BATCH_STATES = frozenset(
+    {BatchState.BUILDING, BatchState.TESTING, BatchState.GREEN, BatchState.LANDING}
+)
+
+
+def _advance_wait_reason(outcome: AdvanceOutcome) -> str:
+    """The wait an advance of this member's batch leaves the walk with
+    (D6): the step's own vocabulary, logged with the wait."""
+    if isinstance(outcome, Built):
+        return "advance:built"
+    if isinstance(outcome, AdvanceGreen):
+        return "advance:green"
+    if isinstance(outcome, Split):
+        return "advance:split"
+    if isinstance(outcome, AdvanceParked):
+        return "advance:parked"
+    if isinstance(outcome, AdvanceAborted):
+        return "advance:aborted"
+    return "advance:not_mine"
+
+
+def _proxy_wait_reason(outcome: LandingOutcome) -> str:
+    """The wait a proxy landing leaves this walk with (D6, §14): its own
+    PR is not the turn holder's, so it waits whatever became of the
+    member it landed for."""
+    if isinstance(outcome, Lag):
+        return "lag"
+    if isinstance(outcome, RedWait):
+        return "main_red"
+    if isinstance(outcome, Unconfirmed):
+        return "merge_unconfirmed"
+    if isinstance(outcome, LandingParked):
+        return "could_not_check"
+    if isinstance(outcome, Mismatch):
+        return "tree_mismatch"
+    if isinstance(outcome, LandingEjected):
+        return "proxy_ejected"
+    return "proxy_landed"
+
+
 def _batched_step(seams: OrchestratorSeams, run: Run, entry: QueueEntry) -> StepOutcome:
     """Enforce-mode routing for a ``batched`` entry (D6, §14):
     ``building``/``testing`` advance and wait (or re-read if the advance
     ejected or dropped this member); ``green``/``landing`` go through
     ``admit_for_landing`` (narrowing on ``admission.kind`` per §14's
-    table)."""
+    table). A batch the ledger does not back, or one that ended with
+    this member still batched, is a broken invariant — typed ``Tooling``,
+    never a wait that no poll could end."""
     if entry.batch_id is None:
-        return Wait("queue_wait")
+        raise Tooling(f"a batched entry carries no batch: pr {entry.pr}")
     batch = get_batch(seams.ledger, entry.batch_id)
-    if batch is None:
-        return Wait("queue_wait")
+    if batch is None or batch.state not in _LIVE_BATCH_STATES:
+        state = "no" if batch is None else f"a {batch.state.value}"
+        raise Tooling(f"a batched entry sits under {state} batch: pr {entry.pr}")
     qseams = queue_seams_of(seams)
     if batch.state in (BatchState.BUILDING, BatchState.TESTING):
-        outcome: AdvanceOutcome = advance(qseams, batch.batch_id)
+        outcome = advance(qseams, batch.batch_id)
         refreshed = get_entry(seams.ledger, entry.pr)
         if refreshed is not None and refreshed.state is EntryState.EJECTED:
             return _classify_ejected(refreshed)
         if refreshed is not None and refreshed.state is EntryState.DROPPED:
             return _classify_dropped_or_stale_ejected(refreshed)
-        return Wait(f"advance:{type(outcome).__name__.lower()}")
-    if batch.state not in (BatchState.GREEN, BatchState.LANDING):
-        return Wait("queue_wait")
-    admission: Admission = admit_for_landing(qseams, batch.batch_id)
+        return Wait(_advance_wait_reason(outcome))
+    admission = admit_for_landing(qseams, batch.batch_id)
     if admission.kind == "land":
         assert admission.entry is not None
         assert admission.batch is not None
         if admission.entry.pr == run.pr:
             return Proceed()
         if admission.proxy:
+            # The walk is the proxy actor (D6): it lands the stale turn
+            # holder through the same door, then waits for its own turn.
             proxy_outcome = land_member(qseams, admission.batch, admission.entry, proxy=True)
-            if isinstance(proxy_outcome, (Lag, RedWait)):
-                return Wait(type(proxy_outcome).__name__.lower())
-            if isinstance(proxy_outcome, Unconfirmed):
-                return Wait("merge_unconfirmed")
-            if isinstance(proxy_outcome, _LandingParked):
-                return Wait("could_not_check")
-            return Wait("proxy_landed")
+            return Wait(_proxy_wait_reason(proxy_outcome))
         return Wait("not_my_turn")
     if admission.kind == "wait":
         reason = admission.wait.reason.value if admission.wait is not None else "queue_wait"
@@ -348,6 +397,7 @@ def _batched_step(seams: OrchestratorSeams, run: Run, entry: QueueEntry) -> Step
     if admission.kind == "finalize_due":
         assert admission.batch is not None
         return _finalize_wait(qseams, admission.batch)
+    # ``stop_due`` (§14): the runner completes the stop; the walk waits.
     return Wait("stop_due")
 
 
@@ -407,15 +457,23 @@ def _enforce_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
         # race or a member that stopped waiting re-reads on the next poll.
         formed = form_next_batch(qseams)
         return Wait("batch_formed") if formed is not None else Wait("queue_wait")
-    return Fail(f"queue:unhandled_state:{kind}")
+    raise Usage(f"unhandled entry state: {kind}")  # pragma: no cover
 
 
 def queue_step(seams: OrchestratorSeams, run: Run) -> StepOutcome:
     """The queue step at the top of the walk's ``MERGING`` arm
-    (stage-1 chunk-4 plan D6, D7, D19)."""
+    (stage-1 chunk-4 plan D6, D7, D19).
+
+    In shadow the step never returns :class:`Wait` — it logs its one
+    NOTE and lets the walk merge as today (D7); in enforce every wait
+    is one NOTE before the arm sleeps (D11), so a silent minute never
+    hides in the log."""
     if seams.queue_mode == "shadow":
         return _shadow_step(seams, run)
-    return _enforce_step(seams, run)
+    step = _enforce_step(seams, run)
+    if isinstance(step, Wait):
+        _log_queue_note(seams, run, {"action": "wait", "mode": "enforce", "reason": step.reason})
+    return step
 
 
 def ensure_entry(seams: OrchestratorSeams, run: Run) -> QueueEntry | None:
@@ -458,7 +516,7 @@ def ensure_entry(seams: OrchestratorSeams, run: Run) -> QueueEntry | None:
     if found is None:
         raise NoEvidenceRun(run.pr, run.verified_sha)
     evidence, started_at = found
-    entry, _verdict = enqueue(
+    entry, verdict = enqueue(
         seams.ledger,
         pr=run.pr,
         branch=run.branch,
@@ -469,4 +527,17 @@ def ensure_entry(seams: OrchestratorSeams, run: Run) -> QueueEntry | None:
         singleton=False,
         clock=seams.clock,
     )
+    if verdict is not EnqueueVerdict.NO_OP:
+        _log_queue_note(
+            seams,
+            run,
+            {
+                "action": "enqueue",
+                "mode": "enforce",
+                "pr": run.pr,
+                "verdict": verdict.value,
+                "head": run.verified_sha,
+                "evidence_run": evidence.database_id,
+            },
+        )
     return entry

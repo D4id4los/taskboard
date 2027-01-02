@@ -124,7 +124,6 @@ from harness.prompts.dispatch_plan import (
     parse_dispatch_plan,
 )
 from harness.prompts.templates import load
-from harness.queue.errors import TreeUnreadable
 from harness.queue.walk import (
     AlreadyMerged,
     Ejected,
@@ -1540,10 +1539,15 @@ def _drive(
             )
             continue
         if state is RunState.MERGING:
+            # The queue step (design D11): the step decides — in shadow
+            # it never waits — and the arm acts on the typed outcome.
+            # Could-not-check is the parkable class (P3); a wait sleeps
+            # through the injected sleeper and is bounded by
+            # QUEUE_POLL_LIMIT into the pending park (exit 2, the row
+            # unchanged at MERGING, resumable). Any other outcome
+            # restarts the count, like the MainRed wait below.
             try:
                 step = queue_step(seams, run)
-            except TreeUnreadable:
-                return _park_transport(seams, run_id, touch="queue", attempts=_PARK_ATTEMPTS)
             except Transport:
                 return _park_transport(seams, run_id, touch="queue", attempts=_PARK_ATTEMPTS)
             if isinstance(step, Fail):
@@ -1571,21 +1575,18 @@ def _drive(
                 )
                 continue
             if isinstance(step, Wait):
-                if seams.queue_mode == "enforce":
-                    queue_polls += 1
-                    seams.sleeper.sleep(QUEUE_POLL_SECONDS)
-                    if queue_polls >= QUEUE_POLL_LIMIT:
-                        return _park_transport(
-                            seams,
-                            run_id,
-                            touch="queue",
-                            attempts=queue_polls,
-                            reason="queue_wait",
-                        )
-                    continue
-                queue_polls = 0
-            else:
-                queue_polls = 0
+                queue_polls += 1
+                seams.sleeper.sleep(QUEUE_POLL_SECONDS)
+                if queue_polls >= QUEUE_POLL_LIMIT:
+                    return _park_transport(
+                        seams,
+                        run_id,
+                        touch="queue",
+                        attempts=queue_polls,
+                        reason="queue_wait",
+                    )
+                continue
+            queue_polls = 0
             try:
                 _merge(seams, run)
             except MainRed as red:
@@ -1627,7 +1628,7 @@ def _drive(
         if state is RunState.MERGED:
             try:
                 complete_landing(seams, run)
-            except (Transport, TreeUnreadable):
+            except Transport:
                 return _park_transport(seams, run_id, touch="queue", attempts=_PARK_ATTEMPTS)
             try:
                 return _finish_flow(seams, run)

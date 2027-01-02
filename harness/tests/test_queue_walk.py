@@ -11,6 +11,7 @@ Covers the orchestrator's ``MERGING`` arm integration:
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -48,7 +49,7 @@ from harness.queue.store import (
     transition_entry,
     waiting_entries,
 )
-from harness.queue.walk import ensure_entry, queue_seams_of
+from harness.queue.walk import ensure_entry, queue_seams_of, queue_step
 from harness.runner import FakeResult
 from harness.sleep import Sleeper
 
@@ -159,6 +160,17 @@ def _enforce(world: World) -> Seams:
     return replace(world.seams, queue_mode="enforce")
 
 
+def _queue_notes(world: World, *, action: str) -> list[Mapping[str, object]]:
+    """The ``dispatch.queue`` NOTEs of one action on the world's trail."""
+    return [
+        event.data
+        for event in show_events(world.home)
+        if event.kind is EventKind.NOTE
+        and event.data.get("verb") == "dispatch.queue"
+        and event.data.get("action") == action
+    ]
+
+
 def _ship_and_merge_children(world: World, *, script_labels: bool = True) -> None:
     """Full walk children from ``run_dispatch(..., no_merge=False)``
     through ``DONE``."""
@@ -248,6 +260,11 @@ def test_ensure_entry_enqueues_once_with_the_walk_as_owner(tmp_path: Path) -> No
     # Idempotent: a second call returns the stored entry without a duplicate write.
     second = ensure_entry(seams, run)
     assert second == first
+    enqueue_notes = _queue_notes(world, action="enqueue")
+    assert len(enqueue_notes) == 1
+    assert enqueue_notes[0]["verdict"] == "accepted"
+    assert enqueue_notes[0]["evidence_run"] == 7001
+    assert enqueue_notes[0]["head"] == run.verified_sha
 
 
 def test_ensure_entry_reactivates_an_ejected_entry_on_a_new_head_only(tmp_path: Path) -> None:
@@ -526,6 +543,42 @@ def test_enforce_wait_never_reaches_merge_and_parks_queue_wait(tmp_path: Path) -
     ]
     assert len(park_notes) == 1
     assert park_notes[0]["attempts"] == QUEUE_POLL_LIMIT
+    # Every enforce wait is one NOTE with its reason (D11): a wait that
+    # never reaches the merge is still visible in the log.
+    wait_notes = _queue_notes(world, action="wait")
+    assert [note["reason"] for note in wait_notes] == ["queue_wait"] * QUEUE_POLL_LIMIT
+
+
+def test_batched_entry_without_its_batch_fails_typed(tmp_path: Path) -> None:
+    """A ``batched`` entry the ledger does not back — no batch id, no
+    batch row, or a batch that ended while the member stayed — is a
+    broken invariant: typed ``Tooling``, never a wait no poll could end."""
+    from harness.errors import Tooling
+
+    world = make_world(tmp_path)
+    run = _run_at_merging(world)
+    entry, _ = enqueue(
+        world.ledger,
+        pr=ISSUE,
+        branch=world.branch,
+        head_sha=run.verified_sha or "",
+        evidence_run_id=7005,
+        evidence_started_at=datetime(2026, 12, 30, 11, 0, 0, tzinfo=UTC),
+        run_id=run.run_id,
+        singleton=False,
+        clock=world.clock,
+    )
+    # Waiting -> batched with no batch id (the store never writes this).
+    transition_entry(
+        world.ledger,
+        ISSUE,
+        sources=frozenset({EntryState.WAITING}),
+        target=EntryState.BATCHED,
+        clock=world.clock,
+    )
+    assert entry is not None
+    with pytest.raises(Tooling):
+        queue_step(_enforce(world), run)
 
 
 def test_enforce_forms_the_batch_and_waits(tmp_path: Path) -> None:
@@ -1003,6 +1056,9 @@ def test_enforce_proxy_lands_a_stale_turn_holder(tmp_path: Path) -> None:
     ]
     assert len(proxy_notes) == 1
     assert proxy_notes[0]["pr"] == other_pr
+    # The walk's one wait — after the proxy landing, before its own turn
+    # — names what became of the member it landed.
+    assert [note["reason"] for note in _queue_notes(world, action="wait")] == ["proxy_landed"]
 
 
 def test_already_merged_by_a_proxy_transitions_without_a_merge_argv(tmp_path: Path) -> None:
