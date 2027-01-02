@@ -547,3 +547,42 @@ def test_classify_uses_the_streams_end() -> None:
 def test_classify_empty_stream() -> None:
     assert classify_opencode_death(b"") is None
     assert classify_opencode_death(b"not json\n{broken\n[1, 2, 3]\n") is None
+
+
+def test_opencode_runner_exit_carries_the_death(tmp_path: Path) -> None:
+    cap_stream = _jsonl(
+        {"type": "step_start", "sessionID": "ses_cap", "part": {"type": "step-start"}},
+        {
+            "type": "step_finish",
+            "sessionID": "ses_cap",
+            "part": {
+                "type": "step-finish",
+                "reason": "length",
+                "tokens": {"total": 212892, "input": 1052, "output": 0, "reasoning": 32000},
+            },
+        },
+    )
+    finished_stream = _jsonl(
+        {"type": "text", "sessionID": "ses_ok", "part": {"type": "text", "text": "done"}},
+        {
+            "type": "step_finish",
+            "sessionID": "ses_ok",
+            "part": {
+                "type": "step-finish",
+                "reason": "stop",
+                "tokens": {"input": 100, "output": 20, "reasoning": 0},
+            },
+        },
+    )
+    spawner = FakeSpawner(
+        [
+            ProcessResult(returncode=0, stdout=cap_stream),
+            ProcessResult(returncode=0, stdout=finished_stream),
+        ]
+    )
+    runner = _opencode_runner(tmp_path, spawner)
+    cap_exit = _spawn(runner)
+    assert cap_exit.death is not None
+    assert cap_exit.death.kind is AgentDeathKind.OUTPUT_CAP
+    ok_exit = _resume(runner, "ses_ok", "continue")
+    assert ok_exit.death is None
