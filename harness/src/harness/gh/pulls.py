@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 from harness.config import REPOSITORY_SLUG
 from harness.gh.client import (
@@ -201,4 +202,20 @@ def pr_close_argv(number: int) -> list[str]:
         "--repo",
         REPOSITORY_SLUG,
         "--delete-branch",
+    ]
+
+
+def pr_comment_argv(number: int, body_path: Path) -> list[str]:
+    """The comment carrier's argv (stage-1 chunk-3 plan D17): the body
+    rides ``--body-file`` — the file's PATH is argv data, the comment
+    text never is."""
+    return [
+        "gh",
+        "pr",
+        "comment",
+        str(number),
+        "--repo",
+        REPOSITORY_SLUG,
+        "--body-file",
+        str(body_path),
     ]

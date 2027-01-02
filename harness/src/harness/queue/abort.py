@@ -2,7 +2,8 @@
 the terminal states aborts through chunk 1's ``abort_batch`` — its
 members return to waiting, marks kept — and then
 :func:`~harness.queue.retire.retire_batch_pr` closes the batch PR and
-deletes the local branch. Refusals are typed and exit 3; a raw row
+deletes the local branch — commented on first with the members the
+abort returned (chunk-3 plan D17). Refusals are typed and exit 3; a raw row
 whose branch lacks the queue prefix is the caller's misuse (Usage,
 exit 4, before any child)."""
 
@@ -11,10 +12,15 @@ from dataclasses import dataclass
 from harness.config import QUEUE_BRANCH_PREFIX
 from harness.errors import Usage
 from harness.queue.errors import BatchNotInFlight, NoSuchBatch
+from harness.queue.finalize import write_finalize_comment
 from harness.queue.retire import retire_batch_pr
 from harness.queue.rows import BATCH_TERMINAL, QueueBatch
 from harness.queue.seams import QueueSeams, queue_note
-from harness.queue.store import abort_batch, get_batch
+from harness.queue.store import abort_batch, get_batch, members_of
+
+#: The abort's ledger note and NOTE (D13) — the closing comment's, too.
+_NOTE = "queue abort"
+_OUTCOME = "aborted"
 
 
 @dataclass(frozen=True)
@@ -32,14 +38,23 @@ def abort_queue_batch(seams: QueueSeams, batch_id: int) -> AbortDone:
     """Abort one in-flight batch: the ledger move first, the PR and the
     local branch retired after. Success is the typed receipt."""
     batch = _abortable_batch(seams, batch_id)
-    returned = abort_batch(seams.ledger, batch_id, note="queue abort", clock=seams.clock)
-    retire_batch_pr(seams, batch)
+    # The member list is read before the abort: the returned members
+    # leave the batch, and the closing comment names them.
+    members = members_of(seams.ledger, batch_id)
+    returned = abort_batch(seams.ledger, batch_id, note=_NOTE, clock=seams.clock)
+    retire_batch_pr(
+        seams,
+        batch,
+        body_path=write_finalize_comment(
+            seams, batch, outcome=_OUTCOME, note=_NOTE, members=members
+        ),
+    )
     queue_note(
         seams,
         {
             "action": "abort",
             "batch_id": batch_id,
-            "note": "queue abort",
+            "note": _NOTE,
             "returned": list(returned),
         },
     )

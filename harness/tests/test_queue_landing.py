@@ -24,7 +24,7 @@ from fixtures.gh_json import (
     ruleset_list_row,
     transport_failure,
 )
-from fixtures.git_repo import git_out, make_repo_pair
+from fixtures.git_repo import git, git_out, make_repo_pair
 from fixtures.intercept import InterceptRunner
 from fixtures.pr_watch_json import check_row, status_document
 
@@ -33,6 +33,7 @@ from harness.dispatch.ledger import connect, migrate
 from harness.gh.client import GhClient
 from harness.logstore import EventStore
 from harness.queue.decisions import WaitReason
+from harness.queue.finalize import Done, finalize
 from harness.queue.landing import (
     Ejected,
     Lag,
@@ -48,7 +49,14 @@ from harness.queue.landing import (
 )
 from harness.queue.rows import BatchState, EntryState, QueueBatch, QueueEntry
 from harness.queue.seams import QueueSeams
-from harness.queue.store import enqueue, form_batch, get_batch, get_entry, members_of
+from harness.queue.store import (
+    enqueue,
+    finalize_pending_batches,
+    form_batch,
+    get_batch,
+    get_entry,
+    members_of,
+)
 from harness.queue.trees import fetch_main_argv
 from harness.runner import FakeResult
 
@@ -214,9 +222,10 @@ class _World:
             ),
         )
 
-    def _script_retire(self, *, state: str = "OPEN") -> None:
-        """The retire's two gh children: the PR state read, then the
-        close (its ``--delete-branch`` rides the close argv)."""
+    def _script_retire(self, *, state: str = "OPEN", close_rc: int = 0) -> None:
+        """The finalize's gh children: the PR state read, then — for an
+        OPEN PR — the closing comment and the close (``close_rc`` makes
+        the close child fail)."""
         self.runner.append_script(
             "gh",
             FakeResult(
@@ -224,7 +233,10 @@ class _World:
                 stdout=json.dumps({"number": _BATCH_PR, "title": "queue", "state": state}).encode(),
             ),
         )
-        self.runner.append_script("gh", FakeResult(returncode=0))
+        if state == "OPEN":
+            self.runner.append_script("gh", FakeResult(returncode=0))
+        if state == "OPEN":
+            self.runner.append_script("gh", FakeResult(returncode=close_rc))
 
 
 def _enqueue(conn: sqlite3.Connection, *, pr: int, run_id: str | None) -> QueueEntry:
@@ -240,6 +252,21 @@ def _enqueue(conn: sqlite3.Connection, *, pr: int, run_id: str | None) -> QueueE
         clock=_NOW,
     )
     return entry
+
+
+def _closing_comment(calls: list[list[str]]) -> str:
+    """The text of the batch PR's closing comment — exactly one comment
+    child ran, and its ``--body-file`` names the file."""
+    comments = [call for call in calls if call[:3] == ["gh", "pr", "comment"]]
+    assert len(comments) == 1, comments
+    return Path(comments[0][comments[0].index("--body-file") + 1]).read_text(encoding="utf-8")
+
+
+def _commented_members(calls: list[list[str]]) -> set[int]:
+    """The member PR numbers the closing comment tabulates (its
+    ``| position | pull request | head |`` rows)."""
+    rows = [line for line in _closing_comment(calls).splitlines() if line.startswith("| ")]
+    return {int(line.split("|")[2].strip().lstrip("#")) for line in rows[1:]}
 
 
 def _assert_no_batch_merge(calls: list[list[str]]) -> None:
@@ -397,6 +424,7 @@ def test_tree_check_equal_marks_landed_and_advances_the_turn(tmp_path: Path) -> 
     world = _World(tmp_path, prs=(201,))
     world._script_merge_attempt(201)
     world._script_confirm_merged()
+    world._script_retire()
     entry = members_of(world.ledger, world.batch.batch_id)[0]
     assert entry.position is not None
     outcome = land_member(world.seams, world.batch, entry, proxy=False)
@@ -418,8 +446,12 @@ def test_tree_check_equal_marks_landed_and_advances_the_turn(tmp_path: Path) -> 
     assert landed.state is EntryState.LANDED
     row = get_batch(world.ledger, world.batch.batch_id)
     assert row is not None
-    assert row.state is BatchState.LANDING
-    assert row.next_position == 2  # past the one member: finalize is due next
+    # The last member's turn claim ran the finalize: the batch ends
+    # landed, its PR closed, the branch deleted.
+    assert row.state is BatchState.LANDED
+    assert row.note is None
+    assert row.next_position == 2
+    assert git_out("branch", "--list", "queue/1", cwd=world.main) == ""
     _assert_no_batch_merge(world.runner.calls)
 
 
@@ -500,6 +532,7 @@ def test_racing_actor_pr_not_open_merged_records_landed_with_one_merge_argv(
     — it never issues its own merge argv."""
     world = _World(tmp_path, prs=(201,))
     world._script_merge_attempt(201, status_state="MERGED", with_merge=False)
+    world._script_retire()
     entry = members_of(world.ledger, world.batch.batch_id)[0]
     assert entry.position is not None
     outcome = land_member(world.seams, world.batch, entry, proxy=False)
@@ -537,6 +570,7 @@ def test_crash_after_the_merge_is_completed_by_the_next_actor(tmp_path: Path) ->
     the step."""
     world = _World(tmp_path, prs=(201,))
     world._script_merge_attempt(201, status_state="MERGED", with_merge=False)
+    world._script_retire()
     admission = admit_for_landing(world.seams, world.batch.batch_id)
     assert admission.kind == "land"
     assert admission.entry is not None
@@ -556,6 +590,7 @@ def test_crash_after_mark_landed_is_completed_by_the_next_actor(tmp_path: Path) 
     directly, never a second merge — completes the turn."""
     world = _World(tmp_path, prs=(201,))
     world.ledger.execute("UPDATE queue_entry SET state = 'landed' WHERE pr = 201")
+    world._script_retire()
     admission = admit_for_landing(world.seams, world.batch.batch_id)
     assert admission.kind == "already_landed"
     assert admission.entry is not None
@@ -618,6 +653,38 @@ def test_crash_after_the_ejection_is_completed_by_the_next_actor(tmp_path: Path)
     assert not [c for c in world.runner.calls if c[:3] == ["gh", "pr", "merge"]]
 
 
+def test_last_member_landed_finalizes(tmp_path: Path) -> None:
+    """The k-of-k landing: the last member's turn claim runs the
+    finalize — the batch PR is closed (never merged) exactly once, the
+    branch is deleted, and the batch ends landed."""
+    world = _World(tmp_path, prs=(101, 102))
+    world.ledger.execute("UPDATE queue_entry SET state = 'landed' WHERE pr = 101")
+    world._green(next_position=2)
+    world._script_merge_attempt(102)
+    world._script_confirm_merged()
+    world._script_retire()
+    git("branch", "queue/1", cwd=world.main)
+    admission = admit_for_landing(world.seams, world.batch.batch_id)
+    assert admission.kind == "land"
+    assert admission.entry is not None
+    outcome = land_member(world.seams, world.batch, admission.entry, proxy=admission.proxy)
+    assert isinstance(outcome, Landed)
+    row = get_batch(world.ledger, world.batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.LANDED
+    assert row.note is None
+    closes = [c for c in world.runner.calls if c[:3] == ["gh", "pr", "close"]]
+    assert closes == [
+        ["gh", "pr", "close", "55", "--repo", "D4id4los/taskboard", "--delete-branch"]
+    ]
+    # The member's own merge ran; the batch PR's number never did.
+    _assert_no_batch_merge(world.runner.calls)
+    assert git_out("branch", "--list", "queue/1", cwd=world.main) == ""
+    landed = get_entry(world.ledger, 102)
+    assert landed is not None
+    assert landed.state is EntryState.LANDED
+
+
 def test_landing_refusals_eject_the_member_and_stop(tmp_path: Path) -> None:
     """§7's stop rows, parametrized: the member ejects with the guard's
     name as evidence and the sequence stops after it — the members
@@ -668,6 +735,58 @@ def test_landing_refusals_eject_the_member_and_stop(tmp_path: Path) -> None:
         assert again.kind == "wait", reason
         assert again.wait is not None, reason
         assert again.wait.reason is WaitReason.BATCH_NOT_GREEN, reason
+
+
+def test_stop_close_failure_marks_the_batch_pending_for_retry(tmp_path: Path) -> None:
+    """The stop ran, but the batch PR's close is could-not-check: the
+    aborted batch carries ``finalize_pending`` instead of leaking an
+    open PR no verb can close (``queue abort`` refuses a terminal batch)
+    — D9's readers list it, the abort reason survives in the NOTE, and
+    the retry closes it and keeps the state."""
+    world = _World(tmp_path)
+    world._script_merge_attempt(101, status_state="CLOSED", with_merge=False)
+    world._script_retire(close_rc=1)
+    # The close child fails through the client's whole retry window.
+    for _ in range(4):
+        world.runner.append_script("gh", FakeResult(returncode=1))
+    entry = members_of(world.ledger, world.batch.batch_id)[0]
+    assert entry.position is not None
+    outcome = land_member(world.seams, world.batch, entry, proxy=False)
+    assert isinstance(outcome, Ejected)
+    row = get_batch(world.ledger, world.batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.ABORTED
+    assert row.note == "finalize_pending"
+    assert [b.batch_id for b in finalize_pending_batches(world.ledger)] == [world.batch.batch_id]
+    pending = [
+        note for note in _note_actions(world.ledger) if note.get("action") == "finalize_pending"
+    ]
+    assert len(pending) == 1
+    assert pending[0].get("lost_note") == "ejected:101"
+    # The next poll's retry: the PR is still open — comment, close, the
+    # note clears, the aborted state is kept.
+    world._script_retire()
+    assert isinstance(finalize(world.seams, row), Done)
+    assert finalize_pending_batches(world.ledger) == []
+    row = get_batch(world.ledger, world.batch.batch_id)
+    assert row is not None
+    assert row.state is BatchState.ABORTED
+    assert row.note is None
+    _assert_no_batch_merge(world.runner.calls)
+
+
+def test_stopped_batch_comment_names_the_members_returned_to_waiting(tmp_path: Path) -> None:
+    """The closing comment on a stopped batch's PR tabulates every
+    member as tested — including the ones the stop just returned to
+    waiting, which have left the batch before the comment renders."""
+    world = _World(tmp_path, prs=(101, 102, 103))
+    world._script_merge_attempt(101, status_state="CLOSED", with_merge=False)
+    world._script_retire()
+    entry = members_of(world.ledger, world.batch.batch_id)[0]
+    assert entry.position is not None
+    assert isinstance(land_member(world.seams, world.batch, entry, proxy=False), Ejected)
+    assert _commented_members(world.runner.calls) == {101, 102, 103}
+    assert "ejected:101" in _closing_comment(world.runner.calls)
 
 
 def test_landing_ejection_behind_a_landed_prefix_keeps_the_prefix(tmp_path: Path) -> None:

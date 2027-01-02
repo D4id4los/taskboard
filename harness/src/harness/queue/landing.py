@@ -9,6 +9,7 @@ seams (design §3).
 """
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Literal
@@ -33,7 +34,7 @@ from harness.pr.merge import (
 from harness.pr.merge_watch import WatchTimedOut
 from harness.queue.decisions import QueueSnapshot, Wait, WaitReason, admit
 from harness.queue.errors import QueueRowDrift, TreeUnreadable
-from harness.queue.retire import retire_batch_pr
+from harness.queue.finalize import finalize
 from harness.queue.rows import BatchState, EntryState, QueueBatch, QueueEntry
 from harness.queue.seams import QueueSeams, queue_note
 from harness.queue.store import (
@@ -51,7 +52,7 @@ from harness.queue.trees import expected_tree, landing_tree_matches, read_main_p
 
 #: The ledger note a mismatch abort carries (D11): the sequence stopped
 #: because the landed tree differs from the tree the batch tested.
-_MISMATCH_NOTE = "landing_tree_mismatch"
+MISMATCH_NOTE = "landing_tree_mismatch"
 
 
 # --- the typed outcomes (plan §5, §7) ---
@@ -153,6 +154,7 @@ def _stale_or_requeue(seams: QueueSeams, batch: QueueBatch) -> Admission:
             return Admission(kind="wait", batch=batch, wait=Wait(WaitReason.BATCH_NOT_GREEN))
         queue_note(seams, {"action": "stale", "batch_id": batch.batch_id})
         return Admission(kind="stale", batch=batch)
+    members = members_of(seams.ledger, batch.batch_id)
     returned = abort_batch(
         seams.ledger,
         batch.batch_id,
@@ -166,9 +168,9 @@ def _stale_or_requeue(seams: QueueSeams, batch: QueueBatch) -> Admission:
         seams,
         {"action": "requeue", "batch_id": batch.batch_id, "returned": list(returned)},
     )
-    # The dead batch's PR is retired like every stop's: the members
+    # The dead batch's PR is finalized like every stop's: the members
     # re-batch into a NEW batch with its own PR.
-    retire_batch_pr(seams, batch)
+    finalize_stopped(seams, batch.batch_id, members=members)
     return Admission(kind="requeued", batch=batch)
 
 
@@ -221,12 +223,27 @@ def _eject_detail(error: HarnessError) -> str:
     return json.dumps(error.detail(), sort_keys=True)
 
 
+def finalize_stopped(seams: QueueSeams, batch_id: int, *, members: Sequence[QueueEntry]) -> None:
+    """A stopped batch's PR goes through :func:`finalize` — the one
+    close (comment, close, branch delete) that marks the batch
+    ``finalize_pending`` when it fails, so the next poll retries (D9):
+    a dead batch's PR never stays open unnoticed, and no verb can
+    close it late (``queue abort`` refuses a terminal batch). Idempotent
+    by state: a late second actor finds the PR closed and changes
+    nothing. ``members`` is the batch's member list read BEFORE the
+    stop's abort — the closing comment names the members the abort is
+    returning, which have left the batch by the time it renders."""
+    stopped = get_batch(seams.ledger, batch_id)
+    if stopped is not None:
+        finalize(seams, stopped, members=members)
+
+
 def finish_stop(seams: QueueSeams, batch: QueueBatch, entry: QueueEntry) -> Ejected:
     """Complete a landing-phase stop (§7): the sequence stops after the
     already-ejected member — the members behind it return to waiting, a
     landed prefix stays landed (design D6: they were tested with it) —
-    and the batch PR is retired. The caller either just wrote the
-    ejection (``_stop_ejected``) or found it at the turn (crash
+    and the dead batch's PR is finalized. The caller either just wrote
+    the ejection (``_stop_ejected``) or found it at the turn (crash
     recovery, D12's fourth shape); the evidence is the ledger row's,
     read fresh. Every write is conditional, so a second actor
     completing the same stop changes nothing."""
@@ -239,6 +256,7 @@ def finish_stop(seams: QueueSeams, batch: QueueBatch, entry: QueueEntry) -> Ejec
         or evidence.eject_reason is None
     ):
         raise QueueRowDrift(f"entry {entry.pr} is not an ejected member")
+    members = members_of(seams.ledger, batch.batch_id)
     returned = abort_batch(
         seams.ledger,
         batch.batch_id,
@@ -257,7 +275,7 @@ def finish_stop(seams: QueueSeams, batch: QueueBatch, entry: QueueEntry) -> Ejec
             "returned": list(returned),
         },
     )
-    retire_batch_pr(seams, batch)
+    finalize_stopped(seams, batch.batch_id, members=members)
     return Ejected(reason=evidence.eject_reason, pr=entry.pr)
 
 
@@ -412,14 +430,15 @@ def after_landing(seams: QueueSeams, batch: QueueBatch, entry: QueueEntry) -> La
             },
         )
         mark_landed(seams.ledger, entry.pr, batch_id=batch.batch_id, clock=seams.clock)
+        members = members_of(seams.ledger, batch.batch_id)
         abort_batch(
             seams.ledger,
             batch.batch_id,
-            note=_MISMATCH_NOTE,
+            note=MISMATCH_NOTE,
             clock=seams.clock,
             after_position=entry.position,
         )
-        retire_batch_pr(seams, batch)
+        finalize_stopped(seams, batch.batch_id, members=members)
         return Mismatch()
     mark_landed(seams.ledger, entry.pr, batch_id=batch.batch_id, clock=seams.clock)
     queue_note(
@@ -431,5 +450,12 @@ def after_landing(seams: QueueSeams, batch: QueueBatch, entry: QueueEntry) -> La
             "position": entry.position,
         },
     )
-    advance_turn(seams.ledger, batch.batch_id, expected_position=entry.position, clock=seams.clock)
+    advanced = advance_turn(
+        seams.ledger, batch.batch_id, expected_position=entry.position, clock=seams.clock
+    )
+    if advanced and entry.position == len(members_of(seams.ledger, batch.batch_id)):
+        # The last member landed and the turn claim is ours: finalize
+        # (§6). A lost race or a pending close is the next poll's
+        # FinalizeDue / finalize_pending_batches retry.
+        finalize(seams, batch)
     return Landed()
